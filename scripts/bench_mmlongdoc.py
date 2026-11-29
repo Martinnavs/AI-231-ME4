@@ -1383,10 +1383,12 @@ def extract_from_spoken(transport: Any, model: str, question: str, spoken: str) 
         raise RuntimeError("the extractor relay call returned no message content")
     try:
         reply = json.loads(text)
-    except ValueError as exc:
-        raise RuntimeError(f"the extractor returned non-JSON: {text[:200]}") from exc
+    except ValueError:
+        # a runaway extractor reply (a looping list cut at max_tokens) must not abort the whole score:
+        # count the row as not extracted (score 0) and mark it so it is visible
+        return NOT_ANSWERABLE, "extractor_error"
     if not isinstance(reply, dict):
-        raise RuntimeError(f"the extractor returned a non-object: {text[:200]}")
+        return NOT_ANSWERABLE, "extractor_error"
     ans = reply.get("extracted_answer")
     fmt = str(reply.get("answer_format") or "String")
     if ans is None:
