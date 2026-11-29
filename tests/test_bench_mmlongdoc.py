@@ -887,3 +887,241 @@ def test_read_done_ids_ignores_torn_lines(tmp_path: Path) -> None:
     p.write_text('{"id": "q0000"}\n{"id": "q0001"}\n{"id": "q0002"', encoding="utf-8")
     assert bm.read_done_ids(p) == {"q0000", "q0001"}
     assert bm.read_done_ids(tmp_path / "missing.jsonl") == set()
+
+
+# --- ticket 278 (T1): harness integrity & the clean diagnostic gate -----------------
+def test_record_from_result_logs_the_diagnostic_fields_when_present() -> None:
+    row = {"id": "q0000", "doc_id": "PH_x.pdf", "split": "dev", "question": "q?"}
+    res = SimpleNamespace(
+        status="check_failed",
+        spoken=None,
+        file="PH_x.pdf",
+        quotes=[],
+        cited_pages=[],
+        quote_files=[],
+        calls=1,
+        fallback=None,
+        rejected={"answer": "10", "quote": "q", "failed": "name"},
+        calc="1+1",
+    )
+    rec = bm.record_from_result(
+        row, res, 1.0, "faithful", answerer="local Qwen relay (M)", budget_s=6.0, doc_scoped=True
+    )
+    # the diagnostic fields are logged when present
+    assert rec["rejected"] == {"answer": "10", "quote": "q", "failed": "name"}
+    assert rec["calc"] == "1+1"
+    assert rec["answerer"] == "local Qwen relay (M)"
+    assert rec["budget_s"] == 6.0
+    assert rec["doc_scoped"] is True
+    # ...and absent when the result has no such attribute (never a KeyError)
+    bare = SimpleNamespace(
+        status="none",
+        spoken=None,
+        file=None,
+        quotes=[],
+        cited_pages=[],
+        quote_files=[],
+        calls=1,
+        fallback=None,
+    )
+    rec2 = bm.record_from_result(row, bare, 1.0, "faithful")
+    assert "rejected" not in rec2 and "calc" not in rec2
+    assert "answerer" not in rec2 and "budget_s" not in rec2
+    assert rec2["doc_scoped"] is False
+
+
+async def test_run_questions_forwards_the_run_config(tmp_path: Path) -> None:
+    out = tmp_path / "run-x.jsonl"
+    await bm.run_questions(
+        run_rows(2),
+        FakeLane(),
+        out,
+        lane_mode="faithful",
+        answerer="local Qwen relay (M)",
+        budget_s=6.0,
+        doc_scoped=True,
+    )
+    recs = [json.loads(ln) for ln in out.read_text(encoding="utf-8").splitlines()]
+    assert all(r["answerer"] == "local Qwen relay (M)" for r in recs)
+    assert all(r["budget_s"] == 6.0 for r in recs)
+    assert all(r["doc_scoped"] is True for r in recs)
+
+
+def test_join_run_with_questions_carries_the_run_row_fields() -> None:
+    questions = [
+        {
+            "id": "q0000",
+            "doc_id": "d.pdf",
+            "question": "q0?",
+            "answer": "10",
+            "answer_format": "Int",
+            "evidence_sources": ["Table"],
+            "split": "dev",
+            "flags": {"out_of_scope_vision": False, "stratum": "table", "doc_type": "Brochure"},
+        }
+    ]
+    joined = bm.join_run_with_questions(
+        [
+            {
+                "id": "q0000",
+                "status": "none",
+                "spoken": None,
+                "question": "q0?",
+                "lane_mode": "faithful",
+                "answerer": "local Qwen relay (M)",
+                "thinking": None,
+                "refused": True,
+                "doc_scoped": True,
+            }
+        ],
+        questions,
+    )
+    assert joined[0]["lane_mode"] == "faithful"
+    assert joined[0]["answerer"] == "local Qwen relay (M)"
+    assert joined[0]["refused"] is True
+    assert joined[0]["doc_scoped"] is True
+
+
+def test_answerer_summary_reports_the_true_backend() -> None:
+    rows = [
+        {
+            "id": "q1",
+            "lane_mode": "wholedoc-gemini-file",
+            "answerer": "Gemini (gemini-3.1-flash-lite, thinking=high)",
+            "thinking": "high",
+        },
+        {"id": "q2", "lane_mode": "faithful", "answerer": "local Qwen relay (M)", "thinking": None},
+    ]
+    s = bm.answerer_summary(rows, "M")
+    # the Gemini rows say Gemini, with the model and the thinking level
+    assert "Gemini (gemini-3.1-flash-lite, thinking=high)" in s
+    assert "local Qwen relay (M)" in s
+
+
+def test_answerer_from_lane_is_best_effort_for_old_rows() -> None:
+    # rows that predate the `answerer` field are labeled from `lane_mode`
+    assert bm.answerer_from_lane("faithful", "M") == "local Qwen relay (M)"
+    assert bm.answerer_from_lane("oracle-pages", "M") == "local Qwen relay (M) [oracle pages]"
+    assert "Gemini" in bm.answerer_from_lane("wholedoc-gemini-file", "M")
+
+
+def _clean_report_fixture() -> dict[str, Any]:
+    aggregate = bm.aggregate_scores(scored_rows_fixture(), OFFICIAL.eval_acc_and_f1)
+    return {
+        "tag": "t",
+        "aggregate": aggregate,
+        "answerer_summary": "local Qwen relay (Qwen/Qwen3.8-27B)",
+        "extractor_model": "Qwen/Qwen3.8-27B",
+    }
+
+
+def test_score_header_reports_the_real_backend_not_a_hardcoded_one() -> None:
+    md = bm.render_score_table(_clean_report_fixture())
+    assert "answerer: local Qwen relay (Qwen/Qwen3.8-27B)" in md
+    assert "extractor: Qwen/Qwen3.8-27B" in md
+    # the old hardcoded backend label is gone
+    assert "answerer: local Qwen; extractor: local Qwen" not in md
+
+
+def test_score_header_prints_the_clean_metric_and_the_strata() -> None:
+    report = _clean_report_fixture()
+    report["score_clean"] = {
+        "n_in_scope_answerable": 2,
+        "n_in_scope_unanswerable": 1,
+        "strict": {"headline_acc": 0.75, "unans_acc": 1.0, "flipped": []},
+        "with_gold_fixes": {
+            "headline_acc": 1.0,
+            "unans_acc": 1.0,
+            "flipped": [
+                {
+                    "id": "q0001",
+                    "official": 0.0,
+                    "score_clean": 1.0,
+                    "delta": 1.0,
+                    "rules": ["unit_comma_strip"],
+                }
+            ],
+            "excluded": ["q1084"],
+            "disputed": ["q1016", "q1017"],
+            "overridden": [],
+        },
+        "unanswerable_strata": {
+            "clean_refusal": {"n": 1, "acc": 1.0, "ids": ["q0002"]},
+            "zero_chunk_pdf": {"n": 0, "acc": None, "ids": []},
+            "timeout_or_error": {"n": 0, "acc": None, "ids": []},
+            "answered": {"n": 0, "acc": None, "ids": []},
+        },
+    }
+    md = bm.render_score_table(report)
+    # the clean metric prints NEXT TO the official number, never replacing it
+    assert "headline: in-scope answerable" in md and "0.5" in md
+    assert "score_clean strict" in md and "0.75" in md
+    assert "score_clean (shadow, + gold overrides)" in md and "1.0" in md
+    assert "excluded: q1084" in md and "disputed: q1016, q1017" in md
+    assert "q0001 0.0->1.0" in md
+    # the stratified unanswerable bucket (headline = clean_refusal only)
+    assert "clean_refusal n=1 acc=1.0" in md
+    assert "zero_chunk_pdf n=0" in md
+    assert "timeout_or_error n=0" in md
+
+
+def test_score_header_prints_the_doc_scoped_view_as_its_own_table() -> None:
+    report = _clean_report_fixture()
+    report["doc_scoped"] = bm.aggregate_scores(
+        [r for r in scored_rows_fixture() if r["file_matches_doc_id"] in (True, None)],
+        OFFICIAL.eval_acc_and_f1,
+    )
+    report["doc_scoped_view"] = True
+    md = bm.render_score_table(report)
+    assert "## doc-scoped" in md
+    # the doc-scoped view keeps only rows answered from the question's own doc
+    # (q0001 cited another file): 3 of the 4 fixture rows
+    assert "doc-scoped" in md
+    assert "rows: 3" in md
+
+
+class FakeDbIndex:
+    """A DbIndex-shaped fake: ``file_context`` returns the shared-corpus
+    passages (the whole 25-doc DB), so the doc-scoped wrapper is what must
+    restrict the retrieval to the question's own document."""
+
+    def __init__(self, passages: list[dict[str, Any]]) -> None:
+        self.passages = passages
+        self.queries: list[str] = []
+
+    def file_context(self, query: str, **kwargs: Any) -> list[dict[str, Any]]:
+        self.queries.append(query)
+        return [dict(p) for p in self.passages]
+
+
+def test_filter_doc_scoped_keeps_only_the_gold_document() -> None:
+    passages = [{"source": "a.pdf", "text": "x"}, {"source": "b.pdf", "text": "y"}]
+    got = bm.filter_doc_scoped(passages, "b.pdf")
+    assert got == [{"source": "b.pdf", "text": "y"}]
+    # no doc_id: the shared-corpus retrieval is untouched (the default view)
+    assert bm.filter_doc_scoped(passages, None) == passages
+    assert bm.filter_doc_scoped(passages, "") == passages
+
+
+async def test_doc_scoped_context_restricts_retrieval_to_the_gold_document() -> None:
+    idx = FakeDbIndex(
+        [
+            {"source": "other1.pdf", "text": "x"},
+            {"source": "gold.pdf", "text": "y"},
+            {"source": "other2.pdf", "text": "z"},
+            {"source": "gold.pdf", "text": "w"},
+        ]
+    )
+
+    async def base_context(question: str) -> list[dict[str, Any]]:
+        return idx.file_context(question)
+
+    doc_state: dict[str, str | None] = {"doc_id": None}
+    context = bm.make_doc_scoped_context(base_context, doc_state)
+    # before a row is set: the full shared corpus
+    assert len(await context("q?")) == 4
+    # the run wrapper sets the row's doc_id just before each lane call
+    doc_state["doc_id"] = "gold.pdf"
+    got = await context("q?")
+    assert [p["text"] for p in got] == ["y", "w"]
+    assert idx.queries == ["q?", "q?"]  # the same retrieval, filtered after

@@ -1,0 +1,530 @@
+"""score_clean - the MMLongBench-Doc shadow diagnostic metric (ticket 278, T1).
+
+A WRAPPER around the vendored official rules: the official file
+(``scripts/mmlongdoc_eval_score.py``) stays byte-identical (its sha256 is pinned
+in ``tests/test_mmlongdoc_score_clean.py``) and the official score is always
+reported first. score_clean is applied on top of the official score, reported
+NEXT TO it, and never replaces it - it exists so the harness/gold-error rows
+found by the Reconvene E review (section 2) can be read without touching the
+official rules.
+
+Rules (each named after the row that motivated it, Reconvene E section 2):
+
+1. ``unit_comma_strip`` (q1022) - Int/Float answers are normalized before
+   numeric comparison: currency symbols, thousands separators and trailing
+   unit words (million/billion/.../lacs) and % are stripped, so
+   "$41,190 million" equals 41190. (The official ``get_clean_string`` strips
+   neither commas nor "million" - its ``rstrip("million")`` lines are no-ops.)
+2. ``acronym_parens`` (q0996) - a Str answer is also compared against the
+   content of its parentheticals, so "NTIC" matches
+   "Nottingham Trent International College (NTIC)". The base (paren-stripped)
+   candidate is always kept, so the score never drops below the official.
+3. ``x_times`` (q0985) - the multiplication sign U+00D7 is normalized to "x"
+   (and vice versa) in Str answers and list items.
+4. ``assignment_match`` (q1060) - list answers are matched order-INsensitive
+   by best-pair assignment instead of the official ``sorted()``+``zip()``,
+   which misaligns the moment an article shifts the sort order ("the purchase
+   price..." vs "purchase price..."). Items are article-insensitive (a leading
+   a/an/the is ignored) and an item that is a word-boundary substring of the
+   other (one side dropped/added a generic suffix like "County" or a list
+   number like "6. ") scores 1.0. The list score is the min of the assigned
+   pair scores, the same min(ANLS) aggregation as the official.
+5. ``float_list_tolerance`` (q0642) - when every element on both sides is a
+   number, the lists are matched (order-insensitively) with
+   ``is_float_equal(..., rel_tol=0.01)``: 1.0 when all elements match within
+   tolerance, 0.0 otherwise (the official exact join scores 0.0).
+
+Gold overrides (``eval/mmlongdoc/gold_overrides.json``, versioned): the
+upstream gold errors the review found, each with a reason and a source.
+Actions: ``corrected_gold`` (score against the corrected value, counted in the
+clean headline), ``exclude`` (q1084: corrupted row, counted separately, never
+in the clean headline) and ``disputed`` (q1016/q1017: disputed definition,
+separate bucket, never in the clean). Excluded/disputed rows contribute 0.0 to
+the clean numerator and stay in the denominator - the review's own arithmetic
+(the +3.8 to +6.2 pp estimate) uses the same denominator as the official
+headline, so the two stay comparable.
+
+Unanswerable strata (diagnostic partition of the unanswerable rows, first
+match wins): ``zero_chunk_pdf`` (the gold document has no text in the corpus
+DB - any status, the credit is structural), ``clean_refusal`` (the model said
+not answerable: the real lane's status "none" is the model's own
+none/empty answer, an accepted row whose extraction is "Not answerable", or an
+explicit ``refused`` flag), ``timeout_or_error`` (status error/timeout or no
+answer line) and ``answered`` (the model gave an answer line - a genuine miss
+on an unanswerable row). The headline unanswerable accuracy is
+``clean_refusal`` only; the other strata are reported beside it.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import re
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parent
+DEFAULT_OVERRIDES = REPO_ROOT / "eval" / "mmlongdoc" / "gold_overrides.json"
+
+NOT_ANSWERABLE = "Not answerable"
+FLOAT_REL_TOL = 0.01
+UNIT_WORDS = ("thousand", "million", "billion", "trillion", "crore", "lakh", "lacs", "lac")
+ARTICLES = ("the", "a", "an")
+OVERRIDE_ACTIONS = ("corrected_gold", "exclude", "disputed")
+UNANS_STRATA = ("clean_refusal", "zero_chunk_pdf", "timeout_or_error", "answered")
+
+
+def load_official() -> Any:
+    """``scripts/mmlongdoc_eval_score.py``: the vendored official rules,
+    byte-identical (do not edit; the sha256 is pinned in the tests)."""
+    name = "mmlongdoc_eval_score"
+    module = sys.modules.get(name)
+    if module is not None:
+        return module
+    path = HERE / "mmlongdoc_eval_score.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# --- the clean rules (pure; the official file is never modified) ---------------
+def clean_number(value: Any) -> str:
+    """Rule 1 (q1022): strip currency symbols, thousands separators, trailing
+    unit words (million/.../lacs) and a trailing %; lowercase. Never raises."""
+    t = str(value or "").strip().lower()
+    for ch in ("$", ",", "\u20b9", "\u00a2", "\u00a3", "\u20ac", "\u00a5"):
+        t = t.replace(ch, "")
+    t = re.sub(r"\s+", " ", t).strip()
+    prev = None
+    while prev != t:
+        prev = t
+        for unit in UNIT_WORDS:
+            if t == unit:
+                t = ""
+            elif t.endswith(" " + unit):
+                t = t[: len(t) - len(unit)].rstrip()
+    return t.rstrip("%").strip()
+
+
+def is_number(value: str) -> bool:
+    try:
+        float(value)
+        return True
+    except ValueError:
+        return False
+
+
+def norm_text(value: Any) -> str:
+    """Rules 3+4 normalization for text items (q0985, q1060): U+00D7 -> 'x',
+    spaces after commas dropped (the gold 'Food Safety,Nutrition' style),
+    whitespace collapsed, lowercased."""
+    t = str(value or "").replace("\u00d7", "x").lower()
+    t = t.replace(" ,", ",").replace(", ", ",")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def strip_articles(text: str) -> str:
+    """Rule 4 (q1060): article-insensitive matching - one leading a/an/the."""
+    t = text.strip()
+    for a in ARTICLES:
+        if t == a:
+            return ""
+        if t.startswith(a + " "):
+            return t[len(a) + 1 :].strip()
+    return t
+
+
+def paren_candidates(text: str) -> list[str]:
+    """Rule 2 (q0996): the base string (parentheticals removed) plus the
+    content of every parenthetical. With no parentheses this is [text]."""
+    base = re.sub(r"\s*\([^)]*\)", "", text).strip()
+    out = [base] if base else []
+    for m in re.finditer(r"\(([^)]*)\)", text):
+        inner = m.group(1).strip()
+        if inner:
+            out.append(inner)
+    return out or [text]
+
+
+def _boundary(haystack: str, needle: str) -> bool:
+    """``needle`` occurs in ``haystack`` at a word boundary."""
+    start = 0
+    while True:
+        i = haystack.find(needle, start)
+        if i < 0:
+            return False
+        before = haystack[i - 1] if i > 0 else " "
+        j = i + len(needle)
+        after = haystack[j] if j < len(haystack) else " "
+        if not before.strip() and not after.strip():
+            return True
+        start = i + 1
+
+
+def item_score(official: Any, gold_item: str, pred_item: str) -> float:
+    """One list-item pair (rule 4): official ANLS on the official-cleaned,
+    x-normalized, article-stripped items, or 1.0 when one item is a
+    word-boundary substring of the other (>= 4 chars: a generic suffix like
+    'County' or a list number like '6. ' was dropped/added - q0822, q0140)."""
+    g = strip_articles(norm_text(official.get_clean_string(gold_item)))
+    p = strip_articles(norm_text(official.get_clean_string(pred_item)))
+    if g and p:
+        if g == p:
+            return 1.0
+        if len(g) >= 4 and _boundary(p, g):
+            return 1.0
+        if len(p) >= 4 and _boundary(g, p):
+            return 1.0
+    return float(official.anls_compute(g, p))
+
+
+def _to_list(value: Any) -> list[str] | None:
+    """List branch input: real lists pass through; a '[...]' string is parsed
+    the official way (``eval``); a plain string with commas is split (the
+    extractor sometimes returns a comma-joined string - q0822). None when the
+    value cannot become a list (the official is called instead)."""
+    if isinstance(value, (list, tuple)):
+        return [str(v) for v in value]
+    s = str(value or "").strip()
+    if s.startswith("["):
+        try:
+            parsed = eval(s)  # noqa: S307 - the official rule does the same
+        except Exception:
+            return None
+        if isinstance(parsed, (list, tuple)):
+            return [str(v) for v in parsed]
+        return None
+    if "," in s:
+        return [x.strip() for x in s.split(",") if x.strip()]
+    return [s]
+
+
+def _float_list_score(official: Any, gt: list[str], pred: list[str]) -> float | None:
+    """Rule 5 (q0642): every element on both sides is a number -> the lists
+    are matched order-insensitively with rel_tol 0.01 (the official
+    ``is_float_equal(is_close=True)``): 1.0 when all elements match, 0.0
+    otherwise. None when either side is not a pure number list."""
+    nums = []
+    for items in (gt, pred):
+        out: list[float] = []
+        for x in items:
+            t = clean_number(x)
+            if not is_number(t):
+                return None
+            out.append(float(t))
+        nums.append(out)
+    g, p = nums
+    remaining = list(range(len(p)))
+    for gv in g:
+        for i in remaining:
+            if official.is_float_equal(gv, p[i], include_percentage=True, is_close=True):
+                remaining.remove(i)
+                break
+        else:
+            return 0.0
+    return 1.0
+
+
+def _assign_score(official: Any, gt: list[str], pred: list[str]) -> float:
+    """Rule 4 (q1060): order-insensitive best-pair assignment; the list score
+    is the min of the assigned pair scores (the official's min(ANLS)
+    aggregation, minus the sorted-zip misalignment)."""
+    scores = [[item_score(official, g, p) for p in pred] for g in gt]
+    used_g: set[int] = set()
+    used_p: set[int] = set()
+    pairs: list[float] = []
+    for _ in range(len(gt)):
+        best = (0.0, None, None)
+        for i in range(len(gt)):
+            if i in used_g:
+                continue
+            for j in range(len(pred)):
+                if j in used_p:
+                    continue
+                if scores[i][j] > best[0]:
+                    best = (scores[i][j], i, j)
+        pairs.append(best[0])
+        used_g.add(best[1])
+        used_p.add(best[2])
+    return min(pairs)
+
+
+def _official(official: Any, gold: Any, pred: Any, fmt: str) -> float:
+    """The vendored official rule, called exactly as the official pipeline
+    calls it (the List branch prints debug output; it is silenced, not
+    removed)."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        return float(official.eval_score(gold, pred, fmt))
+
+
+def clean_score(official: Any, gold: Any, pred: Any, fmt: str) -> tuple[float, list[str]]:
+    """The clean score for one (gold, pred, format) triple + the rules that
+    actually applied (empty when the clean score equals the plain official
+    path). Equals the official score for rows no rule touches."""
+    fmt = str(fmt or "Str")
+    rules: list[str] = []
+    if fmt in ("Int", "Float"):
+        g, p = clean_number(gold), clean_number(pred)
+        if is_number(g) and is_number(p):
+            if g != str(gold or "").strip() or p != str(pred or "").strip():
+                rules.append("unit_comma_strip")
+            if fmt == "Int":
+                try:
+                    return float(int(g) == int(float(p))), rules
+                except ValueError:
+                    pass  # a decimal gold/pred is compared as Float (q0380)
+            ok = official.is_float_equal(float(g), float(p), include_percentage=True, is_close=True)
+            return float(ok), rules
+        return _official(official, gold, pred, fmt), []
+    if fmt in ("Str", "None"):
+        base = _official(official, gold, pred, fmt)
+        g_raw, p_raw = norm_text(gold), norm_text(pred)
+        best, best_rule = float(base), None
+        g_cands = paren_candidates(g_raw)
+        p_cands = paren_candidates(p_raw)
+        if official.is_exact_match(official.get_clean_string(g_raw)):
+            gc = official.get_clean_string(g_raw)
+            for idx, pc in enumerate(p_cands):
+                v = float(gc == official.get_clean_string(pc))
+                if v > best:
+                    best, best_rule = v, ("acronym_parens" if idx else None)
+        else:
+            for gi, gc_cand in enumerate(g_cands):
+                g2 = official.get_clean_string(gc_cand)
+                for pi, pc_cand in enumerate(p_cands):
+                    v = float(official.anls_compute(g2, official.get_clean_string(pc_cand)))
+                    if v > best:
+                        best, best_rule = v, ("acronym_parens" if (gi or pi) else None)
+        if best > base:
+            if best_rule:
+                rules.append(best_rule)
+            if "\u00d7" in str(gold or "") or "\u00d7" in str(pred or ""):
+                rules.append("x_times")
+            elif not rules:
+                rules.append("text_norm")
+        return best, rules
+    # List (and any other format): the official's list branch
+    gt_l, pd_l = _to_list(gold), _to_list(pred)
+    if gt_l is None or pd_l is None:
+        return _official(official, gold, pred, fmt), []
+    if len(gt_l) != len(pd_l):
+        return 0.0, []
+    fl = _float_list_score(official, gt_l, pd_l)
+    if fl is not None:
+        base = _official(official, gold, pred, fmt)
+        if fl > base:
+            rules.append("float_list_tolerance")
+        return fl, rules
+    base = _official(official, gold, pred, fmt)
+    score = _assign_score(official, gt_l, pd_l)
+    if score > base:
+        rules.append("assignment_match")
+    return score, rules
+
+
+def score_clean_row(
+    qid: str,
+    gold: Any,
+    pred: Any,
+    answer_format: str,
+    *,
+    overrides: Mapping[str, Mapping[str, Any]] | None = None,
+    official: Any | None = None,
+) -> dict[str, Any]:
+    """One scored row under the clean metric. Returns:
+
+    - ``score_clean``: float, or None for excluded/disputed rows (they
+      contribute 0.0 to the clean numerator, counted separately);
+    - ``score_clean_strict``: float - the normalization rules only (no gold
+      overrides; the review's "strict scorer/extractor fixes" number);
+    - ``clean_bucket``: 'clean' | 'override' | 'excluded' | 'disputed';
+    - ``clean_rules``: the rule names that applied.
+
+    ``strict`` always uses the ORIGINAL gold and format; ``clean`` uses the
+    override's corrected gold/format when the action is ``corrected_gold``."""
+    official = official or load_official()
+    overrides = overrides or {}
+    ov = overrides.get(qid)
+    bucket = "clean"
+    gold_use, fmt_use = gold, answer_format
+    if ov is not None:
+        action = str(ov.get("action") or "")
+        if action == "corrected_gold":
+            bucket = "override"
+            if "gold" in ov:
+                gold_use = ov["gold"]
+            if ov.get("answer_format"):
+                fmt_use = str(ov["answer_format"])
+        elif action in ("exclude", "disputed"):
+            bucket = "excluded" if action == "exclude" else "disputed"
+    strict, strict_rules = clean_score(official, gold, pred, str(answer_format or "Str"))
+    if bucket in ("excluded", "disputed"):
+        return {
+            "score_clean": None,
+            "score_clean_strict": strict,
+            "clean_bucket": bucket,
+            "clean_rules": strict_rules + [f"override:{bucket}"],
+        }
+    score, rules = clean_score(official, gold_use, pred, str(fmt_use or "Str"))
+    if bucket == "override":
+        rules = rules + ["override:corrected_gold"]
+    return {
+        "score_clean": score,
+        "score_clean_strict": strict,
+        "clean_bucket": bucket,
+        "clean_rules": rules,
+    }
+
+
+# --- gold overrides (eval/mmlongdoc/gold_overrides.json, versioned) -------------
+def load_gold_overrides(path: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Load and validate the versioned override file: every override must carry
+    a ``reason`` and a ``source`` (the audit trail for each upstream gold
+    error) and a known action."""
+    p = Path(path) if path else DEFAULT_OVERRIDES
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or "version" not in data:
+        raise ValueError(f"{p}: missing 'version'")
+    overrides = data.get("overrides") or {}
+    if not isinstance(overrides, dict):
+        raise ValueError(f"{p}: 'overrides' must be an object keyed by qid")
+    for qid, ov in overrides.items():
+        if not isinstance(ov, dict):
+            raise ValueError(f"{p}: {qid} is not an object")
+        if not str(ov.get("reason") or "").strip():
+            raise ValueError(f"{p}: {qid} has no reason")
+        if not str(ov.get("source") or "").strip():
+            raise ValueError(f"{p}: {qid} has no source")
+        action = str(ov.get("action") or "")
+        if action not in OVERRIDE_ACTIONS:
+            raise ValueError(f"{p}: {qid} has unknown action {action!r}")
+        if action == "corrected_gold" and "gold" not in ov:
+            raise ValueError(f"{p}: {qid} corrected_gold has no corrected 'gold'")
+    return overrides
+
+
+# --- unanswerable strata ---------------------------------------------------------
+def is_refusal_text(value: Any) -> bool:
+    return str(value or "").strip() == NOT_ANSWERABLE
+
+
+def unanswerable_stratum(row: Mapping[str, Any], zero_chunk_docs: set[str]) -> str:
+    """The unanswerable stratum of one row (first match wins; see the module
+    docstring for the definitions and the precedence). ``zero_chunk_docs`` is
+    the set of gold documents with no text chunks in the corpus DB."""
+    doc = str(row.get("doc_id") or "")
+    if doc and doc in zero_chunk_docs:
+        return "zero_chunk_pdf"
+    status = str(row.get("status") or "")
+    spoken = row.get("spoken")
+    extracted = row.get("extracted")
+    if row.get("refused") is True or status == "none":
+        return "clean_refusal"
+    if status == "accepted" and is_refusal_text(extracted):
+        return "clean_refusal"
+    if status in ("error", "timeout") or spoken is None:
+        return "timeout_or_error"
+    return "answered"
+
+
+def unanswerable_strata(
+    rows: Sequence[Mapping[str, Any]], zero_chunk_docs: set[str]
+) -> dict[str, dict[str, Any]]:
+    """Counts + official acc per stratum over the given (unanswerable) rows."""
+    out: dict[str, dict[str, Any]] = {}
+    for name in UNANS_STRATA:
+        rs = [r for r in rows if unanswerable_stratum(r, zero_chunk_docs) == name]
+        acc = round(sum(float(r.get("score") or 0.0) for r in rs) / len(rs), 4) if rs else None
+        out[name] = {"n": len(rs), "acc": acc, "ids": [str(r.get("id")) for r in rs]}
+    return out
+
+
+# --- clean aggregates -------------------------------------------------------------
+def clean_value(row: Mapping[str, Any]) -> float:
+    """The row's clean score; excluded/disputed rows (None) count 0.0 in the
+    numerator and stay in the denominator (the review's methodology keeps the
+    same denominator as the official headline)."""
+    v = row.get("score_clean")
+    return 0.0 if v is None else float(v)
+
+
+def _flipped(rows: Sequence[Mapping[str, Any]], key: str) -> list[dict[str, Any]]:
+    out = []
+    for r in rows:
+        v = r.get(key)
+        if v is not None and float(v) > float(r.get("score") or 0.0):
+            out.append(
+                {
+                    "id": str(r.get("id")),
+                    "official": float(r.get("score") or 0.0),
+                    key: float(v),
+                    "delta": round(float(v) - float(r.get("score") or 0.0), 4),
+                    "rules": r.get("clean_rules") or [],
+                }
+            )
+    return sorted(out, key=lambda x: (-x["delta"], x["id"]))
+
+
+def aggregate_score_clean(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The clean shadow aggregates over the bench's scored rows (which carry
+    ``score_clean`` / ``score_clean_strict`` / ``clean_bucket`` per row and
+    the official ``score``). The denominators are the official ones:
+    in-scope answerable rows (text/table/layout, vision excluded) and the
+    in-scope unanswerable rows. ``rows`` must already carry the clean fields
+    (see ``score_clean_row``); the unanswerable strata are computed by the
+    caller (they need the corpus DB) and passed in via ``unanswerable_strata``
+    when present on the rows list - not required here."""
+    headline = [r for r in rows if not r.get("out_of_scope_vision") and not r.get("unanswerable")]
+    unans = [r for r in rows if not r.get("out_of_scope_vision") and r.get("unanswerable")]
+
+    def acc(rs: list[Mapping[str, Any]], key: str | None) -> float | None:
+        if not rs:
+            return None
+        vals = [r.get(key) if key else r.get("score") for r in rs]
+        if key:
+            vals = [0.0 if v is None else float(v) for v in vals]
+        return round(sum(float(v or 0.0) for v in vals) / len(rs), 4)
+
+    return {
+        "n_in_scope_answerable": len(headline),
+        "n_in_scope_unanswerable": len(unans),
+        "strict": {
+            "headline_acc": acc(headline, "score_clean_strict"),
+            "unans_acc": acc(unans, "score_clean_strict"),
+            "flipped": _flipped(headline + unans, "score_clean_strict"),
+            "note": (
+                "normalization rules only (no gold overrides): the review's "
+                "'strict scorer/extractor fixes' number; same denominator as the "
+                "official headline"
+            ),
+        },
+        "with_gold_fixes": {
+            "headline_acc": acc(headline, "score_clean"),
+            "unans_acc": acc(unans, "score_clean"),
+            "flipped": _flipped(headline + unans, "score_clean"),
+            "excluded": sorted(
+                str(r.get("id")) for r in rows if r.get("clean_bucket") == "excluded"
+            ),
+            "disputed": sorted(
+                str(r.get("id")) for r in rows if r.get("clean_bucket") == "disputed"
+            ),
+            "overridden": sorted(
+                str(r.get("id")) for r in rows if r.get("clean_bucket") == "override"
+            ),
+            "note": (
+                "normalization + the versioned gold overrides "
+                "(eval/mmlongdoc/gold_overrides.json); excluded/disputed rows "
+                "contribute 0.0 and are counted separately, never credited "
+                "against the corrupted/disputed gold"
+            ),
+        },
+    }

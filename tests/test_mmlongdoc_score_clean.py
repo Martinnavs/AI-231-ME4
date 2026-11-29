@@ -1,0 +1,361 @@
+"""scripts/mmlongdoc_score_clean.py: the ticket-278 (T1) shadow metric.
+
+Offline only: the vendored official rules stay byte-identical (the sha256 is
+pinned here so an accidental edit fails CI), each clean rule has a positive
+and a negative case (the motivating rows from the Reconvene E review, section
+2), the versioned gold-override file loads with a reason and a source per
+override, the unanswerable strata are assigned correctly (fixture rows), and
+the clean aggregates keep the official denominators (excluded/disputed rows
+count 0.0, never credit the corrupted gold).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+
+_SPEC = importlib.util.spec_from_file_location(
+    "mmlongdoc_score_clean", REPO / "scripts" / "mmlongdoc_score_clean.py"
+)
+assert _SPEC and _SPEC.loader
+scc = importlib.util.module_from_spec(_SPEC)
+sys.modules["mmlongdoc_score_clean"] = scc
+_SPEC.loader.exec_module(scc)
+
+OFFICIAL = scc.load_official()
+# scripts/mmlongdoc_eval_score.py, vendored VERBATIM (ticket 272): do not edit
+OFFICIAL_SHA256 = "f01387ba591452192f6864a4852dc6065b59047806813eeb07f2350dc3fbb274"
+
+
+def _official(gold: Any, pred: Any, fmt: str) -> float:
+    with contextlib.redirect_stdout(io.StringIO()):
+        return float(OFFICIAL.eval_score(gold, pred, fmt))
+
+
+def _clean(gold: Any, pred: Any, fmt: str) -> tuple[float, list[str]]:
+    return scc.clean_score(OFFICIAL, gold, pred, fmt)
+
+
+# --- the vendored official file is byte-identical --------------------------------
+def test_vendored_official_rules_are_byte_identical() -> None:
+    path = REPO / "scripts" / "mmlongdoc_eval_score.py"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert digest == OFFICIAL_SHA256
+
+
+def test_score_clean_never_scores_below_untouched_official() -> None:
+    # rows no rule touches: the clean score equals the official score exactly
+    for gold, pred, fmt in [
+        ("abc", "abc", "Str"),
+        ("abc", "xyz", "Str"),
+        ("10", "10", "Int"),
+        ("10.5", "10.5", "Float"),
+        ("Not answerable", "Not answerable", "None"),
+    ]:
+        score, rules = _clean(gold, pred, fmt)
+        assert score == _official(gold, pred, fmt)
+        assert rules == []
+
+
+# --- rule 1: unit/comma/word strip (q1022) ----------------------------------------
+def test_unit_comma_strip_positive() -> None:
+    # q1022: gold 41190 (Float), "$41,190 million" must equal 41190
+    assert _official("41190", "$41,190 million", "Float") == 0.0
+    score, rules = _clean("41190", "$41,190 million", "Float")
+    assert score == 1.0 and rules == ["unit_comma_strip"]
+
+
+def test_unit_comma_strip_negative() -> None:
+    # the same normalization must not credit a wrong number (the official
+    # Float rule already tolerates rel_tol 0.01, so the negative must be
+    # further off than 1%)
+    score, _ = _clean("41190", "$99,999 million", "Float")
+    assert score == 0.0
+    score, _ = _clean("41190", "41250", "Int")
+    assert score == 0.0
+
+
+# --- rule 2: acronym in parentheses (q0996) ----------------------------------------
+def test_acronym_parens_positive() -> None:
+    # q0996: gold "NTIC", pred "Nottingham Trent International College (NTIC)"
+    assert _official("NTIC", "Nottingham Trent International College (NTIC)", "Str") == 0.0
+    score, rules = _clean("NTIC", "Nottingham Trent International College (NTIC)", "Str")
+    assert score == 1.0 and "acronym_parens" in rules
+
+
+def test_acronym_parens_negative() -> None:
+    # a different acronym in the parentheses is not a match
+    score, _ = _clean("NTIC", "Nottingham Trent International College (XXIC)", "Str")
+    assert score < 1.0
+
+
+# --- rule 3: x vs U+00D7 (q0985) ----------------------------------------------------
+def test_x_times_positive() -> None:
+    # q0985: gold "2.5x", pred "2.5\u00d7"
+    assert _official("2.5x", "2.5\u00d7", "Str") < 1.0
+    score, rules = _clean("2.5x", "2.5\u00d7", "Str")
+    assert score == 1.0 and "x_times" in rules
+
+
+def test_x_times_negative() -> None:
+    # a different number stays off (ANLS < 1 after the x normalization)
+    score, _ = _clean("2.5x", "3.5\u00d7", "Str")
+    assert score < 1.0
+
+
+# --- rule 4: article-insensitive, order-insensitive list assignment (q1060) --------
+def test_assignment_match_positive() -> None:
+    # q1060: gold items vs the same items without "the " on item 1, reordered
+    # (the official sorted()+zip() misaligns and scores 0.0)
+    gold = [
+        "the purchase price paid to suppliers",
+        "digital marketing services",
+        "packaging, labels, and shipping supplies",
+    ]
+    pred = [
+        "digital marketing services",
+        "purchase price paid to suppliers",
+        "packaging, labels, and shipping supplies",
+    ]
+    assert _official(gold, pred, "List") < 1.0
+    score, rules = _clean(gold, pred, "List")
+    assert score == 1.0 and "assignment_match" in rules
+
+
+def test_assignment_match_positive_substring_suffix() -> None:
+    # q0822: a generic "County" suffix dropped/added on the items scores 1.0
+    gold = ["Hamilton", "Lucas", "Murphy", "York", "Aurora"]
+    pred = ["Hamilton County", "Lucas County", "Murphy County", "York County", "Aurora County"]
+    score, rules = _clean(gold, pred, "List")
+    assert score == 1.0 and "assignment_match" in rules
+
+
+def test_assignment_match_negative() -> None:
+    gold = ["Hamilton", "Lucas", "Murphy"]
+    pred = ["Hamilton County", "Lucas County", "Madison County"]
+    score, _ = _clean(gold, pred, "List")
+    assert score < 1.0
+
+
+# --- rule 5: float-list tolerance rel_tol 0.01 (q0642) ------------------------------
+def test_float_list_tolerance_positive() -> None:
+    # q0642: each value within 0.15% of the gold
+    gold = ["64.3", "62.4", "62.2"]
+    pred = ["64.4", "62.5", "62.2"]
+    assert _official(gold, pred, "List") == 0.0
+    score, rules = _clean(gold, pred, "List")
+    assert score == 1.0 and "float_list_tolerance" in rules
+
+
+def test_float_list_tolerance_negative() -> None:
+    # 65.0 vs 64.3 is ~1.1% off: outside the 1% tolerance
+    score, _ = _clean(["64.3"], ["65.0"], "List")
+    assert score == 0.0
+    # a non-numeric list does not use the float rule
+    score, _ = _clean(["abc"], ["abd"], "List")
+    assert score < 1.0
+
+
+# --- gold overrides (eval/mmlongdoc/gold_overrides.json, versioned) -----------------
+def test_gold_overrides_load_with_reasons_and_sources() -> None:
+    overrides = scc.load_gold_overrides()
+    assert overrides, "the override file must not be empty"
+    for qid, ov in overrides.items():
+        assert str(ov.get("reason") or "").strip(), f"{qid} has no reason"
+        assert str(ov.get("source") or "").strip(), f"{qid} has no source"
+        assert ov.get("action") in scc.OVERRIDE_ACTIONS
+    # the exact upstream gold errors the review found (section 2)
+    assert overrides["q0380"]["action"] == "corrected_gold"
+    assert overrides["q0822"]["action"] == "corrected_gold"
+    assert overrides["q0936"]["action"] == "corrected_gold"
+    assert overrides["q1084"]["action"] == "exclude"
+    assert overrides["q1016"]["action"] == "disputed"
+    assert overrides["q1017"]["action"] == "disputed"
+
+
+def test_gold_overrides_reject_an_override_without_a_reason(tmp_path: Path) -> None:
+    bad = tmp_path / "overrides.json"
+    bad.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "overrides": {"q0000": {"action": "exclude", "source": "no reason given"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="no reason"):
+        scc.load_gold_overrides(bad)
+
+
+def test_score_clean_row_buckets_for_override_actions() -> None:
+    overrides = scc.load_gold_overrides()
+    # excluded (q1084): never credited, counted separately
+    rec = scc.score_clean_row(
+        "q1084", "51.286", "Not answerable", "Float", overrides=overrides, official=OFFICIAL
+    )
+    assert rec["score_clean"] is None
+    assert rec["clean_bucket"] == "excluded"
+    assert rec["score_clean_strict"] == _official("51.286", "Not answerable", "Float")
+    # disputed (q1016): the same, in its own bucket
+    rec = scc.score_clean_row(
+        "q1016", "10314", "7491", "Int", overrides=overrides, official=OFFICIAL
+    )
+    assert rec["score_clean"] is None and rec["clean_bucket"] == "disputed"
+    # corrected_gold (q0380): scored against the corrected value
+    ov = overrides["q0380"]
+    rec = scc.score_clean_row(
+        "q0380", "83672770", "83672.77", "Int", overrides=overrides, official=OFFICIAL
+    )
+    assert rec["clean_bucket"] == "override"
+    assert rec["score_clean"] == 1.0
+    assert str(ov["gold"]) == "83672.77"
+    # and the strict number still uses the original (corrupted) gold
+    assert rec["score_clean_strict"] == _official("83672770", "83672.77", "Int") == 0.0
+
+
+# --- unanswerable strata -------------------------------------------------------------
+def _unans_row(**kw: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "id": "q0000",
+        "doc_id": "doc.pdf",
+        "status": "none",
+        "spoken": None,
+        "extracted": None,
+        "score": 1.0,
+    }
+    base.update(kw)
+    return base
+
+
+def test_unanswerable_strata_assignment() -> None:
+    zero = {"deck.pdf"}
+    # the gold document has no text in the DB: structural, wins over everything
+    assert scc.unanswerable_stratum(_unans_row(doc_id="deck.pdf"), zero) == "zero_chunk_pdf"
+    # the model's own none / empty answer
+    assert scc.unanswerable_stratum(_unans_row(), zero) == "clean_refusal"
+    # an accepted row whose extraction is the refusal text
+    assert (
+        scc.unanswerable_stratum(
+            _unans_row(status="accepted", spoken="cannot find it", extracted="Not answerable"),
+            zero,
+        )
+        == "clean_refusal"
+    )
+    # an explicit refusal flag (the run row's `refused`)
+    assert (
+        scc.unanswerable_stratum(
+            _unans_row(status="accepted", refused=True, spoken="x", extracted="10"), zero
+        )
+        == "clean_refusal"
+    )
+    # status error / timeout, or no answer line
+    assert scc.unanswerable_stratum(_unans_row(status="error"), zero) == "timeout_or_error"
+    assert scc.unanswerable_stratum(_unans_row(status="accepted"), zero) == "timeout_or_error"
+    # a genuine answer on an unanswerable row: a real miss
+    assert (
+        scc.unanswerable_stratum(_unans_row(status="accepted", spoken="42", extracted="42"), zero)
+        == "answered"
+    )
+
+
+def test_unanswerable_strata_counts_and_acc() -> None:
+    rows = [
+        _unans_row(id="q1", doc_id="deck.pdf", score=1.0),  # zero_chunk_pdf
+        _unans_row(id="q2", score=1.0),  # clean_refusal
+        _unans_row(id="q3", status="error", score=0.0),  # timeout_or_error
+        _unans_row(id="q4", status="accepted", spoken="9", extracted="9", score=0.0),  # answered
+    ]
+    out = scc.unanswerable_strata(rows, {"deck.pdf"})
+    assert out["zero_chunk_pdf"]["n"] == 1 and out["zero_chunk_pdf"]["acc"] == 1.0
+    assert out["clean_refusal"]["n"] == 1 and out["clean_refusal"]["acc"] == 1.0
+    assert out["timeout_or_error"]["n"] == 1 and out["timeout_or_error"]["acc"] == 0.0
+    assert out["answered"]["n"] == 1 and out["answered"]["acc"] == 0.0
+    # every row lands in exactly one stratum
+    assert sum(v["n"] for v in out.values()) == len(rows)
+
+
+# --- clean aggregates: the official denominators ------------------------------------
+def test_aggregate_keeps_the_official_denominators() -> None:
+    rows = [
+        {
+            "id": "q1",
+            "score": 0.0,
+            "score_clean": 1.0,
+            "score_clean_strict": 1.0,
+            "clean_bucket": "clean",
+            "clean_rules": ["unit_comma_strip"],
+            "out_of_scope_vision": False,
+            "unanswerable": False,
+        },
+        {
+            "id": "q2",
+            "score": 1.0,
+            "score_clean": None,  # excluded: 0.0 in the numerator, still in the denominator
+            "score_clean_strict": 0.5,
+            "clean_bucket": "excluded",
+            "clean_rules": ["override:excluded"],
+            "out_of_scope_vision": False,
+            "unanswerable": False,
+        },
+        {
+            "id": "q3",
+            "score": 0.0,
+            "score_clean": None,  # disputed: same
+            "score_clean_strict": 0.0,
+            "clean_bucket": "disputed",
+            "clean_rules": ["override:disputed"],
+            "out_of_scope_vision": False,
+            "unanswerable": False,
+        },
+        {
+            "id": "q4",
+            "score": 1.0,
+            "score_clean": 1.0,
+            "score_clean_strict": 1.0,
+            "clean_bucket": "clean",
+            "clean_rules": [],
+            "out_of_scope_vision": False,
+            "unanswerable": True,
+        },
+    ]
+    agg = scc.aggregate_score_clean(rows)
+    assert agg["n_in_scope_answerable"] == 3
+    assert agg["n_in_scope_unanswerable"] == 1
+    # clean: (1.0 + 0.0 + 0.0) / 3
+    assert agg["with_gold_fixes"]["headline_acc"] == pytest.approx(0.3333, abs=1e-4)
+    # strict: (1.0 + 0.5 + 0.0) / 3
+    assert agg["strict"]["headline_acc"] == pytest.approx(0.5, abs=1e-4)
+    assert agg["with_gold_fixes"]["excluded"] == ["q2"]
+    assert agg["with_gold_fixes"]["disputed"] == ["q3"]
+    # the flipped rows are the ones where the clean score beat the official one
+    assert [f["id"] for f in agg["strict"]["flipped"]] == ["q1"]
+    assert agg["with_gold_fixes"]["unans_acc"] == 1.0
+
+
+def test_aggregate_vision_rows_stay_out_of_the_clean_headline() -> None:
+    rows = [
+        {
+            "id": "q1",
+            "score": 1.0,
+            "score_clean": 1.0,
+            "score_clean_strict": 1.0,
+            "clean_bucket": "clean",
+            "clean_rules": [],
+            "out_of_scope_vision": True,  # never in the headline
+            "unanswerable": False,
+        }
+    ]
+    agg = scc.aggregate_score_clean(rows)
+    assert agg["n_in_scope_answerable"] == 0
+    assert agg["with_gold_fixes"]["headline_acc"] is None

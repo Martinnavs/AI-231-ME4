@@ -23,6 +23,20 @@ question, so 25 documents are chosen first and ~200 questions are sampled from
 those documents only. The 272 110-PDF sample is kept as `manifest-110.json` /
 `questions-110.jsonl` (renamed, not deleted); nothing reads those names.
 
+Since ticket 278 the harness carries a **clean diagnostic gate**: run rows
+record who answered (`answerer`), the lane's `rejected`/`calc` when present,
+per-row `tokens_in`/`tokens_out` and `budget_s`; `score` prints the **real
+answerer/extractor/model** in the header (read from the run rows, never a
+hardcoded backend), reports the shadow **`score_clean`** metric NEXT TO the
+official number (never replacing it — see the section below), stratifies the
+unanswerable bucket (`clean_refusal` / `zero_chunk_pdf` / `timeout_or_error` /
+`answered`), and supports `--doc-scoped`: each question answered against ONLY
+its gold document (the official single-PDF task), reported as its own table.
+The wholedoc/oracle experiment lanes got the 450k-char whole-file cap,
+IDF-weighted page selection above it, and a 100k oracle context with
+`=== page N ===` markers plus the pages adjacent to each gold evidence page
+(the upstream `evidence_pages` are off-by-1 for some rows — Reconvene E row 2).
+
 ## Commands
 
 All from the repo root. The `sample`/`fetch` steps need `pyarrow` (parquet) and
@@ -69,13 +83,25 @@ VOICE_AGENT_RAG_PDF_ENGINE=pdfium \
 #    names), the whole-file file_has token check, and the one fallback pass.
 #    --lane-mode bare reproduces the 272/273 harness (no catalog/file_has/
 #    fallback) - the tag `dev` run and its 12.9% headline were bare.
+#    --doc-scoped (ticket 278) restricts every question's retrieval to its own
+#    gold document (the official single-PDF task): the rows are marked
+#    doc_scoped=true, and `score --doc-scoped` prints them as their own table.
 uv run python ../scripts/bench_mmlongdoc.py run --split dev --tag dev
 #    resumable: ids already in out/mmlongdoc/run-dev.jsonl are skipped; each run
-#    row records lane_mode, fallback (the pass that fired: search/file) and calls
+#    row records lane_mode, fallback (the pass that fired: search/file) and calls;
+#    since ticket 278 also answerer (the real backend), budget_s, doc_scoped, and
+#    rejected/calc/tokens_in/tokens_out when the lane result carries them
 
 # 5. Score: Qwen extraction (official prompt adapted to JSON, temp 0) + official rules
 uv run python ../scripts/bench_mmlongdoc.py score --tag dev
-#    writes out/mmlongdoc/score-dev.json + score-dev.md and prints the table
+#    writes out/mmlongdoc/score-dev.json + score-dev.md and prints the table:
+#    the header says the run's real answerer/extractor/model; the official number
+#    is always first, and the score_clean shadow metric prints next to it (the
+#    strict number, the number with the versioned gold overrides, the flipped
+#    rows, excluded/disputed qids) with the stratified unanswerable bucket
+#    (headline = clean_refusal only). --db points at the corpus DB (the
+#    zero_chunk_pdf stratum); --overrides points at an explicit
+#    gold_overrides.json; --doc-scoped adds the doc-scoped table.
 
 # 6. Calibration sheet: 50 stratified seeded rows (question, gold, spoken, Qwen's
 #    extracted answer, the rules' verdict) for the orchestrator's hand audit
@@ -99,7 +125,9 @@ rows record their `lane_mode`, and tags should not be reused across lane modes.
 | the 272 110-PDF sample (kept, untouched) | `eval/mmlongdoc/manifest-110.json`, `eval/mmlongdoc/questions-110.jsonl` | yes |
 | parquet, PDFs | `~/bench_data/mmlongdoc/` (`data/`, `documents/`) | never |
 | corpus DBs, flat corpus folders, run/score/calibration outputs | `out/mmlongdoc/` — the 25-doc one: `corpus25/corpus.db` + `corpus25/corpus/` + `corpus25/ingest.json`; the 272 110-doc one: `corpus.db` + `corpus/`; plus `run-*.jsonl`, `score-*.json`, `calibration-50.md` | never |
-| vendored official rules (Apache-2.0, logic unchanged) | `scripts/mmlongdoc_eval_score.py` | yes |
+| vendored official rules (Apache-2.0, logic unchanged, sha256 pinned in the tests) | `scripts/mmlongdoc_eval_score.py` | yes |
+| score_clean shadow metric (wrapper: rules, strata, aggregates — never edits the official rules) | `scripts/mmlongdoc_score_clean.py` | yes |
+| versioned gold overrides (reason + source per entry; consumed only by score_clean) | `eval/mmlongdoc/gold_overrides.json` | yes |
 
 Dataset: HF `yubo2333/MMLongBench-Doc` @ `2ff6aa9237fc777b6627dc57a486e9225ac5fb86`
 (1,091 rows, 135 documents — the paper says 1,082; the revision is pinned and its
@@ -191,6 +219,58 @@ out-of-scope vision rows reported separately.
 - The official scoring rules are vendored verbatim (Apache-2.0, do not edit); the
   only adaptation is the extractor model/prompt-format (JSON out), which is why
   the 50-row calibration sheet exists before any number is trusted.
+
+## score_clean: the shadow diagnostic metric (ticket 278)
+
+The Reconvene E review (section 2) found that part of the gap is the harness,
+the extractor and upstream gold errors — not the lane. `score_clean` is a
+**shadow** metric in `scripts/mmlongdoc_score_clean.py`, a **wrapper** around
+the vendored official rules (`scripts/mmlongdoc_eval_score.py` stays
+byte-identical; its sha256 is pinned in
+`tests/test_mmlongdoc_score_clean.py` so an accidental edit fails CI). The
+official score is always reported first; score_clean is reported **next to**
+it, never replacing it, and it keeps the official denominators so the two
+numbers stay comparable.
+
+- **Rules** (each named after the row that motivated it): `unit_comma_strip`
+  (q1022: "$41,190 million" == 41190 — currency, thousands separators and
+  trailing unit words stripped before the numeric compare), `acronym_parens`
+  (q0996: "NTIC" matches "… (NTIC)"), `x_times` (q0985: U+00D7 and "x"
+  normalized), `assignment_match` (q1060: lists matched order-insensitively by
+  best-pair assignment, article-insensitive, a generic suffix like "County"
+  dropped/added scores 1.0), `float_list_tolerance` (q0642: number lists
+  matched with rel_tol 0.01). A row no rule touches scores exactly the
+  official value; the per-row `clean_rules` list records which rules fired.
+- **Gold overrides** (`eval/mmlongdoc/gold_overrides.json`, versioned, every
+  entry carries a `reason` and a `source`): the upstream gold errors the review
+  found — `corrected_gold` for q0380 (100× lac error), q0822 (cities listed as
+  counties), q0936 (the "Mircosoft" typo); `exclude` for q1084 (corrupted row:
+  AMCOR asked on a Best Buy file); `disputed` for q1016/q1017 (Costco debt
+  definition). Excluded/disputed rows contribute 0.0 to the clean numerator and
+  stay in the denominator, and are listed in the report — the review's own
+  flip arithmetic (+1.2 to +2.4 pp strict, +3.8 to +6.2 pp with the gold
+  errors) uses this same denominator.
+- **The reported numbers**: the official headline (unchanged), `score_clean
+  strict` (the normalization rules only, no gold overrides) and `score_clean`
+  (rules + the versioned overrides), with the flipped rows and their rules.
+- **Unanswerable strata** (diagnostic partition, first match wins; the
+  `zero_chunk_pdf` set is the corpus docs with no text chunks, read from the
+  DB via `score --db`): `clean_refusal` (the model said not answerable — the
+  headline unanswerable accuracy), `zero_chunk_pdf` (the gold document has no
+  text in the DB — structural), `timeout_or_error` (status error/timeout or no
+  answer line), `answered` (a genuine miss). The other three are reported
+  beside the headline, never folded into it.
+- **`--doc-scoped`** (run + score, ticket 278): the official task is one PDF
+  per question, so a doc-scoped run restricts every question's retrieval to
+  its gold document (the shared-corpus run stays the default; the doc-scoped
+  view is computed for every scored run and printed as its own table with
+  `score --doc-scoped`, keeping only rows whose answer came from the
+  question's own document).
+- **The run rows** additionally log, when present: `rejected`
+  (`DocResult.rejected`), `calc`, `answerer`, `thinking`, `tokens_in`,
+  `tokens_out`, `budget_s`; and the score header prints the run's **real**
+  answerer/extractor/model (read from the rows; Gemini rows say Gemini with
+  the model and thinking level) instead of a hardcoded backend.
 
 ## Retrieval file-match (ticket 279, wholedoc T2)
 

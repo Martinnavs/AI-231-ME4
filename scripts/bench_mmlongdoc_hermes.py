@@ -1,8 +1,10 @@
-# ruff: noqa: E501
-"""Hermes agent harness + Qwen on the MMLongBench-Doc dev rows (free; the same Qwen relay as qwen-dispatch).
-Hermes gets the corpus as page-marked text files (the text our own reader extracted, so extraction is held equal)
-and its file + terminal tools, and must end with a line `ANSWER: <short answer>` (or `ANSWER: Not answerable`).
-Writes a run jsonl that `bench_mmlongdoc.py score` reads. Sequential, resumable.
+"""Hermes agent harness + Qwen on the MMLongBench-Doc dev rows (free; the same Qwen relay
+as qwen-dispatch).
+Hermes gets the corpus as page-marked text files (the text our own reader
+extracted, so extraction is held equal) and its file + terminal tools, and must
+end with a line `ANSWER: <short answer>` (or
+`ANSWER: Not answerable`). Writes a run jsonl that
+`bench_mmlongdoc.py score` reads. Sequential, resumable.
 
     cd pipeline && uv run python ../scripts/bench_mmlongdoc_hermes.py --tag dev-hermes --sample 40
     cd pipeline && uv run python ../scripts/bench_mmlongdoc.py score --tag dev-hermes
@@ -24,17 +26,22 @@ OUT = HERE.parent / "out" / "mmlongdoc"
 WORKDIR = Path.home() / "bench_data" / "mmlongdoc" / "hermes_run"
 HERMES = Path.home() / ".local" / "bin" / "hermes"
 PROMPT = (
-    "Answer a question using ONLY the text files in ./docs (each file is one document, with '=== page N ===' "
-    "markers). Search and read them with your tools (grep, sed, head, python for arithmetic); work out which "
-    "document the question is about from its wording. Do not use outside knowledge and do not browse the web. "
-    "If the documents do not contain what is needed, the answer is 'Not answerable'. Numbers may need "
+    "Answer a question using ONLY the text files in ./docs (each file is one document, with "
+    "'=== page N ===' "
+    "markers). Search and read them with your tools (grep, sed, head, python for arithmetic); "
+    "work out which "
+    "document the question is about from its wording. Do not use outside knowledge and do not "
+    "browse the web. "
+    "If the documents do not contain what is needed, the answer is 'Not answerable'. Numbers "
+    "may need "
     "computing from values on the pages. Finish with exactly one last line: ANSWER: <short answer> "
     "(lists as a JSON list).\n\nQuestion: "
 )
 
 
 def pick(rows: list[dict], n: int | None) -> list[dict]:
-    """Seeded stable subset: stratify by answerable/unanswerable so the mix matches the full dev split."""
+    """Seeded stable subset: stratify by answerable/unanswerable so the mix
+    matches the full dev split."""
     if not n or n >= len(rows):
         return rows
     keyed = sorted(

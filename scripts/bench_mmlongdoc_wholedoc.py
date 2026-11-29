@@ -1,11 +1,12 @@
-# ruff: noqa: E501
 """Whole-document lane experiments for MMLongBench-Doc dev rows (no acceptance checks).
 
 Variants, all scored by `bench_mmlongdoc.py score --tag <tag>` on the same rows:
   --select top|model    FTS5 order, or the model picks one of the top-N files from short previews
   --scratchpad-rounds N  0: one answer call; N: the model keeps a scratchpad over up to N turns
-  --context file|oracle  the (page-fitted) whole file, or the GOLD evidence pages (an oracle ceiling)
-  --backend qwen|gemini  free Qwen relay, or Gemini (PAID: usage is counted, --spend-cap-usd stops it)
+  --context file|oracle  the (page-fitted) whole file, or the GOLD evidence pages (an oracle
+                        ceiling)
+  --backend qwen|gemini  free Qwen relay, or Gemini (PAID: usage is counted, --spend-cap-usd
+                        stops it)
 
     cd pipeline && PYTHONPATH=../src uv run python ../scripts/bench_mmlongdoc_wholedoc.py \\
         --tag dev-x --select model --files 5 --scratchpad-rounds 3
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import re
 import sqlite3
 import sys
@@ -26,8 +28,12 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "out" / "mmlongdoc"
 DOCS = Path.home() / "bench_data" / "mmlongdoc" / "hermes_run" / "docs"
-CAP_CHARS = 120_000
-ORACLE_CHARS = 14_000
+# ticket 278 (T1): the whole file fits Flash-Lite's window (reconvene E: the
+# biggest 10-K is ~502k chars; 450k keeps the page-window fallback for the rest)
+CAP_CHARS = 450_000
+# the gold evidence pages plus their neighbors fit with headroom at 100k
+# (the old 14k cap truncated q0591/q0713/q0717/q0985 - reconvene E row 2)
+ORACLE_CHARS = 100_000
 SYSTEM = (
     "You answer a question about a document using ONLY the document text below (pages are "
     "marked '=== page N ==='). Never use outside knowledge. If the document does not contain "
@@ -77,13 +83,46 @@ class SpendCapError(RuntimeError):
     """The estimated Gemini spend would pass the cap; the run stops (resumable)."""
 
 
+_IDF: dict[str, float] | None = None
+
+
+def _idf_weights(question: str) -> dict[str, float]:
+    """IDF weight per question term (ticket 278 T1, reconvene E row 2: the old
+    fit() used raw unweighted term counts, which drowned rare answer terms in
+    common ones on 10-Ks): df is the number of corpus files containing the
+    term (over the DOCS folder, computed once per process) and
+    idf = log(1 + n_files / df); a term absent from every file gets the
+    maximum weight (rarest possible)."""
+    global _IDF
+    terms = [w for w in re.findall(r"[a-z0-9]+", question.lower()) if len(w) > 3 and w not in STOP]
+    if _IDF is None:
+        files = sorted(DOCS.glob("*.txt"))
+        df: dict[str, int] = {}
+        for fp in files:
+            text = fp.read_text(errors="replace").lower()
+            for w in set(re.findall(r"[a-z0-9]+", text)):
+                df[w] = df.get(w, 0) + 1
+        n = max(len(files), 1)
+        _IDF = {w: math.log(1.0 + n / d) for w, d in df.items()}
+    n = max(len(list(DOCS.glob("*.txt"))), 1)
+    unknown = math.log(1.0 + n)
+    return {t: _IDF.get(t, unknown) for t in terms}
+
+
 def fit(text: str, question: str, cap: int) -> str:
-    """Whole text if it fits, else the pages with the most question-term hits, in page order."""
+    """Whole text if it fits, else the pages with the most IDF-weighted
+    question-term hits (rare question terms count more than common ones), in
+    page order."""
     if len(text) <= cap:
         return text
     pages = re.split(r"(?=\n=== page )", text)
-    terms = [w for w in re.findall(r"[a-z0-9]+", question.lower()) if len(w) > 3 and w not in STOP]
-    ranked = sorted(range(len(pages)), key=lambda i: -sum(pages[i].lower().count(t) for t in terms))
+    weights = _idf_weights(question)
+    lower = [p.lower() for p in pages]
+
+    def page_score(i: int) -> float:
+        return sum(weights[t] * lower[i].count(t) for t in weights)
+
+    ranked = sorted(range(len(pages)), key=lambda i: -page_score(i))
     keep: set[int] = set()
     used = 0
     for i in ranked:
@@ -93,14 +132,59 @@ def fit(text: str, question: str, cap: int) -> str:
     return "".join(pages[i] for i in sorted(keep))
 
 
-def oracle_context(conn: sqlite3.Connection, doc_id: str, pages: list[int]) -> str:
-    """Chunk text of the gold document on the gold evidence pages (all pages if none known)."""
+def oracle_context(
+    conn: sqlite3.Connection,
+    doc_id: str,
+    pages: list[int],
+    *,
+    cap: int = ORACLE_CHARS,
+    adjacent: bool = True,
+) -> str:
+    """Chunk text of the gold document on the gold evidence pages (all pages if
+    none known), with `=== page N ===` markers so the model can cite pages.
+
+    Ticket 278 (T1): `adjacent` (default on) also includes the pages next to
+    each gold page - the review (reconvene E section 2, row 2) found the
+    upstream evidence_pages are off-by-1 for some rows (q0140: answer p.7 vs
+    gold [6]; q0832: answer p.3 vs gold [1,2]), so the answer page can sit
+    just next to the listed one. If the result would exceed `cap`, the gold
+    pages win: they are kept in order (the last one truncated to fit) and
+    adjacent pages are dropped first."""
     rows = conn.execute(
         "SELECT page, text FROM chunk_data WHERE rel_key LIKE ? ORDER BY ord", (f"%{doc_id}",)
     ).fetchall()
+    by_page: dict[int, list[str]] = {}
+    for p, t in rows:
+        if p is None:
+            continue
+        by_page.setdefault(int(p), []).append(str(t))
+    all_pages = sorted(by_page)
     want = set(pages)
-    keep = [str(t) for p, t in rows if not want or (p is not None and int(p) in want)]
-    return "\n".join(keep)[:ORACLE_CHARS]
+    if not want:
+        gold, extra = all_pages, []
+    else:
+        gold = [p for p in all_pages if p in want]
+        extra = [
+            p for p in all_pages if p not in gold and adjacent and (p - 1 in want or p + 1 in want)
+        ]
+
+    def block(p: int) -> str:
+        return f"=== page {p} ===\n" + "\n".join(by_page[p])
+
+    parts: list[str] = []
+    used = 0
+    for p in [*gold, *extra]:
+        blk = block(p)
+        if used + len(blk) > cap:
+            if p in gold:
+                room = cap - used
+                if room > 0:
+                    parts.append(blk[:room])
+                return "\n\n".join(parts)
+            continue  # adjacent page dropped: the gold pages win
+        parts.append(blk)
+        used += len(blk)
+    return "\n\n".join(parts)
 
 
 async def scratch_answer(llm: Any, question: str, ctx: str, rounds: int) -> tuple[str, list, int]:
@@ -139,8 +223,13 @@ async def scratch_answer(llm: Any, question: str, ctx: str, rounds: int) -> tupl
     return answer, pad, calls
 
 
-def make_llm(args: argparse.Namespace, transport: Any, se: Any, bench: Any, spent: dict) -> Any:
-    """One async `llm(system, content, schema) -> json text` for either backend."""
+def make_llm(
+    args: argparse.Namespace, transport: Any, se: Any, bench: Any, spent: dict, row_usage: dict
+) -> Any:
+    """One async `llm(system, content, schema) -> json text` for either backend.
+    Every call also accumulates into the shared `spent` (run totals, the spend
+    cap) and `row_usage` (per-row tokens_in/tokens_out, reset by the caller
+    before each row)."""
     if args.backend == "gemini":
         from google import genai
         from google.genai import types
@@ -166,12 +255,16 @@ def make_llm(args: argparse.Namespace, transport: Any, se: Any, bench: Any, spen
             )
             u = reply.usage_metadata
             think = getattr(u, "thoughts_token_count", 0) or 0
-            spent["in"] += getattr(u, "prompt_token_count", 0) or 0
-            spent["out"] += (getattr(u, "candidates_token_count", 0) or 0) + think
+            in_tok = getattr(u, "prompt_token_count", 0) or 0
+            out_tok = (getattr(u, "candidates_token_count", 0) or 0) + think
+            spent["in"] += in_tok
+            spent["out"] += out_tok
             spent["think"] += think
             spent["usd"] = (
                 spent["in"] * args.usd_per_m_in + spent["out"] * args.usd_per_m_out
             ) / 1e6
+            row_usage["in"] += in_tok
+            row_usage["out"] += out_tok
             return reply.text or ""
 
         return gemini
@@ -180,6 +273,9 @@ def make_llm(args: argparse.Namespace, transport: Any, se: Any, bench: Any, spen
         payload = se.relay_payload(bench.DEFAULT_MODEL, system, content)
         payload["max_tokens"] = 2500  # scratchpad replies are long; the shared 700 truncates
         data = await asyncio.to_thread(transport.post, payload)
+        usage = data.get("usage") or {}
+        row_usage["in"] += int(usage.get("prompt_tokens") or 0)
+        row_usage["out"] += int(usage.get("completion_tokens") or 0)
         return str(data["choices"][0]["message"]["content"])
 
     return qwen
@@ -196,6 +292,17 @@ async def main() -> int:
     ap.add_argument("--select", choices=("top", "model"), default="top")
     ap.add_argument("--candidates", type=int, default=5)
     ap.add_argument("--context", choices=("file", "oracle"), default="file")
+    ap.add_argument(
+        "--oracle-adjacent",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "oracle context: also include the pages adjacent to each gold evidence "
+            "page (the upstream evidence_pages are off-by-1 for some rows - "
+            "reconvene E section 2, row 2: q0140 p.7 vs [6], q0832 p.3 vs [1,2]); "
+            "pass --no-oracle-adjacent to disable"
+        ),
+    )
     ap.add_argument("--scratchpad-rounds", type=int, default=0)
     ap.add_argument("--backend", choices=("qwen", "gemini"), default="qwen")
     ap.add_argument("--model", default=None, help="gemini model id (default: production MODEL)")
@@ -214,7 +321,16 @@ async def main() -> int:
     se = bench.load_sufficiency_eval()
     transport = se.Relay(bench.base_url_default(), bench.read_key(), bench.DEFAULT_MODEL)
     spent = {"usd": 0.0, "in": 0, "out": 0, "think": 0}
-    llm = make_llm(args, transport, se, bench, spent)
+    row_usage = {"in": 0, "out": 0}
+    llm = make_llm(args, transport, se, bench, spent, row_usage)
+    # ticket 278 (T1): the run row records who answered (the score header must
+    # say the real backend, not a hardcoded "local Qwen")
+    if args.backend == "gemini":
+        answerer = f"Gemini ({args.model or 'production MODEL'}, thinking={args.thinking})"
+        thinking = args.thinking
+    else:
+        answerer = f"local Qwen relay ({bench.DEFAULT_MODEL})"
+        thinking = None
     db = OUT / "corpus25" / "corpus.db"
     ix = DbIndex(db, raw_root=OUT / "corpus25" / "corpus")
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -230,6 +346,8 @@ async def main() -> int:
         for i, r in enumerate(rows, 1):
             if str(r["id"]) in done:
                 continue
+            row_usage["in"] = 0
+            row_usage["out"] = 0
             q = str(r["question"]).strip()
             t0 = time.perf_counter()
             srcs: list[str] = []
@@ -237,12 +355,13 @@ async def main() -> int:
             try:
                 if args.context == "oracle":
                     pages = [int(p) for p in r.get("evidence_pages") or []]
-                    ctx = oracle_context(conn, str(r["doc_id"]), pages)
+                    ctx = oracle_context(
+                        conn, str(r["doc_id"]), pages, adjacent=args.oracle_adjacent
+                    )
                     srcs = [str(r["doc_id"])]
                 else:
-                    ps = passages_with_meta(
-                        ix.file_context(q, n_files=args.candidates if args.select == "model" else 3)
-                    )
+                    n_files = args.candidates if args.select == "model" else 3
+                    ps = passages_with_meta(ix.file_context(q, n_files=n_files))
                     srcs = list(dict.fromkeys(p["source"] for p in ps))[: args.files]
                     if args.select == "model" and len(srcs) > 1:
                         previews = []
@@ -313,6 +432,13 @@ async def main() -> int:
                 "scratchpad": pad,
                 "fallback": None,
                 "lane_mode": f"wholedoc-{args.backend}-{args.context}",
+                # ticket 278 (T1): the real answerer + per-row tokens + the
+                # refusal flag the score_clean unanswerable strata read
+                "answerer": answerer,
+                "thinking": thinking,
+                "refused": refused,
+                "tokens_in": row_usage["in"],
+                "tokens_out": row_usage["out"],
                 "seconds": round(time.perf_counter() - t0, 1),
                 "context_chars": len(ctx),
             }

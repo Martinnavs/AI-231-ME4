@@ -59,6 +59,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import time
 import urllib.error
@@ -612,6 +613,14 @@ def load_official() -> Any:
     return _load_module("mmlongdoc_eval_score", "mmlongdoc_eval_score.py")
 
 
+def load_score_clean() -> Any:
+    """scripts/mmlongdoc_score_clean.py: the ticket-278 shadow metric (the
+    clean rules on top of the official ones, the versioned gold overrides,
+    the unanswerable strata). A WRAPPER: the official file itself is never
+    imported for modification, only for scoring."""
+    return _load_module("mmlongdoc_score_clean", "mmlongdoc_score_clean.py")
+
+
 def read_key() -> str:
     return str(load_judge_eval().read_key())
 
@@ -1011,19 +1020,34 @@ def read_done_ids(path: Path) -> set[str]:
 
 
 def record_from_result(
-    row: Mapping[str, Any], res: Any, seconds: float, lane_mode: str
+    row: Mapping[str, Any],
+    res: Any,
+    seconds: float,
+    lane_mode: str,
+    *,
+    answerer: str | None = None,
+    budget_s: float | None = None,
+    doc_scoped: bool = False,
 ) -> dict[str, Any]:
     """Map a DocResult-shaped lane result onto the run record. The question is asked
     as is, against the whole corpus DB; ``file_matches_doc_id`` records whether the
     cited file is the question's own document (None when nothing was cited).
     ``lane_mode`` (ticket 276) is the lane the row was answered on (faithful/bare);
     ``fallback`` is ``DocResult.fallback`` — the fallback pass that fired
-    ("search"/"file"), None when it did not."""
+    ("search"/"file"), None when it did not.
+
+    Ticket 278 (T1): the row additionally logs, when present, ``rejected``
+    (``DocResult.rejected``), ``calc``, ``thinking``, ``tokens_in`` and
+    ``tokens_out`` (read off the result object), plus the run-config fields
+    ``answerer`` (who answered the lane — the score header must say the real
+    backend, not a hardcoded "local Qwen") and ``budget_s``. ``doc_scoped``
+    (ticket 278, --doc-scoped) marks runs where retrieval was restricted to the
+    question's own document (the official single-PDF task)."""
     file_ = getattr(res, "file", None)
     cited = str(file_) if file_ else None
     doc_id = str(row.get("doc_id") or "")
     spoken = getattr(res, "spoken", None)
-    return {
+    rec: dict[str, Any] = {
         "id": str(row["id"]),
         "doc_id": doc_id,
         "split": str(row.get("split") or ""),
@@ -1038,8 +1062,19 @@ def record_from_result(
         "calls": int(getattr(res, "calls", 0) or 0),
         "fallback": getattr(res, "fallback", None),
         "lane_mode": lane_mode,
+        "doc_scoped": bool(doc_scoped),
         "seconds": round(seconds, 3),
     }
+    for field in ("rejected", "calc", "thinking", "tokens_in", "tokens_out"):
+        value = getattr(res, field, None)
+        if value is not None:
+            rec[field] = value
+    ans = answerer if answerer is not None else getattr(res, "answerer", None)
+    if ans is not None:
+        rec["answerer"] = str(ans)
+    if budget_s is not None:
+        rec["budget_s"] = budget_s
+    return rec
 
 
 async def run_questions(
@@ -1048,10 +1083,15 @@ async def run_questions(
     out_path: Path,
     on_row: Callable[[dict[str, Any]], None] | None = None,
     lane_mode: str = "faithful",
+    *,
+    answerer: str | None = None,
+    budget_s: float | None = None,
+    doc_scoped: bool = False,
 ) -> tuple[list[dict[str, Any]], int]:
     """Answer the pending rows through ``ask(question, row)`` (the real lane),
     appending one JSON line per row. Resumable: ids already in ``out_path`` are
-    skipped. Returns (new records, skipped count)."""
+    skipped. Returns (new records, skipped count). ``answerer``/``budget_s``/
+    ``doc_scoped`` (ticket 278) are recorded on every run row."""
     done = read_done_ids(out_path)
     pending = [r for r in rows if str(r["id"]) not in done]
     skipped = len(rows) - len(pending)
@@ -1061,7 +1101,15 @@ async def run_questions(
         for row in pending:
             t0 = time.perf_counter()
             res = await ask(str(row["question"]), row)
-            rec = record_from_result(row, res, time.perf_counter() - t0, lane_mode)
+            rec = record_from_result(
+                row,
+                res,
+                time.perf_counter() - t0,
+                lane_mode,
+                answerer=answerer,
+                budget_s=budget_s,
+                doc_scoped=doc_scoped,
+            )
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
             fh.flush()
             new.append(rec)
@@ -1230,6 +1278,34 @@ def make_lane_ask(
     return ask
 
 
+def filter_doc_scoped(
+    passages: Sequence[Mapping[str, Any]], doc_id: str | None
+) -> list[dict[str, Any]]:
+    """--doc-scoped (run, ticket 278 T1): keep only the passages from the
+    question's own document. The official MMLongBench-Doc task is ONE PDF per
+    question, so a doc-scoped run answers each question against only its gold
+    document (the shared-corpus table stays the default; this is the
+    single-PDF view, free of shared-corpus R0 noise)."""
+    if not doc_id:
+        return [dict(p) for p in passages]
+    return [dict(p) for p in passages if Path(str(p.get("source") or "")).name == doc_id]
+
+
+def make_doc_scoped_context(
+    base_context: Callable[[str], Awaitable[list[dict[str, Any]]]],
+    doc_state: dict[str, str | None],
+) -> Callable[[str], Awaitable[list[dict[str, Any]]]]:
+    """Wrap the lane's context function for a doc-scoped run: the row being
+    answered is set on ``doc_state["doc_id"]`` by the ask wrapper just before
+    each lane call, and the context is then restricted to that document."""
+
+    async def context(question: str) -> list[dict[str, Any]]:
+        passages = await base_context(question)
+        return filter_doc_scoped(passages, doc_state.get("doc_id"))
+
+    return context
+
+
 async def cmd_run(args: argparse.Namespace) -> int:
     se = load_sufficiency_eval()
     now = se.manila_now(args.today)
@@ -1271,7 +1347,7 @@ async def cmd_run(args: argparse.Namespace) -> int:
     catalog = make_catalog(file_names) if args.lane_mode == "faithful" else None
     file_has = make_file_has(index) if args.lane_mode == "faithful" else None
 
-    async def context_fn(question: str) -> list[dict[str, Any]]:
+    async def base_context(question: str) -> list[dict[str, Any]]:
         # the docs MCP tool's contract is a string query capped at 2000 chars
         # (voice_agent.mcp_servers.docs.MAX_QUERY_CHARS); the fallback pass can
         # hand the retrieval a non-str the model returned (e.g. a list of words),
@@ -1287,16 +1363,28 @@ async def cmd_run(args: argparse.Namespace) -> int:
             await asyncio.to_thread(index.file_context, question[:DOCS_QUERY_MAX_CHARS])
         )
 
+    # ticket 278 (T1): --doc-scoped restricts every question to its own gold
+    # document (the official single-PDF task); the shared-corpus retrieval
+    # (the default) is untouched
+    doc_state: dict[str, str | None] = {"doc_id": None}
+    context_fn = (
+        make_doc_scoped_context(base_context, doc_state) if args.doc_scoped else base_context
+    )
+
     failures: list[str] = []
     if args.lane_backend == "gemini":
         doc_request = await make_gemini_request(args.spend_cap_usd)
+        from voice_pipeline.ask_documents import MODEL
+
+        answerer = f"Gemini ({MODEL})"
     else:
         transport = se.Relay(args.base_url, read_key(), args.model)
         print("relay preflight (one tiny free call)...", file=sys.stderr)
         relay_preflight(transport, args.model)
         doc_request = make_doc_request(transport, args.model, se, failures)
+        answerer = f"local Qwen relay ({args.model})"
 
-    ask = make_lane_ask(
+    base_ask = make_lane_ask(
         ask_documents,
         lane_mode=args.lane_mode,
         context_fn=context_fn,
@@ -1308,6 +1396,11 @@ async def cmd_run(args: argparse.Namespace) -> int:
         now=now,
         budget_s=args.budget_s,
     )
+
+    async def ask(question: str, row: Mapping[str, Any]) -> Any:
+        if args.doc_scoped:
+            doc_state["doc_id"] = str(row.get("doc_id") or "")
+        return await base_ask(question, row)
 
     consecutive_errors = 0
     progress = {"done": 0}
@@ -1334,13 +1427,21 @@ async def cmd_run(args: argparse.Namespace) -> int:
 
     print(
         f"running {len(pending_ids)} questions (split={args.split}, tag={args.tag}, "
-        f"lane={args.lane_mode}) -> {out_path} ({len(done)} already done)",
+        f"lane={args.lane_mode}, doc_scoped={args.doc_scoped}, answerer={answerer}) "
+        f"-> {out_path} ({len(done)} already done)",
         file=sys.stderr,
     )
     t0 = time.perf_counter()
     try:
         new, skipped = await run_questions(
-            rows, ask, out_path, on_row=on_row, lane_mode=args.lane_mode
+            rows,
+            ask,
+            out_path,
+            on_row=on_row,
+            lane_mode=args.lane_mode,
+            answerer=answerer,
+            budget_s=args.budget_s,
+            doc_scoped=args.doc_scoped,
         )
     finally:
         index.close()
@@ -1384,8 +1485,9 @@ def extract_from_spoken(transport: Any, model: str, question: str, spoken: str) 
     try:
         reply = json.loads(text)
     except ValueError:
-        # a runaway extractor reply (a looping list cut at max_tokens) must not abort the whole score:
-        # count the row as not extracted (score 0) and mark it so it is visible
+        # a runaway extractor reply (a looping list cut at max_tokens) must not
+        # abort the whole score: count the row as not extracted (score 0) and
+        # mark it so it is visible
         return NOT_ANSWERABLE, "extractor_error"
     if not isinstance(reply, dict):
         return NOT_ANSWERABLE, "extractor_error"
@@ -1454,6 +1556,13 @@ def join_run_with_questions(
                 "spoken": r.get("spoken"),
                 "file": r.get("file"),
                 "file_matches_doc_id": r.get("file_matches_doc_id"),
+                # ticket 278 (T1): the run-row fields the score header and the
+                # score_clean unanswerable strata need
+                "lane_mode": str(r.get("lane_mode") or ""),
+                "answerer": r.get("answerer"),
+                "thinking": r.get("thinking"),
+                "refused": r.get("refused"),
+                "doc_scoped": r.get("doc_scoped"),
             }
         )
     return out
@@ -1567,17 +1676,62 @@ def aggregate_scores(
     }
 
 
-def render_score_table(report: Mapping[str, Any]) -> str:
-    a = report["aggregate"]
-    tag = str(report.get("tag") or "")
+def zero_chunk_docs(db_path: Path) -> set[str]:
+    """The corpus documents that have NO text chunks in the DB (ticket 278 T1:
+    the ``zero_chunk_pdf`` unanswerable stratum - any row whose gold document
+    is in this set is unanswerable by construction: there is nothing to
+    retrieve). ``files.rel_key`` is the doc_id (the PDF file name)."""
+    if not db_path.is_file():
+        return set()
+    con = sqlite3.connect(str(db_path))
+    try:
+        docs = {r[0] for r in con.execute("SELECT rel_key FROM files")}
+        chunked = {r[0] for r in con.execute("SELECT DISTINCT rel_key FROM chunk_data")}
+        return {d for d in docs - chunked}
+    finally:
+        con.close()
+
+
+def answerer_from_lane(lane_mode: str, model: str) -> str:
+    """Best-effort answerer label for OLD run rows that predate the
+    ticket-278 ``answerer`` field (derived from ``lane_mode`` only; the new
+    runs record the real backend/model/thinking themselves)."""
+    lane = str(lane_mode or "")
+    if lane.startswith("wholedoc-gemini"):
+        return "Gemini (model/thinking not recorded in this run's rows)"
+    if lane.startswith("wholedoc"):
+        return f"local Qwen relay ({model}) [wholedoc lane]"
+    if lane.startswith("oracle"):
+        return f"local Qwen relay ({model}) [oracle pages]"
+    if lane.startswith("hermes"):
+        return f"local Qwen relay ({model}) [hermes agent]"
+    return f"local Qwen relay ({model})"
+
+
+def answerer_summary(rows: Sequence[Mapping[str, Any]], extractor_model: str) -> str:
+    """The score header's answerer clause (ticket 278 T1: the header must say
+    the REAL backend, not a hardcoded "local Qwen"): the run rows' ``answerer``
+    field where present, else derived from ``lane_mode``; a row-level
+    ``thinking`` value is appended when the rows carry one (Gemini rows say
+    Gemini and the model/thinking)."""
+    parts: list[str] = []
+    for r in rows:
+        a = r.get("answerer")
+        if not a:
+            a = answerer_from_lane(str(r.get("lane_mode") or ""), extractor_model)
+        a = str(a)
+        t = r.get("thinking")
+        if t is not None and "thinking=" not in a:
+            a = f"{a} (thinking={t})"
+        if a not in parts:
+            parts.append(a)
+    return "; ".join(parts) if parts else f"local Qwen relay ({extractor_model})"
+
+
+def _metric_rows(a: Mapping[str, Any]) -> list[str]:
+    """The aggregate's metric table body (shared by the shared-corpus and the
+    doc-scoped view)."""
     lines: list[str] = []
-    lines.append(f"# MMLongBench-Doc bench score - tag {tag}")
-    lines.append("")
-    lines.append(
-        f"rows: {a['n_rows']} (answerer: local Qwen; extractor: local Qwen;"
-        f" rules: official, unchanged)"
-    )
-    lines.append("")
     lines.append("| metric | n | acc |")
     lines.append("| :--- | ---: | ---: |")
     lines.append(
@@ -1594,9 +1748,54 @@ def render_score_table(report: Mapping[str, Any]) -> str:
         lines.append(f"| by evidence source: {src} | {m['n']} | {m['acc']} |")
     for sp, m in a["by_split"].items():
         lines.append(f"| by split: {sp} | {m['n']} | {m['acc']} |")
+    return lines
+
+
+def render_score_table(report: Mapping[str, Any]) -> str:
+    a = report["aggregate"]
+    tag = str(report.get("tag") or "")
+    lines: list[str] = []
+    lines.append(f"# MMLongBench-Doc bench score - tag {tag}")
+    lines.append("")
+    # ticket 278 (T1): the real answerer/extractor/model per run (the rows
+    # carry the run's `answerer`/`thinking`; old rows are derived from
+    # `lane_mode`), never a hardcoded backend
+    answerer = str(report.get("answerer_summary") or "unknown")
+    extractor_model = str(report.get("extractor_model") or "")
+    lines.append(
+        f"rows: {a['n_rows']} (answerer: {answerer}; extractor: {extractor_model} - "
+        f"official prompt adapted to JSON, temperature 0; rules: official, unchanged)"
+    )
+    lines.append("")
+    lines.extend(_metric_rows(a))
     lines.append("")
     un = a["unanswerable"]
     lines.append(f"unanswerable: acc {un['acc']} (n={un['n']})")
+    clean = report.get("score_clean")
+    if clean:
+        strat = clean.get("unanswerable_strata") or {}
+        lines.append(
+            "unanswerable strata (headline = clean_refusal only): "
+            + " | ".join(f"{name} n={strat[name]['n']} acc={strat[name]['acc']}" for name in strat)
+        )
+        strict = clean["strict"]
+        wg = clean["with_gold_fixes"]
+        lines.append(
+            f"score_clean strict (shadow, in-scope answerable): n={clean['n_in_scope_answerable']} "
+            f"acc={strict['headline_acc']}  (official: {a['headline']['acc']})"
+        )
+        lines.append(
+            f"score_clean (shadow, + gold overrides): n={clean['n_in_scope_answerable']} "
+            f"acc={wg['headline_acc']}  (excluded: {', '.join(wg['excluded']) or '-'}; "
+            f"disputed: {', '.join(wg['disputed']) or '-'})"
+        )
+        flipped = [f for f in wg["flipped"]]
+        if flipped:
+            flips = [
+                f"{f['id']} {round(f['official'], 3)}->{round(f['score_clean'], 3)}"
+                for f in flipped
+            ]
+            lines.append("score_clean flipped rows (official -> clean): " + "; ".join(flips))
     lines.append(f"official F1 over the in-scope rows (unanswerable-aware): {a['core']['f1']}")
     fm = a["cited_file_match"]
     lines.append(f"cited file == question's doc_id: {fm['matches']}/{fm['n']}")
@@ -1608,6 +1807,25 @@ def render_score_table(report: Mapping[str, Any]) -> str:
     )
     lines.append("")
     lines.append("extractor: " + ", ".join(f"{k}={v}" for k, v in a["extractors"].items()))
+    if report.get("doc_scoped_view"):
+        ds = report.get("doc_scoped") or {}
+        if ds:
+            lines.append("")
+            lines.append(
+                "## doc-scoped (official task: each question answered against ONLY its "
+                "gold document; single PDF, free of shared-corpus R0 noise)"
+            )
+            lines.append("")
+            lines.append(
+                f"rows: {ds['n_rows']} (the shared-corpus table above stays the default "
+                "view; this view keeps only rows whose answer came from the question's own "
+                "document: file_matches_doc_id in (True, None))"
+            )
+            lines.append("")
+            lines.extend(_metric_rows(ds))
+            lines.append("")
+            ds_un = ds["unanswerable"]
+            lines.append(f"doc-scoped unanswerable: acc {ds_un['acc']} (n={ds_un['n']})")
     return "\n".join(lines)
 
 
@@ -1644,14 +1862,56 @@ def cmd_score(args: argparse.Namespace) -> int:
     )
     scored = score_rows(joined, transport, args.model, official.eval_score)
     aggregate = aggregate_scores(scored, official.eval_acc_and_f1)
+
+    # ticket 278 (T1): the doc-scoped view — each question answered against ONLY
+    # its gold document (the official single-PDF task). Computed for every run
+    # (cheap, offline); --doc-scoped prints it as its own table while the
+    # shared-corpus table above stays the default headline.
+    doc_scoped_rows = [r for r in scored if r.get("file_matches_doc_id") in (True, None)]
+    doc_scoped_aggregate = aggregate_scores(doc_scoped_rows, official.eval_acc_and_f1)
+
+    # ticket 278 (T1): the score_clean shadow metric, reported NEXT TO the
+    # official number, never replacing it (scripts/mmlongdoc_score_clean.py,
+    # a wrapper: the vendored official rules file stays byte-identical). The
+    # unanswerable bucket is stratified (clean_refusal / zero_chunk_pdf /
+    # timeout_or_error / answered); the zero-chunk set comes from the corpus
+    # DB (no DB, no strata — the metric still works).
+    db_path = Path(args.db)
+    zero_chunk = zero_chunk_docs(db_path) if db_path.is_file() else set()
+    score_clean_mod = load_score_clean()
+    overrides = score_clean_mod.load_gold_overrides(
+        Path(args.overrides) if args.overrides else None
+    )
+    for r in scored:
+        r.update(
+            score_clean_mod.score_clean_row(
+                str(r["id"]),
+                r["gold"],
+                r["extracted"],
+                str(r.get("answer_format") or "Str"),
+                overrides=overrides,
+                official=official,
+            )
+        )
+    unans_rows = [r for r in scored if not r["out_of_scope_vision"] and r["unanswerable"]]
+    score_clean = score_clean_mod.aggregate_score_clean(scored)
+    score_clean["unanswerable_strata"] = score_clean_mod.unanswerable_strata(unans_rows, zero_chunk)
+    score_clean["zero_chunk_docs"] = sorted(zero_chunk)
+
     report = {
         "ticket": 273,
         "tag": args.tag,
         "run": str(run_path),
         "model": args.model,
         "official_rules": "scripts/mmlongdoc_eval_score.py (vendored verbatim, Apache-2.0)",
+        "official_sha256": sha256_file(Path(official.__file__)),
         "extractor": "Qwen, the official prompt adapted to JSON (temperature 0)",
+        "extractor_model": args.model,
+        "answerer_summary": answerer_summary(scored, args.model),
         "aggregate": aggregate,
+        "doc_scoped": doc_scoped_aggregate,
+        "doc_scoped_view": bool(args.doc_scoped),
+        "score_clean": score_clean,
         "rows": scored,
     }
     out_path = Path(args.out) if args.out else OUT_DIR / f"score-{args.tag}.json"
@@ -1834,6 +2094,15 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     r.add_argument(
         "--spend-cap-usd", type=float, default=0.30, help="stop a gemini run at this estimate"
     )
+    r.add_argument(
+        "--doc-scoped",
+        action="store_true",
+        help=(
+            "ticket 278 (T1): answer each question against ONLY its gold document "
+            "(the official MMLongBench-Doc task: one PDF per question, free of "
+            "shared-corpus R0 noise); the shared-corpus retrieval stays the default"
+        ),
+    )
 
     c = sub.add_parser("score", help="Qwen extraction + the official rules; aggregate table")
     c.add_argument("--tag", required=True)
@@ -1845,6 +2114,28 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     c.add_argument("--base-url", default=base_url_default())
     c.add_argument("--model", default=DEFAULT_MODEL)
+    c.add_argument(
+        "--db",
+        default=str(DEFAULT_DB),
+        help=(
+            "corpus DB (ticket 278 T1): the unanswerable-stratum zero_chunk_pdf set is "
+            "the docs with no chunks here; no DB -> no strata, the metric still works"
+        ),
+    )
+    c.add_argument(
+        "--doc-scoped",
+        action="store_true",
+        help=(
+            "ticket 278 (T1): print the doc-scoped view (rows answered from the "
+            "question's own document) as its own table; the shared-corpus table "
+            "stays the default headline above it"
+        ),
+    )
+    c.add_argument(
+        "--overrides",
+        default=None,
+        help="explicit gold_overrides.json (default eval/mmlongdoc/gold_overrides.json)",
+    )
 
     k = sub.add_parser("calibration-sheet", help="50 stratified seeded rows for the hand audit")
     k.add_argument("--tag", required=True, help="the scored run's tag")
