@@ -395,10 +395,45 @@ def test_list_extraction_stays_a_list() -> None:
     t = FakeTransport(
         [qwen_reply(json.dumps({"extracted_answer": ["a", "b"], "answer_format": "List"}))]
     )
-    row = {"id": "q0002", "status": "accepted", "spoken": "a and b", "question": "q?"}
+    row = {
+        "id": "q0002",
+        "status": "accepted",
+        "spoken": "The items are a and b, and nothing else.",
+        "question": "q?",
+    }
     extracted, fmt, _ = bm.extract_for_row(row, t, "model")
     assert extracted == ["a", "b"]
     assert fmt == "List"
+
+
+def test_short_spoken_answer_is_used_verbatim_without_a_relay_call() -> None:
+    # ticket 281 (q0639): the Qwen extractor turned the verbatim short spoken
+    # answer "Subtask" into "Not answerable"; short spoken answers are now the
+    # extraction themselves (no relay call, no spend, the row's own format)
+    t = FakeTransport([])
+    row = {
+        "id": "q0639",
+        "status": "accepted",
+        "spoken": "Subtask",
+        "question": "q?",
+        "answer_format": "Str",
+    }
+    extracted, fmt, extractor = bm.extract_for_row(row, t, "model")
+    assert (extracted, fmt, extractor) == ("Subtask", "Str", "short_verbatim")
+    assert t.payloads == []  # no relay call
+    # a long enough spoken answer still goes through the relay
+    reply = qwen_reply(json.dumps({"extracted_answer": "10", "answer_format": "Integer"}))
+    t2 = FakeTransport([reply])
+    row2 = {
+        "id": "q0003",
+        "status": "accepted",
+        "spoken": "The answer is 10.",  # 18 chars > EXTRACTOR_SHORT_MAX_CHARS
+        "question": "q?",
+        "answer_format": "Int",
+    }
+    extracted, fmt, extractor = bm.extract_for_row(row2, t2, "model")
+    assert (extracted, fmt, extractor) == ("10", "Integer", "qwen")
+    assert len(t2.payloads) == 1
 
 
 def test_score_rows_end_to_end_with_fakes() -> None:

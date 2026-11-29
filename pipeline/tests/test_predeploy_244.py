@@ -34,7 +34,16 @@ from voice_pipeline.benchmark_cases import RouterScript
 # ticket 268: the one turn clock every ask_documents call takes (the fixed Manila date)
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=ZoneInfo("Asia/Manila"))
 
-_DOC_TOOLS = {"search_docs", "file_context", "docs_catalog", "docs_enumerate", "docs_status"}
+# ticket 281: the docs-miss hidden set also includes doc_context (the wholedoc
+# whole-file retrieval) alongside ticket 244's five document tools
+_DOC_TOOLS = {
+    "search_docs",
+    "file_context",
+    "docs_catalog",
+    "docs_enumerate",
+    "docs_status",
+    "doc_context",
+}
 _WEB_TOOLS = {"web_answer", "wiki_summary"}
 
 

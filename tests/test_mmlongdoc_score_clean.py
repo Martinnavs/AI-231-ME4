@@ -359,3 +359,114 @@ def test_aggregate_vision_rows_stay_out_of_the_clean_headline() -> None:
     agg = scc.aggregate_score_clean(rows)
     assert agg["n_in_scope_answerable"] == 0
     assert agg["with_gold_fixes"]["headline_acc"] is None
+
+
+# --- ticket 281: the WAR / Utility / SpokenPrecision co-primary gate ----------------
+def _war_row(id: str, **kw: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "id": id,
+        "doc_id": f"doc-{id}.pdf",
+        "status": "accepted",
+        "spoken": "42",
+        "score": 1.0,
+        "score_clean": 1.0,
+        "out_of_scope_vision": False,
+        "unanswerable": False,
+    }
+    base.update(kw)
+    return base
+
+
+def test_war_and_utility_fixture_rows() -> None:
+    rows = [
+        _war_row("a"),  # answered, correct
+        _war_row("b", score=0.0, score_clean=0.0),  # answered, wrong (official and clean)
+        _war_row("c", score=0.0, score_clean=1.0),  # answered, official-wrong / clean-right
+        _war_row("d", status="none", spoken=None, score=0.0, score_clean=0.0),  # refused
+        _war_row("e", out_of_scope_vision=True),  # out of scope: never counted
+        _war_row(
+            "f", unanswerable=True, status="none", spoken=None, score=1.0, score_clean=1.0
+        ),  # unans refused: in the denominator, not wrong
+        _war_row("g", unanswerable=True, score=0.0, score_clean=0.0),  # ANSWERED unans: wrong
+        _war_row(
+            "h", unanswerable=True, status="none", spoken=None, score=1.0, score_clean=1.0
+        ),  # unans refused
+        _war_row(
+            "i", unanswerable=True, status="none", spoken=None, score=1.0, score_clean=1.0
+        ),  # unans refused
+    ]
+    out = scc.war_and_utility(rows)
+    # denominator: all in-scope rows (answerable AND unanswerable - the review's
+    # 28/97 & 24/97 convention); the vision row e is never counted
+    assert out["n_in_scope"] == 8
+    assert out["n_in_scope_answerable"] == 4
+    assert out["n_answered"] == 4
+    # official WAR: b, c and g are wrong spoken answers -> 3/8
+    assert out["WAR_official"] == pytest.approx(0.375, abs=1e-4)
+    assert out["wrong_ids_official"] == ["b", "c", "g"]
+    # clean WAR: c is fixed by the clean rules, g stays wrong -> 2/8
+    assert out["WAR_clean"] == pytest.approx(0.25, abs=1e-4)
+    assert out["wrong_ids_clean"] == ["b", "g"]
+    # SpokenPrecision: 1 fully-correct spoken answer of 4
+    assert out["SpokenPrecision"] == pytest.approx(0.25, abs=1e-4)
+    # AnsAcc_clean = (1 + 0 + 1 + 0) / 4; Utility_clean = 100 * (0.5 - 1.5 * 0.25)
+    assert out["AnsAcc_clean"] == pytest.approx(0.5, abs=1e-4)
+    assert out["Utility_clean"] == pytest.approx(12.5, abs=1e-2)
+    # the co-primary gate is stated in the report's note
+    assert "WAR_clean <= 0.12" in out["note"]
+
+
+def test_war_utility_reference_numbers() -> None:
+    # the reconvene-E review reference (dev-gemini-low-full109), computed from its
+    # 1-decimal percentages: AnsAcc_clean 43.5 - 1.5 * WAR_clean 24.7 = 6.45,
+    # reported in the review as +6.4 percentage points
+    assert round(100.0 * (0.435 - 1.5 * 0.247), 2) == 6.45
+
+
+def test_war_and_utility_empty_rows() -> None:
+    out = scc.war_and_utility([])
+    assert out["n_in_scope_answerable"] == 0
+    assert out["WAR_official"] is None
+    assert out["WAR_clean"] is None
+    assert out["SpokenPrecision"] is None
+    assert out["Utility_clean"] is None
+
+
+# --- ticket 281: the text_extractable_clean slice ------------------------------------
+def test_text_extractable_clean_excludes_vision_and_zero_chunk() -> None:
+    rows = [
+        _war_row("a"),  # in scope, text extractable, correct
+        _war_row("b", doc_id="deck.pdf", score=0.0, score_clean=1.0),  # zero-chunk gold doc
+        _war_row("c", out_of_scope_vision=True, score=0.0),  # vision: out
+        _war_row("d", unanswerable=True, score=0.0),  # unanswerable: out
+    ]
+    out = scc.text_extractable_clean(rows, {"deck.pdf"})
+    # only row a remains
+    assert out["n"] == 1
+    assert out["acc_official"] == pytest.approx(1.0, abs=1e-4)
+    assert out["acc_clean"] == pytest.approx(1.0, abs=1e-4)
+    assert out["zero_chunk_docs"] == ["deck.pdf"]
+    # the slice is reported beside the official headline, never replacing it
+    assert "never replacing" in out["note"]
+
+
+def test_text_extractable_clean_counts_zero_chunk_docs_only_via_doc_id() -> None:
+    # a doc_id that has zero chunks in the corpus DB is excluded even when the
+    # row is otherwise fine
+    rows = [_war_row("a", doc_id="deck.pdf")]
+    out = scc.text_extractable_clean(rows, {"deck.pdf"})
+    assert out["n"] == 0
+    assert out["acc_official"] is None
+    assert out["acc_clean"] is None
+
+
+def test_text_extractable_clean_mixed_scores() -> None:
+    rows = [
+        _war_row("a", score=1.0, score_clean=1.0),
+        _war_row("b", score=0.0, score_clean=1.0),  # clean rule flips it
+        _war_row("c", score=0.5, score_clean=None),  # disputed: clean_value 0.0
+    ]
+    out = scc.text_extractable_clean(rows, set())
+    assert out["n"] == 3
+    assert out["acc_official"] == pytest.approx(1.5 / 3, abs=1e-4)  # (1 + 0 + 0.5) / 3
+    assert out["acc_clean"] == pytest.approx(2.0 / 3, abs=1e-4)

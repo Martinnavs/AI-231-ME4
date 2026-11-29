@@ -234,6 +234,126 @@ class TestDocContextPinning:
         assert not has_financial_content("just plain prose about a meeting\n")
 
 
+# --- doc_context: ticket 281 (L1B) - the 550k cap and the big-file fix -------------
+#
+# The fixture is a module-scoped second corpus: a 109-page fake 10-K whose STORED
+# chunk text is ~502k chars (chunking overlaps by 15%, so the source pages are
+# ~436k), a ~625k-stored-char fake 10-K whose consolidated statement sits on
+# page 100 and a rare term on page 60 (both far beyond the first 20 pages), and
+# a 12-page file that is financial statements everywhere (the pin cap).
+
+PER_PAGE_502K = 3950  # source chars/page -> ~4546 stored/page -> ~495k stored total
+PER_PAGE_625K = 4900  # source chars/page -> ~5733 stored/page -> ~625k stored total
+
+
+def _pad_page(prefix: str, per_page: int) -> str:
+    text = prefix if prefix.endswith(" ") else prefix + " "
+    while len(text) < per_page:
+        text += "filler "
+    return text[:per_page]
+
+
+def _fake_10k_pages(per_page: int, rare_page: int = 0, rare_word: str = "") -> list[str]:
+    pages = []
+    for i in range(1, 110):
+        if rare_page and i == rare_page:
+            pages.append(_pad_page(f"commonfiller page {i} {rare_word} specimen", per_page))
+        else:
+            pages.append(_pad_page(f"commonfiller page {i}", per_page))
+    return pages
+
+
+@pytest.fixture(scope="module")
+def dc281_fixture(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    src = tmp_path_factory.mktemp("dc281_src")
+    db = tmp_path_factory.mktemp("dc281_db") / "dc281.db"
+    make_n_pages_pdf(
+        src / "fake10k.pdf", _fake_10k_pages(PER_PAGE_502K, rare_page=3, rare_word="quixoticzzz")
+    )
+    big_pages = _fake_10k_pages(PER_PAGE_625K, rare_page=60, rare_word="quasarzzz")
+    big_pages[99] = _pad_page(
+        "CONSOLIDATED STATEMENTS OF INCOME REVENUE 1,000,000 2,000,000 3,000,000",
+        PER_PAGE_625K,
+    )
+    make_n_pages_pdf(src / "big10k.pdf", big_pages)
+    make_n_pages_pdf(
+        src / "manyfin.pdf",
+        [
+            f"CONSOLIDATED BALANCE SHEET page {i} $1,000 $2,000 $3,000"
+            + (" wunderkrazz" if i == 1 else "")
+            for i in range(1, 13)
+        ],
+    )
+    ingest(src, db)
+    return {"src": src, "db": db}
+
+
+@pytest.fixture()
+def index281(dc281_fixture: dict):
+    idx = DbIndex(dc281_fixture["db"], raw_root=dc281_fixture["src"])
+    yield idx
+    idx.close()
+
+
+class TestDocContextTicket281:
+    def test_default_whole_max_chars_is_550k(self) -> None:
+        import inspect
+
+        default = inspect.signature(DbIndex.doc_context).parameters["whole_max_chars"].default
+        assert default == 550_000
+
+    def test_502k_file_loads_whole(self, index281: DbIndex) -> None:
+        # the fake 10-K's stored text is ~495k chars: above the OLD 450k cap
+        # (which truncated it to the first 20 page numbers) and below the ticket-281
+        # 550k default, so the whole file loads with its page markers
+        passages = index281.doc_context("quixoticzzz commonfiller")
+        assert len(passages) == 1
+        p = passages[0]
+        assert p["source"] == "fake10k.pdf"
+        assert p["id"] == "fake10k.pdf#whole"
+        assert p["part"] == "whole"
+        assert p["page"] is None
+        text = p["text"]
+        assert 450_000 < len(text) < 570_000, (
+            f"stored text is {len(text)} chars: it must sit between the old 450k cap and "
+            "the 550k default (plus marker overhead)"
+        )
+        assert text.count("=== page ") == 109, "every page of the 10-K must be in the text"
+        assert "quixoticzzz" in text
+
+    def test_600k_file_keeps_statements_and_idf_pages_never_first_20(
+        self, index281: DbIndex
+    ) -> None:
+        # the ~625k-stored 10-K goes through the big-file window: the query carries a
+        # financial cue ("revenue"), so page 100 (the consolidated statement) is pinned,
+        # and the remaining slots are the IDF-ranked pages (page 60 has the rare term).
+        # The pre-281 bug kept the FIRST 20 page numbers and dropped both.
+        passages = index281.doc_context("quasarzzz revenue")
+        pages = _pages_of(passages, "big10k.pdf")
+        assert pages, "big10k.pdf must be the selected file"
+        assert len(pages) <= 20
+        assert pages == sorted(pages), "pages must be in page order"
+        assert 100 in pages, "the pinned consolidated-statement page must be kept"
+        assert 60 in pages, "the IDF-ranked rare-term page must be kept"
+        assert set(pages) != set(range(1, 21)), (
+            "the window must not be the first 20 page numbers (the pre-281 bug)"
+        )
+        assert max(pages) > 20
+
+    def test_statement_pinning_is_capped_at_six(self, index281: DbIndex) -> None:
+        # all 12 pages are financial statements; the cue pins at most 6 of them (the
+        # strongest, ties by page order) instead of every one - the pre-281 code
+        # pinned all 12 and then truncated to the first page numbers.
+        passages = index281.doc_context(
+            "wunderkrazz revenue", whole_max_chars=100, max_pages_big=20
+        )
+        pages = _pages_of(passages, "manyfin.pdf")
+        assert pages == [1, 2, 3, 4, 5, 6], (
+            "the 6 strongest statement pages, no more; the rare term's page (1) is "
+            "already pinned, so no IDF slot is left to fill"
+        )
+
+
 # --- fts5 query building (ticket 279) -------------------------------------------
 
 

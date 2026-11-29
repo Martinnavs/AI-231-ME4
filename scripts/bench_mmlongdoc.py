@@ -1568,13 +1568,26 @@ def extract_from_spoken(transport: Any, model: str, question: str, spoken: str) 
     return ans, fmt
 
 
+#: A spoken answer of at most this many characters is used VERBATIM as the extraction
+#: instead of a relay call (ticket 281): the Qwen extractor over-applies its official
+#: "type 'Not answerable'" clause to short spoken answers and turns a verbatim short
+#: answer into a miss (q0639: the lane spoke "Subtask", the gold, and the extractor
+#: said "Not answerable").
+EXTRACTOR_SHORT_MAX_CHARS = 15
+
+
 def extract_for_row(
     row: Mapping[str, Any], transport: Any | None, model: str
 ) -> tuple[Any, str, str]:
     """(extracted, extracted_format, extractor). A row the lane did not accept has
     nothing spoken in docs-only mode: the honest extraction is 'Not answerable',
-    with no relay call. Accepted rows go through the Qwen extractor."""
+    with no relay call. Accepted rows go through the Qwen extractor - except a
+    short spoken answer (<= EXTRACTOR_SHORT_MAX_CHARS), which is used verbatim
+    with the row's own answer format (the q0639 guard, ticket 281)."""
     if str(row.get("status")) == "accepted" and row.get("spoken"):
+        spoken = str(row["spoken"]).strip()
+        if len(spoken) <= EXTRACTOR_SHORT_MAX_CHARS:
+            return spoken, str(row.get("answer_format") or "String"), "short_verbatim"
         if transport is None:
             raise RuntimeError(
                 f"row {row.get('id')!r} was accepted and spoken but has no transport"
@@ -1864,6 +1877,26 @@ def render_score_table(report: Mapping[str, Any]) -> str:
                 for f in flipped
             ]
             lines.append("score_clean flipped rows (official -> clean): " + "; ".join(flips))
+    war = report.get("war_utility") or {}
+    if war:
+        denom = war.get("n_in_scope", war.get("n_in_scope_answerable"))
+        lines.append(
+            f"WAR (wrong spoken answers over in-scope rows, answerable + unanswerable): "
+            f"official {war['WAR_official']} ({war['n_wrong_official']}/{denom}) | "
+            f"clean {war['WAR_clean']} ({war['n_wrong_clean']}/{denom}) | "
+            f"spoken precision {war['SpokenPrecision']}"
+        )
+        lines.append(
+            f"Utility_clean = AnsAcc_clean - 1.5*WAR_clean: {war['Utility_clean']} pts "
+            f"(AnsAcc_clean {war['AnsAcc_clean']}; co-primary gate: WAR_clean <= 0.12)"
+        )
+    tex = report.get("text_extractable_clean") or {}
+    if tex:
+        lines.append(
+            f"text_extractable_clean (in-scope answerable, no vision/corrupted docs): "
+            f"n={tex['n']} official {tex['acc_official']} | clean {tex['acc_clean']} "
+            f"(official headline unchanged)"
+        )
     lines.append(f"official F1 over the in-scope rows (unanswerable-aware): {a['core']['f1']}")
     fm = a["cited_file_match"]
     lines.append(f"cited file == question's doc_id: {fm['matches']}/{fm['n']}")
@@ -1966,6 +1999,11 @@ def cmd_score(args: argparse.Namespace) -> int:
     score_clean["unanswerable_strata"] = score_clean_mod.unanswerable_strata(unans_rows, zero_chunk)
     score_clean["zero_chunk_docs"] = sorted(zero_chunk)
 
+    # ticket 281 (L1B): the co-primary WAR/Utility gate and the text_extractable_clean
+    # slice (both reported beside the official headline, never replacing it)
+    war = score_clean_mod.war_and_utility(scored)
+    text_extractable = score_clean_mod.text_extractable_clean(scored, zero_chunk)
+
     report = {
         "ticket": 273,
         "tag": args.tag,
@@ -1980,6 +2018,8 @@ def cmd_score(args: argparse.Namespace) -> int:
         "doc_scoped": doc_scoped_aggregate,
         "doc_scoped_view": bool(args.doc_scoped),
         "score_clean": score_clean,
+        "war_utility": war,
+        "text_extractable_clean": text_extractable,
         "rows": scored,
     }
     out_path = Path(args.out) if args.out else OUT_DIR / f"score-{args.tag}.json"

@@ -147,6 +147,12 @@ _STATEMENT_PHRASES = (
 )
 _THOUSANDS_GROUP_RE = re.compile(r"\d{1,3}(?:,\d{3}){1,3}")
 
+#: Ticket 281 (L1B): the big-file window pins at most this many financial-statement
+#: pages (ranked by statement strength); the old code pinned EVERY matching page and
+#: then truncated the union to the first ``max_pages_big`` page NUMBERS, which on a
+#: 10-K kept the front-of-document pages and dropped the consolidated statements.
+MAX_PINNED_STATEMENT_PAGES = 6
+
 
 def has_financial_content(text: str) -> bool:
     """Heuristic: the page text is a financial statement or a data table."""
@@ -157,6 +163,15 @@ def has_financial_content(text: str) -> bool:
         1 for line in low.splitlines() if "$" in line or _THOUSANDS_GROUP_RE.search(line)
     )
     return money_lines >= 3
+
+
+def _statement_rank(page_chunks: list[Chunk]) -> tuple[int, int]:
+    """Sort key for pinned statement pages (ticket 281): more statement phrases
+    first, then more money/thousands lines, then the lower page number."""
+    low = "\n".join(c.text for c in page_chunks).lower()
+    phrases = sum(1 for ph in _STATEMENT_PHRASES if ph in low)
+    money = sum(1 for line in low.splitlines() if "$" in line or _THOUSANDS_GROUP_RE.search(line))
+    return (-phrases, -money)
 
 
 # Column layout written by ingest: (chunk_id, rel_key, ord, file_sha256,
@@ -526,7 +541,7 @@ class DbIndex:
         query: str,
         *,
         n_files: int = 1,
-        whole_max_chars: int = 450_000,
+        whole_max_chars: int = 550_000,
         max_pages_big: int = 20,
     ) -> list[dict[str, Any]]:
         """Whole-document context for the best file(s) (ticket 279, T2).
@@ -536,10 +551,15 @@ class DbIndex:
         terms the file contains (rare terms weigh more) + the same IDF-weighted
         overlap with the file's own name tokens. For each of the top
         ``n_files``: the file's FULL text with ``=== page N ===`` markers when
-        it is <= ``whole_max_chars``; above that, the top ``max_pages_big``
-        pages by IDF-weighted question-term hits, in page order, always
-        pinning the pages that contain financial statements/tables when the
-        question names a ratio or an amount. ``file_context`` is unchanged.
+        it is <= ``whole_max_chars`` (ticket 281 raised the default to 550k:
+        it fits all 5 MMLongBench 10-Ks, incl. Nike at 502k chars); above
+        that, the top ``max_pages_big`` pages - at most
+        ``MAX_PINNED_STATEMENT_PAGES`` financial-statement pages pinned when
+        the question carries a ratio/amount cue (ranked by statement
+        strength), the remaining slots filled by IDF-weighted question-term
+        hits, in page order (ticket 281: the old code truncated the union to
+        the first page NUMBERS, dropping the consolidated statements).
+        ``file_context`` is unchanged.
         """
         if n_files <= 0 or not query.strip():
             return []
@@ -650,8 +670,8 @@ class DbIndex:
                 }
             ]
 
-        # Big file: IDF-weighted page window (OP-RAG style), pinned statements.
-        # term_hits/idf were computed once per query in ``doc_context``.
+        # Big file: pinned statement pages + IDF-weighted page window (OP-RAG
+        # style). term_hits/idf were computed once per query in ``doc_context``.
         page_terms: dict[int, set[str]] = {}
         for term, hh in term_hits.items():
             hit_ids = [cid for cid, _ in hh if cid.rsplit("#", 1)[0] == f]
@@ -665,15 +685,21 @@ class DbIndex:
 
         keep: set[int] = set()
         if _FIN_CUE_RE.search(query):
-            for p, page_chunks in pages.items():
-                if has_financial_content("\n".join(c.text for c in page_chunks)):
-                    keep.add(p)
+            # Pin at most MAX_PINNED_STATEMENT_PAGES statement pages, strongest
+            # first (ticket 281: the old code pinned every matching page and the
+            # later sorted-keep-truncation then kept the first 20 page NUMBERS -
+            # the front of a 10-K - and dropped the consolidated statements).
+            fin_pages = [
+                p
+                for p, page_chunks in pages.items()
+                if has_financial_content("\n".join(c.text for c in page_chunks))
+            ]
+            fin_pages.sort(key=lambda p: (*_statement_rank(pages[p]), p))
+            keep.update(fin_pages[:MAX_PINNED_STATEMENT_PAGES])
         for p in sorted(scores, key=lambda page: (-scores[page], page)):
             if len(keep) >= max_pages_big:
                 break
             keep.add(p)
-        if len(keep) > max_pages_big:
-            keep = set(sorted(keep)[:max_pages_big])
         if not keep:
             # Nothing scored (e.g. header-only FTS match): the first pages, in order.
             keep = set(sorted(pages)[:max_pages_big])

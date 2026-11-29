@@ -528,3 +528,113 @@ def aggregate_score_clean(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             ),
         },
     }
+
+
+# --- WAR / Utility / SpokenPrecision (ticket 281, L1B: the co-primary gate) ------
+#
+# In a voice assistant "the documents don't cover that" is recoverable (the web
+# fallback runs, the user can clarify); a confidently spoken wrong number silently
+# corrupts the user's decision. WAR measures the unrecoverable kind of error, and
+# Utility prices it at 1.5x a miss (Layers-F section 4.1):
+#
+#     Utility_clean = AnsAcc_clean - 1.5 * WAR_clean      (percentage points)
+#
+# with the co-primary gates WAR_clean <= 12% and unans_answered <= 1/20.
+def _answered(row: Mapping[str, Any]) -> bool:
+    """The row's lane actually spoke an answer (an accepted row with a spoken line)."""
+    return str(row.get("status") or "") == "accepted" and bool(row.get("spoken"))
+
+
+def _clean_wrong(row: Mapping[str, Any]) -> bool:
+    """The row was answered and is WRONG under the clean score (score_clean 0.0).
+    Excluded/disputed rows (score_clean None) are not counted: their gold is
+    corrupted or disputed, so the answer cannot be called wrong (the review's
+    24/97 WAR_clean excludes both the disputed and the eval-bug rows)."""
+    v = row.get("score_clean")
+    return v is not None and float(v) == 0.0
+
+
+def war_and_utility(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """WAR_official / WAR_clean / SpokenPrecision / Utility_clean over the bench's
+    scored rows (which carry ``score``, ``score_clean``, ``status`` and
+    ``spoken``; see ``score_rows``/``score_clean_row``).
+
+    WAR: the wrong spoken answers (official: score 0; clean: score_clean 0)
+    over ALL in-scope rows - answerable AND unanswerable, the convention of
+    the review's reference numbers (dev-gemini-low-full109: WAR_official
+    28/97 = 28.9%, WAR_clean 24/97 = 24.7%, where 97 is the in-scope set incl.
+    the 24 unanswerable rows). Refusals are recoverable, so they lower WAR;
+    an ANSWERED unanswerable row is a wrong spoken answer (the unans strata
+    report it separately, the gate unans_answered <= 1/20). SpokenPrecision:
+    the share of spoken in-scope answers that are fully correct (official
+    score 1). Utility_clean: AnsAcc_clean - 1.5*WAR_clean in percentage points
+    (43.5 - 1.5*24.7 = +6.4 on dev-gemini-low-full109)."""
+    in_scope = [r for r in rows if not r.get("out_of_scope_vision")]
+    answerable = [r for r in in_scope if not r.get("unanswerable")]
+    n = len(answerable)
+    answered = [r for r in in_scope if _answered(r)]
+    wrong_official = [r for r in answered if float(r.get("score") or 0.0) == 0.0]
+    wrong_clean = [r for r in answered if _clean_wrong(r)]
+    correct_spoken = [r for r in answered if float(r.get("score") or 0.0) == 1.0]
+    ans_acc_clean = round(sum(clean_value(r) for r in answerable) / n, 4) if n else None
+    war_official = round(len(wrong_official) / len(in_scope), 4) if in_scope else None
+    war_clean = round(len(wrong_clean) / len(in_scope), 4) if in_scope else None
+    utility_clean = (
+        round(100.0 * (ans_acc_clean - 1.5 * war_clean), 2)
+        if ans_acc_clean is not None and war_clean is not None
+        else None
+    )
+    spoken_precision = round(len(correct_spoken) / len(answered), 4) if answered else None
+    return {
+        "n_in_scope": len(in_scope),
+        "n_in_scope_answerable": n,
+        "n_answered": len(answered),
+        "n_wrong_official": len(wrong_official),
+        "n_wrong_clean": len(wrong_clean),
+        "WAR_official": war_official,
+        "WAR_clean": war_clean,
+        "SpokenPrecision": spoken_precision,
+        "AnsAcc_clean": ans_acc_clean,
+        "Utility_clean": utility_clean,
+        "wrong_ids_official": sorted(str(r.get("id")) for r in wrong_official),
+        "wrong_ids_clean": sorted(str(r.get("id")) for r in wrong_clean),
+        "note": (
+            "WAR over the in-scope rows (denominator: all in-scope, answerable "
+            "and unanswerable, incl. answered-unanswerable as wrong; refusals "
+            "are recoverable and lower WAR); Utility_clean = "
+            "AnsAcc_clean - 1.5*WAR_clean in percentage points (co-primary gate: "
+            "WAR_clean <= 0.12)"
+        ),
+    }
+
+
+def text_extractable_clean(
+    rows: Sequence[Mapping[str, Any]], zero_chunk_docs: set[str]
+) -> dict[str, Any]:
+    """The ``text_extractable_clean`` slice (Layers-F section 2.2): the in-scope
+    ANSWERABLE rows whose evidence is text the corpus can actually load - the
+    out-of-scope vision rows and the rows whose gold document is corrupted
+    (no text chunks in the corpus DB) are excluded. The official headline stays
+    untouched; this slice is reported beside it so refusal improvements are not
+    masked as accuracy drops. ``rows`` must carry the official ``score`` and the
+    clean ``score_clean`` fields."""
+    rs = [
+        r
+        for r in rows
+        if not r.get("out_of_scope_vision")
+        and not r.get("unanswerable")
+        and str(r.get("doc_id") or "") not in zero_chunk_docs
+    ]
+    n = len(rs)
+    official = round(sum(float(r.get("score") or 0.0) for r in rs) / n, 4) if n else None
+    clean = round(sum(clean_value(r) for r in rs) / n, 4) if n else None
+    return {
+        "n": n,
+        "acc_official": official,
+        "acc_clean": clean,
+        "zero_chunk_docs": sorted(zero_chunk_docs),
+        "note": (
+            "in-scope answerable rows without vision or zero-chunk (corrupted) gold "
+            "documents; reported beside the official headline, never replacing it"
+        ),
+    }

@@ -14,8 +14,10 @@ by the wholedoc branch of ``agent_server._ask_docs``.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
+import math
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
@@ -44,7 +46,13 @@ READER_SYSTEM = (
     "'### FILE: <name>' header and its pages are marked '=== page N ==='; copy the file name "
     "exactly from the header and cite the page numbers of the pages that state the answer. "
     "A [Now: ...] line in the user message gives the current date and time; use it only to "
-    "compute relative dates, never as a fact about the documents. Reply with JSON only (no "
+    "compute relative dates, never as a fact about the documents. You have TEXT ONLY: you "
+    "cannot see colors, highlights, logos, shapes, charts, figures, photos, fonts, or layout; "
+    "when the answer depends on something not visible in the extracted text, reply status "
+    '"none". Never substitute a different entity (company, person, product, dataset) for the '
+    "one the question asks about: when the document does not contain the asked subject, reply "
+    'status "none". When the question asks for a list, enumerate every item the document '
+    "states - do not stop at the first few. Reply with JSON only (no "
     'prose outside the JSON object): status: "answer" when the document states the answer, '
     '"none" when it does not, "web" when the document gives one part and the rest needs the '
     "web. answer: the short answer (the part the document states). file: the file the answer "
@@ -155,6 +163,206 @@ def _file_known(file_: str, file_names: Sequence[str]) -> bool:
     return len(matches) == 1
 
 
+# --- the wrong-answer guards (ticket 281, L1B; Layers-F section 4.2) -------------
+#
+# The old veto stack policed the exact surface strings of the spoken answer and killed
+# valid rounding and spelling. These guards target EVIDENCE PRESENCE and COMPUTATION
+# instead: the quote's tokens in the loaded document, the asked entity in the whole
+# document, and the calc's operands and value. A veto is an honest miss (status "none"),
+# so the web fallback and _docs_miss_turn run unchanged.
+
+#: The quote must occur in the loaded document on at least this share of its content
+#: tokens (token overlap, not a verbatim substring - it passes ellipses and table
+#: whitespace).
+QUOTE_OVERLAP_MIN = 0.60
+
+#: Strict uppercase acronyms/codes (LIWC, HAQ, AR03, AMCOR) in the question are checked
+#: for presence in the whole document; trailing digits are stripped before the stop-list
+#: (FY2021 -> FY is a common label, not an entity).
+_ACRONYM_RE = re.compile(r"\b[A-Z]{2,}[0-9]*\b")
+_STOP_ACRONYMS = frozenset({"FY", "US", "UK", "GDP", "PDF", "URL", "FAQ", "CEO", "CFO", "EBITDA"})
+
+#: The calc expression's allowed grammar: arithmetic (+ - * /, unary, parentheses) over
+#: numeric constants only - nothing else evaluates.
+_CALC_NODES = (
+    ast.Expression,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.Constant,
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Div,
+    ast.USub,
+    ast.UAdd,
+)
+
+#: Unit/conversion constants a calc may use without appearing in the document.
+_CALC_CONSTANTS = frozenset({0, 1, 2, 10, 12, 100, 365, 1000})
+
+_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_DECIMAL_PLACES_RE = re.compile(r"(\d+)\s*(?:decimal|significant)\s*places?", re.IGNORECASE)
+
+
+def _content_tokens(text: str) -> list[str]:
+    """Content tokens for the quote-overlap check: alphanumerics of length >= 3,
+    lower-cased."""
+    return [t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) >= 3]
+
+
+def quote_overlap(quote: str, document: str) -> float:
+    """The share (0..1) of the quote's content tokens that occur in the loaded
+    document (case- and whitespace-insensitive; token overlap, not a verbatim
+    substring - it passes ellipses '...' and table whitespace). 0.0 when the quote
+    has no content tokens."""
+    toks = _content_tokens(quote)
+    if not toks:
+        return 0.0
+    doc_tokens = set(_content_tokens(document))
+    return sum(1 for t in toks if t in doc_tokens) / len(toks)
+
+
+def rare_acronyms(question: str) -> list[str]:
+    """The question's strict uppercase acronyms/codes, stop-listed (FY2021 -> FY is
+    skipped; LIWC, HAQ, AR03, AMCOR are kept). Order of first occurrence, unique."""
+    out: list[str] = []
+    for m in _ACRONYM_RE.finditer(question or ""):
+        a = m.group(0)
+        base = re.sub(r"[0-9]+$", "", a) or a
+        if base in _STOP_ACRONYMS:
+            continue
+        if a not in out:
+            out.append(a)
+    return out
+
+
+def acronym_present(acronym: str, document_no_spaces: str) -> bool:
+    """Whole-document presence of an acronym, case-insensitive and space-insensitive
+    (``document_no_spaces`` is the document with all whitespace removed and lowered):
+    'Best Buy' covers 'Bestbuy'."""
+    return acronym.lower() in document_no_spaces
+
+
+def safe_calc(expr: str) -> float | None:
+    """Evaluate ``expr`` as a ``+ - * / ( )`` expression over numeric constants, via
+    Python ast with no builtins. None when the expression is outside that grammar or
+    does not evaluate (division by zero included)."""
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return None
+    for node in ast.walk(tree):
+        if not isinstance(node, _CALC_NODES):
+            return None
+        if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float)):
+            return None
+    try:
+        value = eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}}, {})  # noqa: S307
+    except Exception:
+        return None
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def calc_operands(expr: str) -> list[float]:
+    """The numeric constants of a calc expression (ast; [] when it does not parse)."""
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return []
+    out: list[float] = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, (int, float))
+            and not isinstance(node.value, bool)
+        ):
+            out.append(float(node.value))
+    return out
+
+
+def operands_in_doc(operands: Sequence[float], doc_digits: str) -> bool:
+    """Every non-constant operand's digits occur in the loaded document
+    (``doc_digits`` is the document with everything but 0-9 removed, so commas, $, %
+    and whitespace are ignored): 1234.5 matches '$1,234.5'. The unit constants of
+    ``_CALC_CONSTANTS`` are exempt."""
+    for v in operands:
+        if v in _CALC_CONSTANTS:
+            continue
+        # 198.0 formats as '198', not '198.0' (whose digits '1980' would never match)
+        digits = (str(int(v)) if float(v).is_integer() else str(v)).replace(".", "")
+        if digits and digits not in doc_digits:
+            return False
+    return True
+
+
+def _trim_float(value: float) -> str:
+    """The calc value's default formatting: up to 6 decimals, trailing zeros trimmed
+    (3.049 -> '3.049', 5000.0 -> '5000')."""
+    text = f"{value:.6f}".rstrip("0").rstrip(".")
+    return text if text not in ("", "-") else "0"
+
+
+def _correct_calc_number(question: str, answer: str, value: float) -> str:
+    """When a number in the answer differs from the calc's value by more than 1%
+    (relative), the model's mental math was wrong: substitute the verified value
+    (q1057: 0.154 -> 0.198). The question's requested decimal places format the
+    substitution; within 1% the spoken number stands (valid rounding is never
+    vetoed: 3.050 vs 3.049)."""
+    m = _DECIMAL_PLACES_RE.search(question or "")
+    fixed = f"{value:.{int(m.group(1))}f}" if m else _trim_float(value)
+    replaced = False
+
+    def sub(match: re.Match[str]) -> str:
+        nonlocal replaced
+        if replaced:
+            return match.group(0)
+        try:
+            spoken = float(match.group(0).replace(",", ""))
+        except ValueError:
+            return match.group(0)
+        if abs(value - spoken) / max(abs(value), 1e-9) > 0.01:
+            replaced = True
+            return fixed
+        return match.group(0)
+
+    return _NUMBER_RE.sub(sub, answer)
+
+
+def l1b_guard(
+    question: str,
+    answer: str,
+    quote: str | None,
+    calc_expr: str | None,
+    document: str,
+) -> tuple[str | None, str]:
+    """The ticket-281 (L1B) wrong-answer guards for an accepted answer. Returns
+    ``(veto, corrected_answer)``: ``veto`` is None when the answer is grounded (the
+    corrected answer - calc-substituted where the mental math was off - is spoken),
+    or the failing check's name when the answer is an ungrounded guess and the lane
+    must miss instead. Checks evidence presence and computation, never answer
+    formatting (no trimming, no spelling vetoes)."""
+    # 1. evidence-quote groundedness: a non-empty quote, >= QUOTE_OVERLAP_MIN of its
+    #    content tokens in the loaded document.
+    if not quote or quote_overlap(quote, document) < QUOTE_OVERLAP_MIN:
+        return "quote_grounding", answer
+    # 2. whole-doc rare-acronym presence: the asked entity must be in the document
+    #    (catches wrong-file entity swaps; 'Bestbuy'/'FY2021'-style names pass).
+    for ac in rare_acronyms(question):
+        if not acronym_present(ac, re.sub(r"\s+", "", document).lower()):
+            return "acronym_absent", answer
+    # 3. safe AST calc + operand presence + spoken-number correction.
+    if calc_expr:
+        value = safe_calc(calc_expr)
+        if value is None:
+            return "calc_unsafe", answer
+        if not operands_in_doc(calc_operands(calc_expr), re.sub(r"[^0-9]", "", document)):
+            return "calc_operand_absent", answer
+        answer = _correct_calc_number(question, answer, value)
+    return None, answer
+
+
 async def read_documents(
     question: str,
     *,
@@ -164,7 +372,7 @@ async def read_documents(
     card: Callable[[str], Mapping[str, Any] | None] | None = None,
     now: datetime,
     budget_s: float = 6.0,
-    whole_max_chars: int = 450_000,
+    whole_max_chars: int = 550_000,
 ) -> DocResult:
     """One turn's whole-file answer (ticket 280, DOC_LANE="wholedoc").
 
@@ -250,8 +458,23 @@ async def read_documents(
         return DocResult("none", sources=sources, calls=1)
 
     if not _file_known(file_, file_names):
-        # the only hard check: the answer is attributed to a file the corpus does not have
+        # the answer is attributed to a file the corpus does not have
         return DocResult("none", sources=sources, calls=1)
+
+    # ticket 281 (L1B): the wrong-answer guards - evidence presence and verified
+    # arithmetic, never answer formatting. A veto is an honest miss, so the web
+    # fallback and _docs_miss_turn run unchanged.
+    veto, answer = l1b_guard(question, answer, quote, calc_expr, document)
+    if veto is not None:
+        return DocResult(
+            "none",
+            sources=sources,
+            calls=1,
+            rejected={"check": veto},
+            quotes=[quote] if quote else [],
+            quote_found=_quote_found(quote, document),
+            quote_files=[file_],
+        )
 
     spoken = format_citation(answer, quote or "", {"file": file_}, list(file_names))
     # the source's period label (ticket 259, R2-2) and the card's date range (ticket 263):

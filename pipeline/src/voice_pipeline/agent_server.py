@@ -162,8 +162,17 @@ _CHAIN_MID_PROTOCOL = ("awaiting_name", "awaiting_fact_approval", "awaiting_publ
 # The docs verdict for this turn already came from ask_documents (a miss); the Gemini turn that
 # follows must not be offered the document tools, or it can re-answer from an unchecked
 # search_docs (ticket 244). Web tools stay. Hidden for that turn only (see _docs_miss_turn).
+# ticket 281: doc_context (the wholedoc lane's whole-file retrieval) is hidden too - after a
+# docs miss it would let the agent re-answer from an unchecked doc_context.
 DOC_MISS_HIDDEN_TOOLS = frozenset(
-    {"search_docs", "file_context", "docs_catalog", "docs_enumerate", "docs_status"}
+    {
+        "search_docs",
+        "file_context",
+        "doc_context",
+        "docs_catalog",
+        "docs_enumerate",
+        "docs_status",
+    }
 )
 
 

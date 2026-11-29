@@ -302,11 +302,16 @@ async def test_angle_brackets_in_document_are_escaped() -> None:
     assert content.count("</untrusted_document>") == 1
 
 
-# ---- the soft quote check: a wrong quote is NOT vetoed ---------------------------
+# ---- the L1B quote guard (ticket 281): an ungrounded quote IS vetoed -------------
+#
+# Ticket 281 replaced the purely informational quote check with the evidence-quote
+# groundedness gate (Layers-F section 4.2): status "answer" requires a non-empty
+# quote with >= 60% of its content tokens in the loaded document (token overlap,
+# not a verbatim substring). A veto is an honest miss.
 
 
 @pytest.mark.asyncio
-async def test_wrong_quote_is_not_vetoed() -> None:
+async def test_ungrounded_quote_is_vetoed() -> None:
     req = _SpyRequest(
         _answer_reply(quote="This exact phrase does not exist in the document at all")
     )
@@ -318,8 +323,43 @@ async def test_wrong_quote_is_not_vetoed() -> None:
         card=None,
         now=NOW,
     )
-    assert r.status == "accepted"
+    assert r.status == "none"
+    assert r.spoken is None
+    assert r.rejected == {"check": "quote_grounding"}
     assert r.quote_found is False
+    assert r.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_missing_quote_is_vetoed() -> None:
+    req = _SpyRequest(_answer_reply(quote=None))
+    r = await read_documents(
+        "What is the lodging per diem in New York City?",
+        context=_ctx(),
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+    )
+    assert r.status == "none"
+    assert r.rejected == {"check": "quote_grounding"}
+
+
+@pytest.mark.asyncio
+async def test_60_percent_overlap_quote_with_ellipses_is_accepted() -> None:
+    # token overlap, not a verbatim substring: the ellipsis and the two invented
+    # tokens cost < 40% of the quote's content tokens, so the answer stands
+    req = _SpyRequest(_answer_reply(quote="New York City; $342 per night; $92 ... zzz qqq"))
+    r = await read_documents(
+        "What is the lodging per diem in New York City?",
+        context=_ctx(),
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+    )
+    assert r.status == "accepted"
+    assert r.quote_found is False  # not verbatim, but grounded
     assert r.rejected is None
 
 
@@ -336,6 +376,253 @@ async def test_quote_found_is_case_and_whitespace_insensitive() -> None:
     )
     assert r.status == "accepted"
     assert r.quote_found is True
+
+
+# ---- the L1B whole-doc rare-acronym guard (ticket 281) --------------------------
+
+CALC_DOC = "The rate is 198 per 1000 units. Quick ratio inputs: 3049 and 1000."
+
+
+def _calc_ctx() -> Any:
+    """A whole-file passage whose text carries the calc's operands (198, 1000, 3049)."""
+
+    async def context(q: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "source": FILE,
+                "id": f"{FILE}#whole",
+                "section": "",
+                "page": None,
+                "file_date": "",
+                "text": CALC_DOC,
+                "score": 0.0,
+                "coverage": 0.0,
+                "part": "whole",
+            }
+        ]
+
+    return context
+
+
+@pytest.mark.asyncio
+async def test_acronym_absent_from_document_is_vetoed() -> None:
+    # the question asks about LIWC; the document does not contain it: a wrong-file
+    # entity swap, the lane must miss instead of answering from another entity
+    req = _SpyRequest(
+        _answer_reply(
+            answer="LIWC is a text-analysis program.",
+            quote=PAGE_TEXT,
+        )
+    )
+    r = await read_documents(
+        "What does LIWC measure in the report?",
+        context=_ctx(),
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+    )
+    assert r.status == "none"
+    assert r.rejected == {"check": "acronym_absent"}
+
+
+@pytest.mark.asyncio
+async def test_stop_acronyms_and_mixed_case_names_pass() -> None:
+    # FY2021 (stop-listed FY) and Bestbuy (not a strict uppercase acronym) never
+    # trigger the presence check; the answer stands on its grounded quote
+    req = _SpyRequest(_answer_reply())
+    r = await read_documents(
+        "What was the FY2021 lodging rate of Bestbuy in New York?",
+        context=_ctx(),
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+    )
+    assert r.status == "accepted"
+    assert r.rejected is None
+
+
+@pytest.mark.asyncio
+async def test_acronym_with_spaces_in_document_passes() -> None:
+    # the whole-doc check is space-insensitive: "A R 0 3" in the document covers AR03
+    doc = "The AR 0 3 code applies to the rate. New York City; $342 per night; $92"
+
+    async def ctx(q: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "source": FILE,
+                "id": f"{FILE}#whole",
+                "section": "",
+                "page": None,
+                "file_date": "",
+                "text": doc,
+                "score": 0.0,
+                "coverage": 0.0,
+                "part": "whole",
+            }
+        ]
+
+    req = _SpyRequest(
+        _answer_reply(
+            answer="The AR03 code applies to the rate.",
+            quote="The AR 0 3 code applies to the rate.",
+        )
+    )
+    r = await read_documents(
+        "What is the AR03 code about?",
+        context=ctx,
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+    )
+    assert r.status == "accepted"
+    assert r.rejected is None
+
+
+# ---- the L1B safe-AST calc guard (ticket 281) -----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_calc_corrects_mental_math() -> None:
+    # q1057-style: the model's spoken number is 22% off the verified calc value;
+    # the calc's value (formatted to the question's 3 requested decimal places)
+    # is substituted into the spoken answer
+    req = _SpyRequest(
+        _answer_reply(
+            answer="The rate is 0.154.",
+            quote=CALC_DOC,
+            calc="198/1000",
+        )
+    )
+    r = await read_documents(
+        "What is the rate? Round to 3 decimal places.",
+        context=_calc_ctx(),
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+    )
+    assert r.status == "accepted"
+    assert r.spoken is not None
+    assert "0.198" in r.spoken, r.spoken
+    assert "0.154" not in r.spoken
+
+
+@pytest.mark.asyncio
+async def test_calc_within_one_percent_keeps_the_spoken_number() -> None:
+    # q1036-style: 3.050 vs the calc's 3.049 is a 0.03% difference (valid rounding);
+    # the spoken number stands - never vetoed, never rewritten
+    req = _SpyRequest(
+        _answer_reply(
+            answer="The quick ratio is 3.050.",
+            quote="Quick ratio inputs: 3049 and 1000.",
+            calc="3049/1000",
+        )
+    )
+    r = await read_documents(
+        "What is the quick ratio?",
+        context=_calc_ctx(),
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+    )
+    assert r.status == "accepted"
+    assert r.spoken is not None
+    assert "3.050" in r.spoken, r.spoken
+    assert "3.049" not in r.spoken
+
+
+@pytest.mark.asyncio
+async def test_fabricated_calc_operand_is_vetoed() -> None:
+    # 777 appears nowhere in the document: the operand is invented, the answer is
+    # an ungrounded guess
+    req = _SpyRequest(
+        _answer_reply(
+            answer="The total is 77.7.",
+            quote=CALC_DOC,
+            calc="777/10",
+        )
+    )
+    r = await read_documents(
+        "What is the total of the two figures?",
+        context=_calc_ctx(),
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+    )
+    assert r.status == "none"
+    assert r.rejected == {"check": "calc_operand_absent"}
+
+
+@pytest.mark.parametrize(
+    "expr",
+    ["open('x')", "2**8", "a + 1", "'9'", "__import__('os')", "1/0", "not json"],
+)
+@pytest.mark.asyncio
+async def test_unsafe_calc_is_vetoed(expr: str) -> None:
+    # outside the + - * / () over numeric constants grammar: cannot be verified
+    req = _SpyRequest(
+        _answer_reply(
+            answer="The rate is 0.198.",
+            quote=CALC_DOC,
+            calc=expr,
+        )
+    )
+    r = await read_documents(
+        "What is the rate?",
+        context=_calc_ctx(),
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+    )
+    assert r.status == "none"
+    assert r.rejected == {"check": "calc_unsafe"}
+
+
+def test_safe_calc_grammar() -> None:
+    from voice_pipeline.doc_reader import safe_calc
+
+    assert safe_calc("1+2*3") == 7.0
+    assert safe_calc("(1-2)/4") == -0.25
+    assert safe_calc("-5") == -5.0
+    assert safe_calc("2**8") is None
+    assert safe_calc("1/0") is None
+    assert safe_calc("'a'") is None
+    assert safe_calc("a + 1") is None
+    assert safe_calc("__import__('os')") is None
+    assert safe_calc("") is None
+
+
+def test_quote_overlap_is_token_based() -> None:
+    from voice_pipeline.doc_reader import quote_overlap
+
+    doc = "New York City; $342 per night; $92"
+    # verbatim: 100%
+    assert quote_overlap("New York City; $342 per night; $92", doc) == 1.0
+    # ellipses and table whitespace pass (token overlap, not a substring):
+    # 6 of 7 content tokens in the document
+    assert quote_overlap("New York City ... $342 per night ... zzz", doc) == pytest.approx(6 / 7)
+    # below the 60% gate: only 4 of 7 content tokens
+    assert quote_overlap("zzz qqq rrr New York ... per night", doc) == pytest.approx(4 / 7)
+    assert quote_overlap("zzz qqq rrr", doc) == 0.0
+    assert quote_overlap("", doc) == 0.0
+    assert quote_overlap("a b c", doc) == 0.0  # no content tokens (all len < 3)
+
+
+def test_rare_acronyms_stop_listed() -> None:
+    from voice_pipeline.doc_reader import rare_acronyms
+
+    assert rare_acronyms("What does LIWC measure?") == ["LIWC"]
+    assert rare_acronyms("AR03 HAQ AMCOR codes") == ["AR03", "HAQ", "AMCOR"]
+    assert rare_acronyms("What was the FY2021 revenue?") == []  # FY2021 -> FY, stop
+    assert rare_acronyms("The EBITDA and GDP and PDF and CEO") == []
+    assert rare_acronyms("What is the Bestbuy revenue?") == []  # not strict uppercase
+    assert rare_acronyms("") == []
 
 
 # ---- the calc cue selects the thinking level; the output cap is set --------------
