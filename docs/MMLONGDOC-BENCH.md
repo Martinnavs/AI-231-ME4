@@ -191,3 +191,24 @@ out-of-scope vision rows reported separately.
 - The official scoring rules are vendored verbatim (Apache-2.0, do not edit); the
   only adaptation is the extractor model/prompt-format (JSON out), which is why
   the 50-row calibration sheet exists before any number is trusted.
+
+## Retrieval file-match (ticket 279, wholedoc T2)
+
+Ticket 279 added `DbIndex.doc_context` (whole-file context: full text with
+`=== page N ===` markers when <= 450k chars, else an IDF-weighted 20-page window
+that pins financial-statement pages on ratio/amount cues) and fixed
+`_build_match_query` (drops answer-format boilerplate terms, expands `FY20XX` to
+the year + "fiscal", guards the no-terms case). `doc_context` ranks files
+file-level (best-chunk BM25 + corpus-IDF coverage of the distinct question terms
++ IDF-weighted filename overlap) instead of `file_context`'s single-top-chunk
+first-hit order (F23). Measured on the 109 dev questions against
+`out/mmlongdoc/corpus25/corpus.db` (free, lexical only): top-file
+`file_matches_doc_id` is 58/109 with `file_context` unchanged-vs-baseline (the
+old first-hit code scored 59; one row, q0140, moved because "list" is now
+boilerplate) and **69/109 with `doc_context`** — all 11 gains, zero of
+`file_context`'s 58 matches lost. The remaining misses are dominated by
+out-of-scope vision rows and rows whose key term is absent from the extracted
+text entirely (e.g. "HAQ", "Shopee", "URL", the "Netfilx" typo have df=0), so
+the >= 72/106 target is not met by lexical retrieval alone. All five 10-Ks load
+through `doc_context`: four whole (265k–359k chars, 72–85 page markers) and
+NIKE (502k) as the 20-page window in page order.

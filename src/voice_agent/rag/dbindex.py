@@ -7,6 +7,7 @@ exposes the same search/records/failures interface as ``DocIndex``.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import threading
@@ -25,6 +26,7 @@ from voice_agent.rag.docindex import (
 )
 from voice_agent.rag.fts5 import (
     _build_match_query,
+    _match_terms,
 )
 from voice_agent.rag.fts5_store import (
     DEFAULT_COLUMNS,
@@ -116,6 +118,45 @@ def grep_lines(text: str, question: str, top: int) -> list[str]:
         )
         keep |= set(good[:3]) | set(good[-3:])
     return [f"L{i + 1}: {lines[i]}" for i in sorted(keep)]
+
+
+# --- whole-document context (ticket 279, T2) ------------------------------------
+
+#: Question cues for ratio/amount questions; when one is present, doc_context
+#: always pins the pages that contain financial statements/tables.
+_FIN_CUE_RE = re.compile(
+    r"\b(?:ratio|margin|turnover|revenue|income|assets|liabilities|debt|dividend)s?\b",
+    re.IGNORECASE,
+)
+_STATEMENT_PHRASES = (
+    "balance sheet",
+    "income statement",
+    "statement of operations",
+    "statement of cash flows",
+    "cash flow statement",
+    "financial statement",
+    "statement of shareholders",
+    "statement of equity",
+    "consolidated statement",
+    "condensed consolidated",
+    "notes to the",
+    "cost of sales",
+    "cost of revenue",
+    "total assets",
+    "total liabilities",
+)
+_THOUSANDS_GROUP_RE = re.compile(r"\d{1,3}(?:,\d{3}){1,3}")
+
+
+def has_financial_content(text: str) -> bool:
+    """Heuristic: the page text is a financial statement or a data table."""
+    low = text.lower()
+    if any(phrase in low for phrase in _STATEMENT_PHRASES):
+        return True
+    money_lines = sum(
+        1 for line in low.splitlines() if "$" in line or _THOUSANDS_GROUP_RE.search(line)
+    )
+    return money_lines >= 3
 
 
 # Column layout written by ingest: (chunk_id, rel_key, ord, file_sha256,
@@ -479,6 +520,182 @@ class DbIndex:
                                 }
                             )
         return passages
+
+    def doc_context(
+        self,
+        query: str,
+        *,
+        n_files: int = 1,
+        whole_max_chars: int = 450_000,
+        max_pages_big: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Whole-document context for the best file(s) (ticket 279, T2).
+
+        Files are ranked file-level (not by a single top chunk, fixing F23):
+        best chunk BM25 score + the corpus-IDF sum over the distinct query
+        terms the file contains (rare terms weigh more) + the same IDF-weighted
+        overlap with the file's own name tokens. For each of the top
+        ``n_files``: the file's FULL text with ``=== page N ===`` markers when
+        it is <= ``whole_max_chars``; above that, the top ``max_pages_big``
+        pages by IDF-weighted question-term hits, in page order, always
+        pinning the pages that contain financial statements/tables when the
+        question names a ratio or an amount. ``file_context`` is unchanged.
+        """
+        if n_files <= 0 or not query.strip():
+            return []
+        match = _build_match_query(query)
+        if not match:
+            return []
+        terms = _match_terms(query)
+
+        with self._lock:
+            hits = self._fts.query(match, limit=300, weights=self._weights)
+            term_hits = {
+                t: self._fts.query('"' + t.replace('"', '""') + '"', limit=None) for t in terms
+            }
+            if not hits and not any(term_hits.values()):
+                return []
+            n_files_total = max(
+                int(
+                    self._conn.execute("SELECT COUNT(DISTINCT rel_key) FROM chunk_data").fetchone()[
+                        0
+                    ]
+                ),
+                1,
+            )
+            idf: dict[str, float] = {}
+            for t, hh in term_hits.items():
+                df = len({cid.rsplit("#", 1)[0] for cid, _ in hh})
+                idf[t] = (
+                    math.log((n_files_total - df + 0.5) / (df + 0.5)) + 1.0
+                    if df
+                    else math.log(n_files_total + 1.0) + 1.0
+                )
+            file_max: dict[str, float] = {}
+            file_terms: dict[str, set[str]] = {}
+            for cid, score in hits:
+                rk = cid.rsplit("#", 1)[0]
+                if score > file_max.get(rk, float("-inf")):
+                    file_max[rk] = score
+            for t, hh in term_hits.items():
+                for cid, _ in hh:
+                    file_terms.setdefault(cid.rsplit("#", 1)[0], set()).add(t)
+            tset = set(terms)
+
+            def file_score(rk: str) -> float:
+                return (
+                    file_max.get(rk, 0.0)
+                    + sum(idf[t] for t in file_terms.get(rk, ()))
+                    + sum(idf[t] for t in tset & set(tokenize(rk)))
+                )
+
+            candidates = set(file_max) | set(file_terms)
+            order = [
+                rk
+                for rk, _ in sorted(
+                    ((f, file_score(f)) for f in candidates), key=lambda p: (-p[1], p[0])
+                )[:n_files]
+            ]
+            passages: list[dict[str, Any]] = []
+            for f in order:
+                passages.extend(
+                    self._doc_context_file(f, query, whole_max_chars, max_pages_big, term_hits, idf)
+                )
+            return passages
+
+    def _doc_context_file(
+        self,
+        f: str,
+        query: str,
+        whole_max_chars: int,
+        max_pages_big: int,
+        term_hits: dict[str, list[tuple[str, float]]],
+        idf: dict[str, float],
+    ) -> list[dict[str, Any]]:
+        """One file's whole-doc passages; must be called under ``self._lock``."""
+        rows = self._conn.execute(
+            f"SELECT {_CHUNK_COLS} FROM chunk_data WHERE rel_key = ? ORDER BY ord", (f,)
+        ).fetchall()
+        if not rows:
+            return []
+        chunks = [_make_chunk(r) for r in rows]
+        file_date = chunks[0].file_date
+        char_count = sum(len(c.text) for c in chunks)
+
+        pages: dict[int, list[Chunk]] = {}
+        head: list[Chunk] = []
+        for c in chunks:
+            if c.page is None:
+                head.append(c)
+            else:
+                pages.setdefault(c.page, []).append(c)
+
+        if char_count <= whole_max_chars:
+            parts: list[str] = []
+            if head:
+                parts.append("\n".join(c.text for c in head))
+            for p in sorted(pages):
+                parts.append(f"\n=== page {p} ===\n" + "\n".join(c.text for c in pages[p]))
+            return [
+                {
+                    "source": f,
+                    "id": f"{f}#whole",
+                    "section": "",
+                    "page": None,
+                    "file_date": file_date,
+                    "text": "\n".join(parts),
+                    "score": 0.0,
+                    "coverage": 0.0,
+                    "part": "whole",
+                }
+            ]
+
+        # Big file: IDF-weighted page window (OP-RAG style), pinned statements.
+        # term_hits/idf were computed once per query in ``doc_context``.
+        page_terms: dict[int, set[str]] = {}
+        for term, hh in term_hits.items():
+            hit_ids = [cid for cid, _ in hh if cid.rsplit("#", 1)[0] == f]
+            if hit_ids:
+                loaded = self._load_chunks(self._conn, hit_ids)
+                for cid in hit_ids:
+                    c = loaded.get(cid)
+                    if c is not None and c.page is not None:
+                        page_terms.setdefault(c.page, set()).add(term)
+        scores = {p: sum(idf[t] for t in toks) for p, toks in page_terms.items() if toks}
+
+        keep: set[int] = set()
+        if _FIN_CUE_RE.search(query):
+            for p, page_chunks in pages.items():
+                if has_financial_content("\n".join(c.text for c in page_chunks)):
+                    keep.add(p)
+        for p in sorted(scores, key=lambda page: (-scores[page], page)):
+            if len(keep) >= max_pages_big:
+                break
+            keep.add(p)
+        if len(keep) > max_pages_big:
+            keep = set(sorted(keep)[:max_pages_big])
+        if not keep:
+            # Nothing scored (e.g. header-only FTS match): the first pages, in order.
+            keep = set(sorted(pages)[:max_pages_big])
+
+        out: list[dict[str, Any]] = []
+        for p in sorted(keep):
+            page_chunks = pages[p]
+            page_text = "\n".join(c.text for c in page_chunks)
+            out.append(
+                {
+                    "source": f,
+                    "id": f"{f}#page:{p}",
+                    "section": next((c.section for c in page_chunks if c.section), ""),
+                    "page": p,
+                    "file_date": file_date,
+                    "text": f"=== page {p} ===\n{page_text}",
+                    "score": 0.0,
+                    "coverage": 0.0,
+                    "part": "page",
+                }
+            )
+        return out
 
     def _get_source_text(self, f: str, full: str) -> str:
         if (

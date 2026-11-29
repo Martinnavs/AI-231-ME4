@@ -75,12 +75,66 @@ def _chunk_key(header: str, text: str) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+#: Answer-format boilerplate that drowns real content terms in FTS5 queries
+#: (ticket 279). The tokenized forms are included too: ``tokenize`` strips the
+#: plural ("places" -> "place"), so the drop must fire on the term list.
+_QUERY_BOILERPLATE: frozenset[str] = frozenset(
+    {
+        "round",
+        "decimal",
+        "places",
+        "place",
+        "answer",
+        "format",
+        "list",
+        "integer",
+        "float",
+    }
+)
+_FY_RE = re.compile(r"\bfy[\s-]*(\d{2}|\d{4})\b", re.IGNORECASE)
+_FY_TOKEN_RE = re.compile(r"^fy(\d{2}|\d{4})$")
+
+
+def _fy_expansion(year: str) -> tuple[str, ...]:
+    """The tokens a ``FY<year>`` reference expands to: the 4-digit year plus
+    ``fiscal`` (documents say "fiscal 2017", the question says "FY2017")."""
+    year = f"20{year}" if len(year) == 2 else year
+    return (year, "fiscal")
+
+
+def _match_terms(query: str) -> list[str]:
+    """The FTS5 terms for ``query``: deduplicated content terms with
+    answer-format boilerplate dropped and ``FY20XX`` / ``FY XX`` expanded to the
+    year token plus ``fiscal`` (ticket 279). Empty list when nothing usable
+    remains — the callers treat that as "no query"."""
+    terms = list(dict.fromkeys(tokenize(query)))
+    fy_years: list[str] = [m.group(1) for m in _FY_RE.finditer(query)]
+    has_fy = bool(fy_years)
+    out: list[str] = []
+    for term in terms:
+        if term in _QUERY_BOILERPLATE:
+            continue
+        if term == "fy" and has_fy:
+            continue  # replaced by the fiscal expansion
+        out.append(term)
+    for year in fy_years:
+        out.extend(_fy_expansion(year))
+    # "fy2018" arrives as one token: expand it too (already matched by _FY_RE,
+    # the final dedup keeps single occurrences)
+    expanded = [t for t in out if not _FY_TOKEN_RE.match(t)]
+    for token in out:
+        m = _FY_TOKEN_RE.match(token)
+        if m:
+            expanded.extend(_fy_expansion(m.group(1)))
+    return list(dict.fromkeys(expanded))[:MAX_QUERY_TERMS]
+
+
 def _build_match_query(query: str) -> str:
-    """Build a safe OR-joined FTS5 MATCH string of at most 64 unique quoted terms."""
-    terms = list(dict.fromkeys(tokenize(query)))[:MAX_QUERY_TERMS]
-    if not terms:
-        return ""
-    return " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
+    """Build a safe OR-joined FTS5 MATCH string of at most 64 unique quoted terms.
+
+    A query with no usable terms (all boilerplate, or no tokens at all)
+    returns ``""``."""
+    return " OR ".join('"' + term.replace('"', '""') + '"' for term in _match_terms(query))
 
 
 def _pretok_row(chunk: Chunk) -> tuple[str, str, str, str]:
