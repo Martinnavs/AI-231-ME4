@@ -98,6 +98,7 @@ from voice_pipeline.doc_answer import (
     passages_with_meta,
 )
 from voice_pipeline.doc_answer import answer as doc_answer
+from voice_pipeline.doc_reader import read_documents
 from voice_pipeline.general import answer_general
 from voice_pipeline.hedge import HedgedAgent, HedgeGate, gated_tools
 from voice_pipeline.notices import NoticeQueue
@@ -140,6 +141,11 @@ NOTICE_POLL_S = 0.25  # how often the notices file is read while a client listen
 DOCS_WARMUP_QUERY = "warm up"
 DOCS_WARMUP_TIMEOUT_S = 90.0
 DOCS_TURN_BUDGET_S = 6.0
+# The document lane (ticket 280): "legacy" (the checked ask_documents path - the production
+# default) or "wholedoc" (the whole-file single-call reader, doc_reader.py). Read from the
+# $DOC_LANE env var at import; the CLI --doc-lane switch overrides it in main(). Anything
+# other than "wholedoc" runs the legacy lane (a typo is a rollback, not a new lane).
+DOC_LANE = os.environ.get("DOC_LANE", "legacy")
 
 ACTION_CALLS = frozenset(
     {"weather", "get_current_time", "smart_home", "set_volume", "get_volume", "device_status"}
@@ -863,18 +869,38 @@ class AgentServer:
             return any(r.get("rel_key") == rel_key for r in rows)
 
         assert self.doc_json_request is not None
-        result = await ask_documents(
-            said,
-            context=_ctx,
-            request=self.doc_json_request,
-            web=_web,
-            catalog=_catalog,
-            file_names=doc_route.cached_files(self),
-            budget_s=DOCS_TURN_BUDGET_S,
-            file_has=_file_has,
-            card=self.file_card,
-            now=now,
-        )
+        if DOC_LANE == "wholedoc":
+            # ticket 280 (wholedoc T3): the whole-file single-call reader. Its context is
+            # the doc_context MCP tool (DbIndex.doc_context: whole files with page markers,
+            # the IDF-weighted page window for the big files); the soft verification and
+            # the fall-through ("none"/"web") are the reader's, so the miss path below and
+            # the web fallback work unchanged. The legacy closures above stay the lane's.
+            async def _doc_ctx(q: str) -> list[dict[str, Any]]:
+                raw = await self.call_tool("doc_context", {"query": q})
+                return passages_with_meta(raw)
+
+            result = await read_documents(
+                said,
+                context=_doc_ctx,
+                request=self.doc_json_request,
+                file_names=doc_route.cached_files(self),
+                card=self.file_card,
+                now=now,
+                budget_s=DOCS_TURN_BUDGET_S,
+            )
+        else:
+            result = await ask_documents(
+                said,
+                context=_ctx,
+                request=self.doc_json_request,
+                web=_web,
+                catalog=_catalog,
+                file_names=doc_route.cached_files(self),
+                budget_s=DOCS_TURN_BUDGET_S,
+                file_has=_file_has,
+                card=self.file_card,
+                now=now,
+            )
         self._doc_cache[key] = result
         self._sources[session] = list(dict.fromkeys(result.sources))
         return result
@@ -2302,6 +2328,13 @@ def main(argv: list[str] | None = None) -> int:
         help="serve without LAN_SPEECH_TOKEN (tests only: any local process, the delegate "
         "sandbox included, could then drive the agent's tools)",
     )
+    parser.add_argument(
+        "--doc-lane",
+        choices=("legacy", "wholedoc"),
+        default=None,
+        help="document lane (ticket 280): legacy (the checked ask_documents path; the default, "
+        "from $DOC_LANE) or wholedoc (the whole-file single-call reader, doc_reader.py)",
+    )
     parser.add_argument("--live", default=None, help="ME2 dashboard URL; default records only")
     parser.add_argument("--system", type=Path, default=None, help="the system prompt file")
     parser.add_argument(
@@ -2385,6 +2418,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--test-delay-s", type=float, default=12.0)
     args = parser.parse_args(argv)
+    if args.doc_lane is not None:
+        global DOC_LANE
+
+        DOC_LANE = args.doc_lane
     token = None if args.no_token else os.environ.get("LAN_SPEECH_TOKEN")
     if not token and not args.no_token:
         parser.error("LAN_SPEECH_TOKEN is not set (pass --no-token only for tests)")

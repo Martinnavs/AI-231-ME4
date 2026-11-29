@@ -121,6 +121,10 @@ class DocResult:
     date_max: str | None = None
     cited_pages: list[int] = field(default_factory=list)
     quote_files: list[str] = field(default_factory=list)
+    # the whole-file lane's soft quote check (ticket 280): the cited quote is a substring
+    # of the document text after whitespace/case fold. Information only - the wholedoc lane
+    # never vetoes on it; the legacy lane leaves it None
+    quote_found: bool | None = None
 
 
 class JsonRequest(Protocol):
@@ -1351,8 +1355,17 @@ async def _maybe_fallback(
 
 
 async def gemini_json_request(
-    keepalive_s: float | None = KEEPALIVE_S, ipv4_only: bool = False
+    keepalive_s: float | None = KEEPALIVE_S,
+    ipv4_only: bool = False,
+    thinking: str | None = None,
+    max_output_tokens: int | None = None,
 ) -> JsonRequest:
+    """The document lane's JSON request (Gemini structured output). ``thinking`` (a
+    ThinkingLevel name, default MINIMAL as before) and ``max_output_tokens`` (default None,
+    i.e. unset, as before) are the factory-level defaults; the returned call also accepts
+    per-call ``thinking``/``max_output_tokens`` overrides (the whole-file reader, ticket 280,
+    passes LOW/MEDIUM and 1500 per question). Existing callers are unchanged: they pass
+    neither and get MINIMAL with no output cap."""
     from google import genai
     from google.genai import types
 
@@ -1360,14 +1373,26 @@ async def gemini_json_request(
         api_key=read_key("google-ai-studio"),
         http_options=warm_http_options(keepalive_s, ipv4_only),
     )
-    thinking = types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL)
+    base_level = (
+        types.ThinkingLevel[thinking.upper()]
+        if thinking is not None
+        else types.ThinkingLevel.MINIMAL
+    )
 
-    async def req(system: str, content: str, schema: dict[str, Any] | None = REPLY_SCHEMA) -> str:
+    async def req(
+        system: str,
+        content: str,
+        schema: dict[str, Any] | None = REPLY_SCHEMA,
+        thinking: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> str:
+        level = types.ThinkingLevel[thinking.upper()] if thinking is not None else base_level
         config = types.GenerateContentConfig(
             system_instruction=system,
-            thinking_config=thinking,
+            thinking_config=types.ThinkingConfig(thinking_level=level),
             response_mime_type="application/json",
             response_json_schema=schema if schema is not None else REPLY_SCHEMA,
+            **({"max_output_tokens": max_output_tokens} if max_output_tokens is not None else {}),
         )
         reply = await client.aio.models.generate_content(
             model=MODEL, contents=content, config=config

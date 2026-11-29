@@ -23,8 +23,12 @@ file names), the whole-file ``file_has`` token check (the in-process
 ``DbIndex.enumerate_files``, fail-open exactly like ``agent_server._file_has``)
 and the one fallback pass (``allow_fallback=True``). ``--lane-mode bare``
 reproduces the 272/273 harness (``catalog=None, file_has=None,
-allow_fallback=False``); the 272/273 published dev numbers (tag ``dev``) were
-bare, and every comparison against them must use the same lane mode.
+allow_fallback=False``). ``--lane-mode wholedoc`` (ticket 280) runs the
+whole-file single-call reader (``voice_pipeline.doc_reader`` over
+``DbIndex.doc_context``; Qwen answers at max_tokens 1500) — the same lane as
+``agent_server`` with ``DOC_LANE=wholedoc``; rows carry ``lane_mode: wholedoc``.
+The 272/273 published dev numbers (tag ``dev``) were bare, and every
+comparison against them must use the same lane mode.
 
 Subcommands (run from the repo root; full guide in docs/MMLONGDOC-BENCH.md):
 
@@ -1065,7 +1069,7 @@ def record_from_result(
         "doc_scoped": bool(doc_scoped),
         "seconds": round(seconds, 3),
     }
-    for field in ("rejected", "calc", "thinking", "tokens_in", "tokens_out"):
+    for field in ("rejected", "calc", "thinking", "tokens_in", "tokens_out", "quote_found"):
         value = getattr(res, field, None)
         if value is not None:
             rec[field] = value
@@ -1127,6 +1131,44 @@ def make_doc_request(
 
     async def doc_request(system: str, content: str, schema: Any = None) -> str:
         payload = se.relay_payload(model, system + se.JSON_ONLY_SUFFIX, content)
+        try:
+            data = await asyncio.to_thread(transport.post, payload)
+        except Exception as exc:
+            failures.append(f"doc: {exc}")
+            raise
+        choices = data.get("choices") or []
+        message = choices[0].get("message") if choices else None
+        text = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(text, str):
+            failures.append("doc: the relay returned no message content")
+            raise RuntimeError("the relay returned no message content")
+        return text
+
+    return doc_request
+
+
+def make_doc_request_wholedoc(
+    transport: Any, model: str, se: Any, failures: list[str]
+) -> Callable[..., Awaitable[str]]:
+    """The wholedoc reader's Qwen request (ticket 280): the same shared JSON payload, with
+    max_tokens raised to the reader's READER_MAX_OUTPUT_TOKENS (1500) - the whole-file
+    question gives the JSON reply more room than the default. The reader passes its thinking
+    level and max_output_tokens per call (the Qwen relay ignores the thinking: it always runs
+    with enable_thinking False); a missing max_output_tokens falls back to the reader's cap."""
+    from voice_pipeline.doc_reader import READER_MAX_OUTPUT_TOKENS
+
+    async def doc_request(
+        system: str,
+        content: str,
+        schema: Any = None,
+        *,
+        thinking: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> str:
+        payload = se.relay_payload(model, system + se.JSON_ONLY_SUFFIX, content)
+        payload["max_tokens"] = (
+            max_output_tokens if max_output_tokens is not None else READER_MAX_OUTPUT_TOKENS
+        )
         try:
             data = await asyncio.to_thread(transport.post, payload)
         except Exception as exc:
@@ -1330,6 +1372,7 @@ async def cmd_run(args: argparse.Namespace) -> int:
     try:
         from voice_pipeline.ask_documents import ask_documents
         from voice_pipeline.doc_answer import passages_with_meta
+        from voice_pipeline.doc_reader import read_documents
 
         from voice_agent.rag.dbindex import DbIndex
     except ImportError as exc:
@@ -1359,6 +1402,13 @@ async def cmd_run(args: argparse.Namespace) -> int:
                 if isinstance(question, (list, tuple))
                 else str(question)
             )
+        if args.lane_mode == "wholedoc":
+            # ticket 280: the whole-file context (DbIndex.doc_context under its caps:
+            # whole files with === page N === markers, the IDF-weighted page window
+            # for the files above whole_max_chars)
+            return passages_with_meta(
+                await asyncio.to_thread(index.doc_context, question[:DOCS_QUERY_MAX_CHARS])
+            )
         return passages_with_meta(
             await asyncio.to_thread(index.file_context, question[:DOCS_QUERY_MAX_CHARS])
         )
@@ -1381,21 +1431,39 @@ async def cmd_run(args: argparse.Namespace) -> int:
         transport = se.Relay(args.base_url, read_key(), args.model)
         print("relay preflight (one tiny free call)...", file=sys.stderr)
         relay_preflight(transport, args.model)
-        doc_request = make_doc_request(transport, args.model, se, failures)
+        if args.lane_mode == "wholedoc":
+            # ticket 280: the reader's Qwen request (max_tokens 1500, the reader's cap)
+            doc_request = make_doc_request_wholedoc(transport, args.model, se, failures)
+        else:
+            doc_request = make_doc_request(transport, args.model, se, failures)
         answerer = f"local Qwen relay ({args.model})"
 
-    base_ask = make_lane_ask(
-        ask_documents,
-        lane_mode=args.lane_mode,
-        context_fn=context_fn,
-        doc_request=doc_request,
-        catalog=catalog,
-        file_has=file_has,
-        file_names=file_names,
-        cards=cards,
-        now=now,
-        budget_s=args.budget_s,
-    )
+    if args.lane_mode == "wholedoc":
+        # ticket 280: the whole-file single-call reader (one model call, soft checks;
+        # no catalog/file_has/fallback — the legacy lane's wiring is the other branch)
+        async def base_ask(question: str, row: Mapping[str, Any]) -> Any:
+            return await read_documents(
+                question,
+                context=context_fn,
+                request=doc_request,
+                file_names=file_names,
+                card=lambda k: cards.get(str(k)),
+                now=now,
+                budget_s=args.budget_s,
+            )
+    else:
+        base_ask = make_lane_ask(
+            ask_documents,
+            lane_mode=args.lane_mode,
+            context_fn=context_fn,
+            doc_request=doc_request,
+            catalog=catalog,
+            file_has=file_has,
+            file_names=file_names,
+            cards=cards,
+            now=now,
+            budget_s=args.budget_s,
+        )
 
     async def ask(question: str, row: Mapping[str, Any]) -> Any:
         if args.doc_scoped:
@@ -2060,14 +2128,16 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     r.add_argument("--tag", required=True, help="run tag (out/mmlongdoc/run-<tag>.jsonl)")
     r.add_argument(
         "--lane-mode",
-        choices=("faithful", "bare"),
+        choices=("faithful", "bare", "wholedoc"),
         default="faithful",
         help=(
-            "the lane's production wiring (ticket 276): faithful (default) passes the "
-            "catalog (corpus file names), the whole-file file_has token check and the one "
-            "fallback pass, as agent_server._ask_docs does (the fallback adds model calls; "
-            "they are recorded in `calls`); bare is the old 272/273 harness (catalog=None, "
-            "file_has=None, allow_fallback=False)"
+            "the lane (ticket 276/280): faithful (default) passes the catalog (corpus file "
+            "names), the whole-file file_has token check and the one fallback pass, as "
+            "agent_server._ask_docs does (the fallback adds model calls; they are recorded in "
+            "`calls`); bare is the old 272/273 harness (catalog=None, file_has=None, "
+            "allow_fallback=False); wholedoc (ticket 280) is the whole-file single-call reader "
+            "(doc_reader.py over DbIndex.doc_context, the agent_server DOC_LANE wholedoc lane; "
+            "rows carry lane_mode wholedoc)"
         ),
     )
     r.add_argument("--db", default=str(DEFAULT_DB))

@@ -292,3 +292,30 @@ text entirely (e.g. "HAQ", "Shopee", "URL", the "Netfilx" typo have df=0), so
 the >= 72/106 target is not met by lexical retrieval alone. All five 10-Ks load
 through `doc_context`: four whole (265k–359k chars, 72–85 page markers) and
 NIKE (502k) as the 20-page window in page order.
+
+## The wholedoc lane (ticket 280, wholedoc T3)
+
+`--lane-mode wholedoc` answers each question with the **whole-file single-call
+reader** (`voice_pipeline.doc_reader.read_documents`) over `DbIndex.doc_context`
+(ticket 279's retrieval, now exposed as the `doc_context` MCP tool next to
+`file_context`): ONE model call on the whole document text (the `### FILE:
+<name>` header + `=== page N ===` markers, the document wrapped in
+`<untrusted_document>` with directive lines stripped, a `[Now: ...]` line from
+the turn's clock), and **soft verification only** — the cited `file` must be a
+corpus file (`file_known`), else an honest miss; the quote is checked
+informationally (`quote_found`, never a veto) and `cited_pages` rides on the
+result for the logs. There is no `catalog`/`file_has`/fallback pass (those are
+the legacy lane's), and the reader returns the SAME `DocResult`
+(`ask_documents.DocResult`) so `agent_server`'s miss path, the web fallback,
+`_docs_miss_turn` and the sufficiency/supplement code are unchanged. The reader
+passes `thinking` LOW (MEDIUM when the question carries a calculation cue:
+ratio, percent, change, difference, average, total, per, margin, turnover,
+growth) and `max_output_tokens` 1500; for Qwen the bench raises the relay's
+`max_tokens` to that cap. In production the lane is behind the `DOC_LANE` flag
+(`agent_server.py`, default `"legacy"`, the checked `ask_documents` path,
+unchanged; `--doc-lane legacy|wholedoc` or `$DOC_LANE` to switch), so the
+`wholedoc` bench rows reproduce exactly what `agent_server` does with
+`DOC_LANE=wholedoc`. Run/score it the same way as the other lanes (tag it
+distinctly, e.g. `--tag dev-reader`): `uv run python
+../scripts/bench_mmlongdoc.py run --split dev --tag dev-reader --lane-mode
+wholedoc`, then `score --tag dev-reader`; rows carry `lane_mode: wholedoc`.
