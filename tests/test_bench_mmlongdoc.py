@@ -1160,3 +1160,161 @@ async def test_doc_scoped_context_restricts_retrieval_to_the_gold_document() -> 
     got = await context("q?")
     assert [p["text"] for p in got] == ["y", "w"]
     assert idx.queries == ["q?", "q?"]  # the same retrieval, filtered after
+
+
+# --- ticket 290: the wholedoc narration fields on the bench rows ---------------
+@pytest.fixture()
+def real_doc_narration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bench replays ``voice_pipeline.doc_narration.schedule`` (imported
+    lazily inside ``record_from_result``). That module is stdlib-only, so these
+    tests load the REAL module from the pipeline source tree - the bench and
+    the live Narrator must agree on the same pure schedule."""
+    parent = types.ModuleType("voice_pipeline")
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "pipeline"
+        / "src"
+        / "voice_pipeline"
+        / "doc_narration.py"
+    )
+    spec = importlib.util.spec_from_file_location("voice_pipeline.doc_narration", path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    parent.doc_narration = mod  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "voice_pipeline", parent)
+    monkeypatch.setitem(sys.modules, "voice_pipeline.doc_narration", mod)
+
+
+def _lane_result(**over: Any) -> SimpleNamespace:
+    base: dict[str, Any] = {
+        "status": "accepted",
+        "spoken": "As per PH_x.pdf: 10.",
+        "file": "PH_x.pdf",
+        "quotes": [],
+        "cited_pages": [],
+        "quote_files": [],
+        "calls": 1,
+        "fallback": None,
+    }
+    base.update(over)
+    return SimpleNamespace(**base)
+
+
+def test_record_from_result_wholedoc_carries_the_narration_fields(real_doc_narration) -> None:
+    row = {"id": "q0000", "doc_id": "PH_x.pdf", "split": "dev", "question": "q?"}
+    # a slow turn whose retrieval resolved at 0.3 s and whose L1B check fired
+    # at 2.0 s: line 1 at 1.2 s, the compute event as line 2; the "file" event
+    # is recorded but never a line
+    rec = bm.record_from_result(
+        row,
+        _lane_result(narration_events=[(0.3, "file", {"file": "PH_x.pdf"}), (2.0, "compute", {})]),
+        3.0,
+        "wholedoc",
+    )
+    assert rec["seconds"] == 3.0  # the measured turn time stays
+    assert rec["t_answer_s"] == 3.0
+    assert rec["narration_lines"] == ["check", "compute"]
+    assert rec["t_first_audio_s"] == 1.2
+    # a fast turn: nothing narrates, the first audio IS the answer
+    fast = bm.record_from_result(row, _lane_result(), 0.9, "wholedoc")
+    assert fast["narration_lines"] == []
+    assert fast["t_first_audio_s"] == fast["t_answer_s"] == 0.9
+    # a step event after the answer arrived is dropped
+    late = bm.record_from_result(
+        row, _lane_result(narration_events=[(2.5, "verify", {})]), 2.0, "wholedoc"
+    )
+    assert late["narration_lines"] == ["check"]
+    assert late["t_first_audio_s"] == 1.2
+
+
+def test_record_from_result_other_lanes_have_no_narration_fields(real_doc_narration) -> None:
+    row = {"id": "q0000", "doc_id": "PH_x.pdf", "split": "dev", "question": "q?"}
+    for lane in ("faithful", "bare", "oracle-pages"):
+        rec = bm.record_from_result(row, _lane_result(), 3.0, lane)
+        assert "t_answer_s" not in rec
+        assert "t_first_audio_s" not in rec
+        assert "narration_lines" not in rec
+
+
+def test_pct_is_linear_interpolation() -> None:
+    assert bm._pct([5.0], 50) == 5.0
+    assert bm._pct([1.0, 2.0, 3.0, 4.0], 50) == 2.5
+    assert bm._pct([1.0, 2.0, 3.0, 4.0], 95) == 3.85
+    assert bm._pct([1.0, 10.0], 50) == 5.5
+    assert bm._pct([1.0, 10.0], 0) == 1.0
+    assert bm._pct([1.0, 10.0], 100) == 10.0
+
+
+def test_latency_summary_reports_p50_p95_and_the_narrated_share() -> None:
+    rows = [
+        {"t_answer_s": 1.0, "t_first_audio_s": 1.0, "narration_lines": []},
+        {"t_answer_s": 2.0, "t_first_audio_s": 1.2, "narration_lines": ["check"]},
+        {"t_answer_s": 3.0, "t_first_audio_s": 1.4, "narration_lines": ["check", "compute"]},
+        {"t_answer_s": 4.0, "t_first_audio_s": 2.0, "narration_lines": ["check"]},
+    ]
+    s = bm.latency_summary(rows)
+    assert s["n"] == 4
+    assert s["t_answer_s"] == {"p50": 2.5, "p95": 3.85}
+    assert s["t_first_audio_s"] == {"p50": 1.3, "p95": 1.91}
+    assert s["n_narrated"] == 3  # the rows whose narration_lines is non-empty
+    # rows without the fields (other lanes / runs that predate the ticket): {}
+    assert bm.latency_summary([{"t_answer_s": None, "t_first_audio_s": None}]) == {}
+    assert bm.latency_summary([{"id": "q0000"}]) == {}
+
+
+def test_join_run_with_questions_carries_the_narration_fields() -> None:
+    questions = [{"id": "q0000", "doc_id": "d.pdf", "split": "dev", "question": "q0?"}]
+    joined = bm.join_run_with_questions(
+        [
+            {
+                "id": "q0000",
+                "status": "accepted",
+                "spoken": "x",
+                "question": "q0?",
+                "lane_mode": "wholedoc",
+                "t_answer_s": 3.4,
+                "t_first_audio_s": 1.2,
+                "narration_lines": ["check", "compute"],
+            }
+        ],
+        questions,
+    )
+    assert joined[0]["t_answer_s"] == 3.4
+    assert joined[0]["t_first_audio_s"] == 1.2
+    assert joined[0]["narration_lines"] == ["check", "compute"]
+    # older rows / other lanes: the fields are present as None, not missing
+    joined2 = bm.join_run_with_questions(
+        [
+            {
+                "id": "q0000",
+                "status": "none",
+                "spoken": None,
+                "question": "q0?",
+                "lane_mode": "faithful",
+            }
+        ],
+        questions,
+    )
+    assert joined2[0]["t_answer_s"] is None
+    assert joined2[0]["t_first_audio_s"] is None
+    assert joined2[0]["narration_lines"] is None
+
+
+def test_score_table_prints_the_narration_latency_line() -> None:
+    report = _clean_report_fixture()
+    report["latency"] = {
+        "n": 40,
+        "t_answer_s": {"p50": 2.5, "p95": 5.8},
+        "t_first_audio_s": {"p50": 1.2, "p95": 1.2},
+        "n_narrated": 37,
+    }
+    md = bm.render_score_table(report)
+    lines = [line for line in md.splitlines() if line.startswith("latency (wholedoc narration):")]
+    assert len(lines) == 1
+    assert "t_answer_s p50 2.5s p95 5.8s" in lines[0]
+    assert "t_first_audio_s (first narration line or the answer) p50 1.2s p95 1.2s" in lines[0]
+    assert "rows that would narrate 37/40" in lines[0]
+    # other lanes / runs that predate the ticket: no latency line at all
+    other = bm.render_score_table(_clean_report_fixture())
+    assert not [line for line in other.splitlines() if line.startswith("latency")]

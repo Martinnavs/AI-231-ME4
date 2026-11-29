@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import inspect
 import json
+import logging
 import math
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -32,6 +34,26 @@ from voice_pipeline.ask_documents import (
 )
 from voice_pipeline.doc_route import format_citation
 from voice_pipeline.temporal import has_temporal_cue, source_year
+
+_logger = logging.getLogger(__name__)
+
+#: The narration progress hook (ticket 290): ``progress(kind, detail)`` with the
+#: kind of the step that is running now and a detail dict; sync or async.
+Progress = Callable[[str, dict[str, Any]], Any]
+
+
+async def _emit_progress(progress: Progress | None, kind: str, detail: dict[str, Any]) -> None:
+    """Fire the narration progress hook (ticket 290), sync or async. A failing
+    hook never breaks the answer (narration must not veto or delay the lane)."""
+    if progress is None:
+        return
+    try:
+        result = progress(kind, dict(detail))
+        if inspect.isawaitable(result):
+            await result
+    except Exception:
+        _logger.exception("doc_reader progress hook failed (kind=%s)", kind)
+
 
 # The whole-file single call (ticket 280): the injection rule from SYSTEM stays
 # (the document is untrusted data); the reply shape is READER_SCHEMA - one
@@ -373,6 +395,7 @@ async def read_documents(
     now: datetime,
     budget_s: float = 6.0,
     whole_max_chars: int = 550_000,
+    progress: Progress | None = None,
 ) -> DocResult:
     """One turn's whole-file answer (ticket 280, DOC_LANE="wholedoc").
 
@@ -385,6 +408,14 @@ async def read_documents(
     [Now: ...] line and the period fields read it. Falls through exactly like the lane: a
     miss is ``DocResult("none", ...)`` so the web fallback and ``_docs_miss_turn`` work
     unchanged; a partial answer is ``DocResult("web", ...)`` with the web question.
+
+    ``progress(kind, detail)`` (ticket 290, optional, sync or async) fires the narration
+    step events of :mod:`doc_narration`: ``"file"`` once the retrieval has resolved (detail
+    carries the file's rel_key - the honest <title> of the first line) and ``"compute"``
+    when the ticket-281 arithmetic check runs. ``"second_file"`` and ``"verify"`` are
+    supported by the hook (and the Narrator's line table) but not emitted yet: this lane
+    has no second-file or verify LLM step (later tickets) - only what exists is emitted.
+    A failing hook is swallowed (narration must never break the answer).
     """
     remaining = budget_s
     if remaining <= 0:
@@ -396,6 +427,10 @@ async def read_documents(
     sources = _sources_of(passages)
     if not passages:
         return DocResult("none", sources=sources, calls=0)
+    # ticket 290: the retrieval has resolved which file the lane reads - the first
+    # narration line may honestly name it (no model call: SQLite is milliseconds)
+    if sources:
+        await _emit_progress(progress, "file", {"file": sources[0]})
 
     document = doc_text(passages)
     content = reader_content(question, document, now)
@@ -464,6 +499,10 @@ async def read_documents(
     # ticket 281 (L1B): the wrong-answer guards - evidence presence and verified
     # arithmetic, never answer formatting. A veto is an honest miss, so the web
     # fallback and _docs_miss_turn run unchanged.
+    # ticket 290: the arithmetic check that is about to run is a real step -
+    # fire "compute" (only when the reader reply actually carries a calc)
+    if calc_expr is not None:
+        await _emit_progress(progress, "compute", {})
     veto, answer = l1b_guard(question, answer, quote, calc_expr, document)
     if veto is not None:
         return DocResult(

@@ -319,3 +319,24 @@ unchanged; `--doc-lane legacy|wholedoc` or `$DOC_LANE` to switch), so the
 distinctly, e.g. `--tag dev-reader`): `uv run python
 ../scripts/bench_mmlongdoc.py run --split dev --tag dev-reader --lane-mode
 wholedoc`, then `score --tag dev-reader`; rows carry `lane_mode: wholedoc`.
+
+## Wholedoc step narration (ticket 290)
+
+The wholedoc turn takes 1.5 s (one read) to 5 s or more, and the dead air in
+that window is a UX problem, so `agent_server` can now speak short, TRUE
+narration while the single read is still running (off by default;
+`DOC_NARRATION=1` / `--doc-narration`, and only with `DOC_LANE=wholedoc`):
+line 1 at 1.2 s says "Checking <title>." (the file card's title, falling back
+to the file stem, then "your documents"; no model call), and at most one
+second line when a real step event arrives (`second_file` / `verify` /
+`compute`, 3 phrasings per kind rotated by a per-session counter); a line is
+never spoken once the answer is ready, never states a content fact, and is
+dropped if it would overlap or race the answer. The bench measures the effect
+without a second model call: `run --lane-mode wholedoc` records each row's
+`t_answer_s` (the measured turn time) plus the **simulated** `narration_lines`
+/ `t_first_audio_s` (the same pure `doc_narration.schedule` the live narrator
+runs, replayed against the measured duration and step events), and `score`
+prints p50/p95 of `t_first_audio_s` next to `t_answer_s` plus the share of
+rows that would have narrated (the JSON report's `latency` block; rows of the
+other lanes and of runs that predate the ticket carry none of the fields and
+are scored exactly as before).

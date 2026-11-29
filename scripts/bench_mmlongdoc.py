@@ -61,6 +61,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import math
 import os
 import shutil
 import sqlite3
@@ -1073,6 +1074,21 @@ def record_from_result(
         value = getattr(res, field, None)
         if value is not None:
             rec[field] = value
+    if lane_mode == "wholedoc":
+        # ticket 290: the wholedoc row additionally carries the answer time
+        # (t_answer_s, the measured turn time - seconds above stays) and the
+        # SIMULATED narration: the measured step events (base_ask records them
+        # on res.narration_events) replayed against the measured duration by
+        # the same pure schedule the live Narrator runs (doc_narration.schedule)
+        from voice_pipeline.doc_narration import schedule as _narration_schedule
+
+        events = sorted(
+            (float(e[0]), str(e[1])) for e in (getattr(res, "narration_events", None) or [])
+        )
+        narrated = _narration_schedule(round(seconds, 3), events)
+        rec["t_answer_s"] = round(seconds, 3)
+        rec["narration_lines"] = [kind for _, kind in narrated]
+        rec["t_first_audio_s"] = round(narrated[0][0], 3) if narrated else round(seconds, 3)
     ans = answerer if answerer is not None else getattr(res, "answerer", None)
     if ans is not None:
         rec["answerer"] = str(ans)
@@ -1442,7 +1458,17 @@ async def cmd_run(args: argparse.Namespace) -> int:
         # ticket 280: the whole-file single-call reader (one model call, soft checks;
         # no catalog/file_has/fallback — the legacy lane's wiring is the other branch)
         async def base_ask(question: str, row: Mapping[str, Any]) -> Any:
-            return await read_documents(
+            # ticket 290: the lane's narration step events (t from the row's start,
+            # kind) are recorded on the result; record_from_result replays them
+            # against the measured duration with doc_narration.schedule (the live
+            # Narrator's rule) - the simulation, not a second model call
+            events: list[tuple[float, str]] = []
+            t0 = time.perf_counter()
+
+            def _progress(kind: str, detail: dict[str, Any]) -> None:
+                events.append((round(time.perf_counter() - t0, 3), kind))
+
+            res = await read_documents(
                 question,
                 context=context_fn,
                 request=doc_request,
@@ -1450,7 +1476,10 @@ async def cmd_run(args: argparse.Namespace) -> int:
                 card=lambda k: cards.get(str(k)),
                 now=now,
                 budget_s=args.budget_s,
+                progress=_progress,
             )
+            res.narration_events = events  # type: ignore[attr-defined]
+            return res
     else:
         base_ask = make_lane_ask(
             ask_documents,
@@ -1644,6 +1673,11 @@ def join_run_with_questions(
                 "thinking": r.get("thinking"),
                 "refused": r.get("refused"),
                 "doc_scoped": r.get("doc_scoped"),
+                # ticket 290: the wholedoc narration fields (absent on other lanes
+                # and on rows that predate the ticket)
+                "t_answer_s": r.get("t_answer_s"),
+                "t_first_audio_s": r.get("t_first_audio_s"),
+                "narration_lines": r.get("narration_lines"),
             }
         )
     return out
@@ -1754,6 +1788,36 @@ def aggregate_scores(
             "note": "chart/image-only evidence; reported separately, never in the headline",
         },
         "extractors": dict(sorted(Counter(str(r.get("extractor", "?")) for r in rows).items())),
+    }
+
+
+def _pct(values: Sequence[float], p: float) -> float:
+    """The p-th percentile of a NON-EMPTY sorted list (linear interpolation)."""
+    if len(values) == 1:
+        return round(float(values[0]), 3)
+    rank = (len(values) - 1) * (p / 100.0)
+    lo, hi = int(math.floor(rank)), int(math.ceil(rank))
+    if lo == hi:
+        return round(float(values[lo]), 3)
+    return round(float(values[lo] + (values[hi] - values[lo]) * (rank - lo)), 3)
+
+
+def latency_summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The wholedoc narration latency (ticket 290): p50/p95 of ``t_answer_s`` (the
+    measured docs turn) and ``t_first_audio_s`` (the first narration line or the
+    answer, whichever came first) over the rows that carry them, plus how many of
+    them would have narrated. ``{}`` when no row carries the fields (other lanes)."""
+    t_ans = sorted(float(r["t_answer_s"]) for r in rows if r.get("t_answer_s") is not None)
+    t_aud = sorted(
+        float(r["t_first_audio_s"]) for r in rows if r.get("t_first_audio_s") is not None
+    )
+    if not t_ans:
+        return {}
+    return {
+        "n": len(t_ans),
+        "t_answer_s": {"p50": _pct(t_ans, 50), "p95": _pct(t_ans, 95)},
+        "t_first_audio_s": ({"p50": _pct(t_aud, 50), "p95": _pct(t_aud, 95)} if t_aud else None),
+        "n_narrated": sum(1 for r in rows if r.get("narration_lines")),
     }
 
 
@@ -1900,6 +1964,18 @@ def render_score_table(report: Mapping[str, Any]) -> str:
     lines.append(f"official F1 over the in-scope rows (unanswerable-aware): {a['core']['f1']}")
     fm = a["cited_file_match"]
     lines.append(f"cited file == question's doc_id: {fm['matches']}/{fm['n']}")
+    # ticket 290: the wholedoc narration latency (the simulated t_first_audio_s
+    # next to the measured t_answer_s; only for runs whose rows carry the fields)
+    lat = report.get("latency") or {}
+    if lat.get("t_answer_s"):
+        ta = lat["t_answer_s"]
+        tf = lat.get("t_first_audio_s") or {}
+        lines.append(
+            f"latency (wholedoc narration): t_answer_s p50 {ta['p50']}s p95 {ta['p95']}s | "
+            f"t_first_audio_s (first narration line or the answer) p50 "
+            f"{tf.get('p50', '-')}s p95 {tf.get('p95', '-')}s | "
+            f"rows that would narrate {lat.get('n_narrated', 0)}/{lat.get('n', 0)}"
+        )
     vis = a["out_of_scope_vision"]
     lines.append("")
     lines.append(
@@ -2020,6 +2096,8 @@ def cmd_score(args: argparse.Namespace) -> int:
         "score_clean": score_clean,
         "war_utility": war,
         "text_extractable_clean": text_extractable,
+        # ticket 290: the wholedoc narration latency ({} on the other lanes)
+        "latency": latency_summary(joined),
         "rows": scored,
     }
     out_path = Path(args.out) if args.out else OUT_DIR / f"score-{args.tag}.json"

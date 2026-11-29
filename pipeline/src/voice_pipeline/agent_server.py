@@ -98,6 +98,7 @@ from voice_pipeline.doc_answer import (
     passages_with_meta,
 )
 from voice_pipeline.doc_answer import answer as doc_answer
+from voice_pipeline.doc_narration import Event, Narrator
 from voice_pipeline.doc_reader import read_documents
 from voice_pipeline.general import answer_general
 from voice_pipeline.hedge import HedgedAgent, HedgeGate, gated_tools
@@ -146,6 +147,12 @@ DOCS_TURN_BUDGET_S = 6.0
 # $DOC_LANE env var at import; the CLI --doc-lane switch overrides it in main(). Anything
 # other than "wholedoc" runs the legacy lane (a typo is a rollback, not a new lane).
 DOC_LANE = os.environ.get("DOC_LANE", "legacy")
+# The wholedoc lane's honest step narration (ticket 290, doc_narration.py): while the
+# turn's single read is still running, one short TRUE line at 1.2 s ("Checking
+# <title>."), plus at most one step line when a real step event arrives. OFF by
+# default; $DOC_NARRATION=1 / --doc-narration turn it on. It speaks only when
+# DOC_LANE is "wholedoc" (the legacy lane has no single readable step to name).
+DOC_NARRATION = os.environ.get("DOC_NARRATION", "0") == "1"
 
 ACTION_CALLS = frozenset(
     {"weather", "get_current_time", "smart_home", "set_volume", "get_volume", "device_status"}
@@ -225,9 +232,13 @@ def _docs_miss_fields(doc_result: DocResult, doc_s: float | None) -> dict[str, A
     return {k: v for k, v in fields.items() if v is not None}
 
 
-def _docs_accepted_fields(doc_result: DocResult, doc_s: float) -> dict[str, Any]:
-    """Turn-log fields for an accepted docs-first turn."""
-    return {
+def _docs_accepted_fields(
+    doc_result: DocResult, doc_s: float, narration: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Turn-log fields for an accepted docs-first turn. ``narration`` (ticket 290) is
+    the wholedoc lane's trace fields (``narration_lines``/``t_first_audio_s``/
+    ``t_answer_s``), merged in only when the narration flag is on."""
+    fields = {
         "docs": doc_result.status,
         "doc_s": doc_s,
         "route": "docs",
@@ -239,6 +250,9 @@ def _docs_accepted_fields(doc_result: DocResult, doc_s: float) -> dict[str, Any]
         "quote_files": doc_result.quote_files,
         "quotes": doc_result.quotes,
     }
+    if narration:
+        fields.update({k: v for k, v in narration.items() if v is not None})
+    return fields
 
 
 def token_guard(token: str) -> Callable[[ServerConnection, HttpRequest], HttpResponse | None]:
@@ -315,6 +329,10 @@ class AgentServer:
         # (ticket 259, R2-2)
         self.docs_db = docs_db
         self._cards_con: Any = None  # lazily opened sqlite connection, or None
+        # ticket 290: the wholedoc lane's step narrator (per-session: its phrasing
+        # counter rotates across turns; it resolves <title> from the file cards)
+        self._narrator = Narrator(card=self.file_card)
+        self._doc_narration: dict[str, Any] | None = None  # last docs turn's narration fields
         self._doc_cache: dict[str, DocResult] = {}
         self._sources: dict[str, list[str]] = {}
         # notices read from the file, not yet played to the end (or cut)
@@ -842,9 +860,21 @@ class AgentServer:
             ), sources
         return None, []
 
-    async def _ask_docs(self, said: str, session: str, now: datetime) -> DocResult:
-        """Run ask_documents with per-turn cache (docs-first path)."""
+    async def _ask_docs(
+        self, said: str, session: str, now: datetime, on_say: Any = None
+    ) -> DocResult:
+        """Run ask_documents with per-turn cache (docs-first path).
+
+        ``on_say`` (ticket 290) is the turn's flushed say callback. When DOC_NARRATION
+        is on and the lane is wholedoc, the lane runs inside
+        ``doc_narration.Narrator.run``: while the single read is still running a short
+        TRUE line is spoken (never after the answer), and the trace fields
+        (``narration_lines``/``t_first_audio_s``/``t_answer_s``) land in
+        ``self._doc_narration`` for the turn's row. Flag off (or the legacy lane): the
+        call below is unchanged - no Narrator, no progress hook, no narration fields.
+        """
         key = norm(said)
+        self._doc_narration = None
         if key in self._doc_cache:
             return self._doc_cache[key]
 
@@ -888,15 +918,44 @@ class AgentServer:
                 raw = await self.call_tool("doc_context", {"query": q})
                 return passages_with_meta(raw)
 
-            result = await read_documents(
-                said,
-                context=_doc_ctx,
-                request=self.doc_json_request,
-                file_names=doc_route.cached_files(self),
-                card=self.file_card,
-                now=now,
-                budget_s=DOCS_TURN_BUDGET_S,
-            )
+            if DOC_NARRATION and on_say is not None:
+                # ticket 290: honest step narration (doc_narration.py). The progress
+                # hook stamps each event with the turn's elapsed seconds; the "file"
+                # event carries the file the retrieval resolved to, so the first line
+                # can honestly name it (its card title; no model call).
+                events: asyncio.Queue[Event] = asyncio.Queue()
+                base = time.perf_counter()
+
+                def _progress(kind: str, detail: dict[str, Any]) -> None:
+                    events.put_nowait((round(time.perf_counter() - base, 3), kind, dict(detail)))
+
+                work = read_documents(
+                    said,
+                    context=_doc_ctx,
+                    request=self.doc_json_request,
+                    file_names=doc_route.cached_files(self),
+                    card=self.file_card,
+                    now=now,
+                    budget_s=DOCS_TURN_BUDGET_S,
+                    progress=_progress,
+                )
+                narrator = self._narrator
+                result = await narrator.run(work, on_say, events)
+                self._doc_narration = {
+                    "narration_lines": [kind for _, kind in narrator.lines],
+                    "t_first_audio_s": narrator.t_first_audio_s,
+                    "t_answer_s": narrator.t_answer_s,
+                }
+            else:
+                result = await read_documents(
+                    said,
+                    context=_doc_ctx,
+                    request=self.doc_json_request,
+                    file_names=doc_route.cached_files(self),
+                    card=self.file_card,
+                    now=now,
+                    budget_s=DOCS_TURN_BUDGET_S,
+                )
         else:
             result = await ask_documents(
                 said,
@@ -1155,14 +1214,16 @@ class AgentServer:
         on_say: Any,
         web_fallback: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None,
         session: str = "",
+        narration: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The no-answer policy for a docs miss (ticket 217d), shared by both branches: a
         doc-scoped 'none' refuses; the router's web/wiki calls run only when they are not
         refused (web_fallback, which speaks the miss prefix before the answer); otherwise
         Gemini with the prefix. The Gemini turn that follows a miss is not offered the document
         tools (ticket 244): it already has an unchecked miss, so it must not re-answer from
-        search_docs. The document tools are hidden for this turn only and the base tool set is
-        restored when the turn is done."""
+        search_docs. The document tools are hidden for this turn only and the base tool set
+        is restored when the turn is done. ``narration`` (ticket 290) is the wholedoc
+        lane's trace fields, merged into the turn's log fields when present."""
         self.route = "docs_miss"
         base = (
             IDLE_DELEGATE_TOOLS
@@ -1172,7 +1233,16 @@ class AgentServer:
         try:
             self.agent.hide(DOC_MISS_HIDDEN_TOOLS)
             return await self._docs_miss_answer(
-                doc_result, doc_s, said, messages, on_text, on_tool, on_say, web_fallback, session
+                doc_result,
+                doc_s,
+                said,
+                messages,
+                on_text,
+                on_tool,
+                on_say,
+                web_fallback,
+                session,
+                narration,
             )
         finally:
             self.agent.hide(base)
@@ -1188,9 +1258,12 @@ class AgentServer:
         on_say: Any,
         web_fallback: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None,
         session: str = "",
+        narration: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The docs-miss answer, run with the document tools hidden (see _docs_miss_turn)."""
         doc_fields = _docs_miss_fields(doc_result, doc_s)
+        if narration:  # ticket 290: the wholedoc lane's narration trace fields
+            doc_fields.update({k: v for k, v in narration.items() if v is not None})
         # the miss prefix is spoken only when the question itself is about documents (243):
         # a non-document question that misses the documents is answered without it
         prefix = ""
@@ -1650,7 +1723,9 @@ class AgentServer:
                     ):
                         # no local router (the Pi): every question goes to the checked document
                         # path first; commands and chit-chat fall through to Gemini below
-                        doc_result = await self._ask_docs(said, session or "", self.turn_now)
+                        doc_result = await self._ask_docs(
+                            said, session or "", self.turn_now, on_say
+                        )
                         doc_s = round(time.perf_counter() - turned_at, 3)
                         if doc_result.status == "accepted":
                             self.route = "docs"
@@ -1660,7 +1735,7 @@ class AgentServer:
                                 self.spoken(
                                     doc_result.spoken or "",
                                     on_say,
-                                    **_docs_accepted_fields(doc_result, doc_s),
+                                    **_docs_accepted_fields(doc_result, doc_s, self._doc_narration),
                                 ),
                                 on_say,
                                 self.turn_now,
@@ -1675,6 +1750,7 @@ class AgentServer:
                                 on_tool,
                                 on_say,
                                 session=session or "",
+                                narration=self._doc_narration,
                             )
                     elif self.router is not None and not to_model:
 
@@ -1734,7 +1810,7 @@ class AgentServer:
                                 work = self._docs_general_turn(said, session, on_text, turned_at)
                             else:
                                 doc_result = await self._ask_docs(
-                                    said, session or "", self.turn_now
+                                    said, session or "", self.turn_now, on_say
                                 )
                                 doc_s = round(time.perf_counter() - turned_at, 3)
                                 if doc_result.status == "accepted":
@@ -1745,7 +1821,9 @@ class AgentServer:
                                         self.spoken(
                                             doc_result.spoken or "",
                                             on_say,
-                                            **_docs_accepted_fields(doc_result, doc_s),
+                                            **_docs_accepted_fields(
+                                                doc_result, doc_s, self._doc_narration
+                                            ),
                                         ),
                                         on_say,
                                         self.turn_now,
@@ -1786,6 +1864,7 @@ class AgentServer:
                                         on_say,
                                         web_fallback=_web_or_none,
                                         session=session or "",
+                                        narration=self._doc_narration,
                                     )
                         work = tagged(work, routed)
                     else:
@@ -2344,6 +2423,13 @@ def main(argv: list[str] | None = None) -> int:
         help="document lane (ticket 280): legacy (the checked ask_documents path; the default, "
         "from $DOC_LANE) or wholedoc (the whole-file single-call reader, doc_reader.py)",
     )
+    parser.add_argument(
+        "--doc-narration",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="ticket 290: speak the wholedoc lane's honest step lines while the single read "
+        "is still running (off by default; default from $DOC_NARRATION)",
+    )
     parser.add_argument("--live", default=None, help="ME2 dashboard URL; default records only")
     parser.add_argument("--system", type=Path, default=None, help="the system prompt file")
     parser.add_argument(
@@ -2431,6 +2517,10 @@ def main(argv: list[str] | None = None) -> int:
         global DOC_LANE
 
         DOC_LANE = args.doc_lane
+    if args.doc_narration is not None:
+        global DOC_NARRATION
+
+        DOC_NARRATION = args.doc_narration
     token = None if args.no_token else os.environ.get("LAN_SPEECH_TOKEN")
     if not token and not args.no_token:
         parser.error("LAN_SPEECH_TOKEN is not set (pass --no-token only for tests)")
