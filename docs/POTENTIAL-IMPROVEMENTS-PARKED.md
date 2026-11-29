@@ -148,3 +148,12 @@ variants such as "FY2021" vs "fiscal 2021" and "Bestbuy" vs "Best Buy" still rej
 in-scope 16.6% (was 12.9%), F1 0.261 (was 0.210), unanswerable 100%, at 1.8 calls and 3.2 s per question (was 1.0 and 2.0).
 The fallback fired on 44 rows and rescued 1. In 29 of the 76 bare-`none` rows retrieval returned zero passages, so
 the lane returned none before the fallback could run (same in production): a retrieval problem, not an acceptance one.
+
+### Correction to the "zero retrieved passages" claim (orchestrator re-check, 2026-11-29)
+Ticket 276's report said 29 of 76 bare-`none` rows got zero passages. Not reproduced: `DbIndex.file_context` returns 15
+passages for every one of the 72 faithful-`none` dev questions (the FTS5 query is an OR of all question terms, so
+there is always a hit). Of the 72, the gold document is in the top-3 files for 40 and missing for 32. Ignore the
+zero-passage lever. What actually blocks answers on the 55 rows not rated not-self-contained by hand: 21 have a gold
+value that is not printed in the document (computed ratios, `ABSENT-BOTH`); the lane's reply allows at most 3 quotes and
+`calc` operands must come from them, and `file_context` gives 4 chunks per big file, so a multi-statement ratio cannot be
+answered; ~7 `check_failed` with the gold in the passages (acceptance checks); ~5 true retrieval misses; 2 image-only decks.
