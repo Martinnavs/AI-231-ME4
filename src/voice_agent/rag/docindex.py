@@ -1538,6 +1538,18 @@ def load_pdf_pages(raw_bytes: bytes) -> tuple[list[tuple[int, str]], str, str | 
     return _load_pdf_pages_pypdf(raw_bytes)
 
 
+def load_pdf_outline(raw_bytes: bytes, pages: Sequence[tuple[int, str]]) -> list[Any]:
+    """Ticket 283 (L2B): deterministic outline for one PDF, 0 LLM calls.
+
+    Bookmarks via pypdfium2 ``get_toc()``, else a conservative heading detector
+    over the already-extracted ``pages``. Flag-gated (``VOICE_AGENT_PDF_OUTLINE=0``
+    disables); never raises (empty list on any failure).
+    """
+    from voice_agent.rag import pdf_outline  # noqa: PLC0415
+
+    return pdf_outline.outline_for_pdf(raw_bytes, pages)
+
+
 def decode_and_load(raw_bytes: bytes, kind: str) -> tuple[str, str, str | None]:
     """Decode bytes and apply format-specific loading.
 
@@ -1821,11 +1833,21 @@ def chunk_text(
     fmt: str | None = None,
     canonical_sha256: str = "",
     converter: str = "legacy",
+    page_sections: Mapping[int, str] | None = None,
 ) -> list[Chunk]:
-    """Split loaded text into structure-aware ``Chunk`` records."""
+    """Split loaded text into structure-aware ``Chunk`` records.
+
+    ``page_sections`` (ticket 283) maps a 1-based PDF page number to the
+    outline title active on that page; when given, each PDF chunk's
+    ``section`` carries it (``""`` where no outline heading is active).
+    """
     specs: list[tuple[str, int | None, int | None, str | None, str]]
     if kind == "pdf" and pages is not None:
-        specs = [("", page_num, None, None, body) for page_num, body in pages if body.strip()]
+        specs = [
+            (page_sections.get(page_num, "") if page_sections else "", page_num, None, None, body)
+            for page_num, body in pages
+            if body.strip()
+        ]
     elif kind == "md":
         specs = [
             (section, None, None, None, body) for section, body in split_markdown_sections(text)
@@ -1850,6 +1872,16 @@ def chunk_text(
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
     )
+
+
+def _first_line_title(body: str, max_chars: int = MAX_HEADING_TITLE_CHARS) -> str:
+    """Ticket 283: the first non-empty line of a slide, cleaned, as a section
+    fallback when the slide has no heading and no slide marker."""
+    for line in body.splitlines():
+        line = line.strip().lstrip("#").strip()
+        if line:
+            return re.sub(r"\s+", " ", line)[:max_chars].strip()
+    return ""
 
 
 def chunk_canonical(
@@ -1880,6 +1912,8 @@ def chunk_canonical(
                     section = f"{slide_prefix} > {sub_section}"[:MAX_SECTION_PATH_CHARS]
                 else:
                     section = slide_prefix or sub_section
+                    if not section:  # ticket 283: first non-empty slide line
+                        section = _first_line_title(body)
                 specs.append((section, unit.page, unit.slide, None, body))
         elif kind in ("xlsx", "xls"):
             section = f"Sheet {unit.sheet}"[:MAX_SECTION_PATH_CHARS] if unit.sheet else ""
@@ -2312,6 +2346,16 @@ def _load_legacy(
             loaded_text, status, error = decode_and_load(raw_bytes, kind)
         if status != "ok":
             return [], [], status, error, ""
+    # Ticket 283 (L2B): deterministic outline -> per-page section (flag-gated,
+    # 0 LLM calls, never raises). Computed from raw bytes so it also applies
+    # on legacy-parse cache hits.
+    page_sections: dict[int, str] | None = None
+    if kind == "pdf" and pdf_pages:
+        from voice_agent.rag import pdf_outline  # noqa: PLC0415
+
+        outline = load_pdf_outline(raw_bytes, pdf_pages)
+        if outline:
+            page_sections = pdf_outline.page_sections(outline)
     dates = extract_dates(loaded_text)
     file_chunks = chunk_text(
         loaded_text,
@@ -2323,6 +2367,7 @@ def _load_legacy(
         fmt=kind,
         canonical_sha256="",
         converter="legacy",
+        page_sections=page_sections,
     )
     if not use_cache:
         return file_chunks, dates, "ok", None, ""
