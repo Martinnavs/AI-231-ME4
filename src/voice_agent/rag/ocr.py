@@ -143,61 +143,106 @@ def extract_image_bytes(ref: ImageRef, raw_root: Path) -> bytes:
     raise OSError(f"cannot extract image for {ref.kind}: {ref.rel_key}")
 
 
-def run_rapidocr(image_bytes: bytes) -> tuple[str, float] | None:
-    """Run RapidOCR on image bytes. Returns (text, confidence) or None."""
-    if not _build_rapidocr_engine():
-        return None
+def _run_cached_engine(image_bytes: bytes) -> tuple[str, list[float]] | None:
+    """Run the *cached* engine without building one.
 
-    engine = _ENGINE
-    if engine is None:
+    Returns (text, per-line confidences) or None: None means "no engine
+    cached / engine failed", ("", []) means "engine ran, no lines".
+    """
+    if _ENGINE is None:
         return None
     try:
-        result = engine(image_bytes)  # type: ignore[operator]
+        result = _ENGINE(image_bytes)  # type: ignore[operator]
     except Exception:
         return None
-
     if result is None:
-        return "", 0.0
-
+        return "", []
     try:
-        lines, confidences = _extract_lines_and_confs(result)
+        lines, _confidences = _extract_lines_and_confs(result)
     except Exception:
         return None
     if not lines:
-        return "", 0.0
-    conf = sum(confidences) / len(confidences) if confidences else 0.0
-    text = "\n".join(line[0] for line in lines)
+        return "", []
+    return "\n".join(line[0] for line in lines), [line[1] for line in lines]
+
+
+def run_rapidocr(image_bytes: bytes) -> tuple[str, float] | None:
+    """Run RapidOCR on image bytes using the cached engine only.
+
+    Returns (text, mean_confidence), or None when no engine is cached (the
+    engine is built by :func:`engine_available` / :func:`run_rapidocr_lines`).
+    """
+    lines = _run_cached_engine(image_bytes)
+    if lines is None:
+        return None
+    text, line_confs = lines
+    conf = sum(line_confs) / len(line_confs) if line_confs else 0.0
     return text, conf
 
 
+def run_rapidocr_lines(image_bytes: bytes) -> tuple[str, list[float]] | None:
+    """Run RapidOCR on image bytes (building the engine if needed).
+
+    Returns (text, per-line confidences) — one confidence for every line of
+    ``text``, in order — or None when the engine could not run.
+    """
+    if not _build_rapidocr_engine():
+        return None
+    return _run_cached_engine(image_bytes)
+
+
 def _extract_lines_and_confs(result: object) -> tuple[list[tuple[str, float]], list[float]]:
-    """Extract sorted text lines and confidences from RapidOCR result."""
+    """Extract sorted text lines and confidences from a RapidOCR result.
+
+    Supports both the rapidocr>=3 ``RapidOCROutput`` object (``.boxes`` /
+    ``.txts`` / ``.scores``) and the legacy v1/v2 ``(boxes, recs)`` tuple.
+    """
     lines: list[tuple[str, float, float, float]] = []
     confidences: list[float] = []
-    if isinstance(result, (list, tuple)) and len(result) >= 2:
-        boxes = result[0] if result[0] is not None else []
-        recs = result[1] if len(result) > 1 and result[1] is not None else []
+    boxes = None
+    if isinstance(result, (list, tuple)):
+        if len(result) >= 2:
+            boxes = result[0] if result[0] is not None else []
+            recs = result[1] if len(result) > 1 and result[1] is not None else []
+            for i, box in enumerate(boxes):
+                if not isinstance(box, (list, tuple)) or len(box) < 4:
+                    continue
+                xs = [b[0] for b in box]
+                ys = [b[1] for b in box]
+                cx, cy = sum(xs) / 4, sum(ys) / 4
+                text = ""
+                conf = -1.0
+                if i < len(recs):
+                    r = recs[i]
+                    if isinstance(r, (list, tuple)) and len(r) >= 1:
+                        text = str(r[0])
+                    if isinstance(r, (list, tuple)) and len(r) >= 2:
+                        try:
+                            conf = float(r[1])
+                        except (ValueError, TypeError):
+                            conf = -1.0
+                lines.append((text, conf, cx, cy))
+                if conf >= 0:
+                    confidences.append(conf)
+    elif hasattr(result, "txts") and hasattr(result, "boxes"):
+        # rapidocr>=3: RapidOCROutput dataclass. ``boxes`` is a numpy array
+        # — never use ``or`` on it (ambiguous truth value).
+        boxes_raw = getattr(result, "boxes", None)
+        boxes = [] if boxes_raw is None else list(boxes_raw)
+        txts = list(getattr(result, "txts", None) or [])  # type: ignore[attr-defined]
+        scores = list(getattr(result, "scores", None) or [])  # type: ignore[attr-defined]
         for i, box in enumerate(boxes):
-            if not isinstance(box, (list, tuple)) or len(box) < 4:
+            try:
+                xs = [b[0] for b in box]
+                ys = [b[1] for b in box]
+                cx, cy = sum(xs) / 4, sum(ys) / 4
+            except (TypeError, IndexError):
                 continue
-            xs = [b[0] for b in box]
-            ys = [b[1] for b in box]
-            cx, cy = sum(xs) / 4, sum(ys) / 4
-            text = ""
-            conf = -1.0
-            if i < len(recs):
-                r = recs[i]
-                if isinstance(r, (list, tuple)) and len(r) >= 1:
-                    text = str(r[0])
-                if isinstance(r, (list, tuple)) and len(r) >= 2:
-                    try:
-                        conf = float(r[1])
-                    except (ValueError, TypeError):
-                        conf = -1.0
+            text = str(txts[i]) if i < len(txts) else ""
+            conf = float(scores[i]) if i < len(scores) else 1.0
             lines.append((text, conf, cx, cy))
-            if conf >= 0:
-                confidences.append(conf)
-    if not lines:
+            confidences.append(conf)
+    if boxes is None:
         return [], []
     lines.sort(key=lambda item: (round(item[3] / 20) * 20, item[2]))
     return [(item[0], item[1]) for item in lines], confidences
@@ -214,13 +259,16 @@ def _build_rapidocr_engine() -> bool:
     try:
         from rapidocr import RapidOCR  # type: ignore[import-not-found]
 
+        # Keys validated against rapidocr 3.x's config.yaml; engine_type stays
+        # at the default (onnxruntime) — in rapidocr 3 the value must be the
+        # EngineType enum, and older v1/v2 string keys no longer parse.
+        # 4 onnxruntime threads: ~2x faster per page than single-threaded on
+        # a multicore box, still far below the core count.
         params: dict[str, object] = {
-            "Det.engine_type": "onnxruntime",
-            "Rec.engine_type": "onnxruntime",
             "Global.use_cls": False,
             "Det.limit_side_len": 960,
-            "EngineConfig.onnxruntime.intra_op_num_threads": 1,
-            "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+            "EngineConfig.onnxruntime.intra_op_num_threads": 4,
+            "EngineConfig.onnxruntime.inter_op_num_threads": 4,
             "EngineConfig.onnxruntime.enable_cpu_mem_arena": False,
         }
         det = OCR_MODELS_DIR / "ch_PP-OCRv4_det_infer.onnx"
@@ -232,7 +280,6 @@ def _build_rapidocr_engine() -> bool:
             params["Rec.model_path"] = str(rec)
         if keys.exists():
             params["Rec.rec_keys_path"] = str(keys)
-        params["Global.font_path"] = ""
         _ENGINE = RapidOCR(params=params)
         return True
     except Exception:
@@ -263,24 +310,46 @@ def run_tesseract(image_bytes: bytes) -> tuple[str, float] | None:
         return None
 
 
-def run_ocr(image_bytes: bytes, *, kind: str = "") -> tuple[str, float]:
-    """Run OCR: RapidOCR primary, Tesseract fallback for empty text."""
-    result = run_rapidocr(image_bytes)
-    if result is None:
-        result = run_tesseract(image_bytes)
+def run_ocr(image_bytes: bytes, *, kind: str = "") -> tuple[str, float, list[float]]:
+    """Run OCR: RapidOCR primary, Tesseract fallback for empty text.
+
+    Returns (text, confidence, per_line_confidences). ``per_line_confidences``
+    has one entry per line of ``text`` (the engine's real confidences for
+    RapidOCR; the whole-image tesseract confidence repeated per line).
+    """
+    lines_result = run_rapidocr_lines(image_bytes)
+    if lines_result is not None:
+        text, line_confs = lines_result
+        if text.strip():
+            conf = sum(line_confs) / len(line_confs) if line_confs else 0.0
+            return text, conf, line_confs
+    result = run_tesseract(image_bytes)
     if result is not None:
-        return result
-    return "", 0.0
+        text, conf = result
+        n_lines = len(text.splitlines()) if text else 0
+        return text, conf, [conf] * n_lines
+    return "", 0.0, []
 
 
-def filter_lines(text: str, raw_lines: list[str] | None = None) -> tuple[str, float]:
-    """Drop low-confidence or non-ASCII lines. Returns (filtered_text, mean_conf)."""
+def filter_lines(
+    text: str,
+    raw_lines: list[str] | None = None,
+    line_confs: list[float] | None = None,
+) -> tuple[str, float]:
+    """Drop low-confidence or non-ASCII lines. Returns (filtered_text, mean_conf).
+
+    When ``raw_lines`` is None the text is split into lines. ``line_confs``
+    carries the engine's real per-line confidences (aligned with the lines);
+    lines below ``OCR_LINE_CONF_MIN`` are dropped and the returned confidence
+    is the mean of the kept lines' real confidences (1.0 per line when the
+    engine provides none).
+    """
     if raw_lines is None:
-        return text, 0.9 if text.strip() else 0.0
+        raw_lines = text.splitlines()
 
     kept: list[str] = []
     kept_conf: list[float] = []
-    for line in raw_lines:
+    for i, line in enumerate(raw_lines):
         stripped = line.strip()
         if not stripped:
             continue
@@ -289,8 +358,13 @@ def filter_lines(text: str, raw_lines: list[str] | None = None) -> tuple[str, fl
         ) / max(len(stripped), 1)
         if ascii_ratio < OCR_LINE_ASCII_MIN:
             continue
+        conf = 1.0
+        if line_confs is not None and i < len(line_confs):
+            conf = line_confs[i]
+            if conf < OCR_LINE_CONF_MIN:
+                continue
         kept.append(stripped)
-        kept_conf.append(1.0)
+        kept_conf.append(conf)
 
     text = "\n".join(kept)
     conf = sum(kept_conf) / len(kept_conf) if kept_conf else 0.0
@@ -356,8 +430,12 @@ def ocr_image(
     except Exception:
         return "", 0.0, "skipped normalize"
 
-    text, conf = run_ocr(normalized, kind=ref.kind)
-    text, conf = filter_lines(text)
+    # run_ocr returns (text, conf, line_confs); external overrides (tests) may
+    # still return the legacy (text, conf) pair — handle both.
+    result = run_ocr(normalized, kind=ref.kind)
+    text, _mean_conf = result[0], result[1]
+    line_confs: list[float] | None = result[2] if len(result) > 2 else None
+    text, conf = filter_lines(text, line_confs=line_confs)
 
     note = ""
     if text.strip():

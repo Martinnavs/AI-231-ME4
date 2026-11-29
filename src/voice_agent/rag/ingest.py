@@ -160,7 +160,8 @@ def _run_ocr_phase(
     start = time.monotonic()
     session = ocr_mod.OcrSession()
     seen_hashes: dict[str, int] = {}
-    ocr_chunks: list[Chunk] = []
+    ocr_pending: list[tuple[str, int, int, Chunk]] = []
+    seq = 0
 
     for row in pending_rows:
         img_id, rel_key, locator, sha256, w, h, kind = row
@@ -261,51 +262,35 @@ def _run_ocr_phase(
                 cid = f"{rel_key}#ocr-{sha256[:8]}-{i}"
                 c_sha = hashlib.sha256(chunk_text.encode()).hexdigest()
 
-                ocr_chunks.append(
-                    Chunk(
-                        id=cid,
-                        file_sha256=file_sha_val,
-                        chunk_sha256=c_sha,
-                        position=0,
-                        page=page,
-                        section=f"{locator} [OCR]",
-                        file_date=file_date_val,
-                        source=rel_key,
-                        header="",
-                        text=chunk_text,
-                        fmt="ocr",
-                        slide=page,
-                        sheet=None,
-                        canonical_sha256="",
-                        converter="ocr",
-                        ocr_confidence=conf,
+                # Collect (rel_key, page, seq, chunk); the INSERTs happen after
+                # the loop so the ord values come out page-ordered (ticket 282)
+                # instead of all-zero ties.
+                ocr_pending.append(
+                    (
+                        rel_key,
+                        page if page is not None else 0,
+                        seq,
+                        Chunk(
+                            id=cid,
+                            file_sha256=file_sha_val,
+                            chunk_sha256=c_sha,
+                            position=0,
+                            page=page,
+                            section=f"{locator} [OCR]",
+                            file_date=file_date_val,
+                            source=rel_key,
+                            header="",
+                            text=chunk_text,
+                            fmt="ocr",
+                            slide=page,
+                            sheet=None,
+                            canonical_sha256="",
+                            converter="ocr",
+                            ocr_confidence=conf,
+                        ),
                     )
                 )
-
-                conn.execute(
-                    "INSERT OR REPLACE INTO chunk_data "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (
-                        cid,
-                        rel_key,
-                        0,
-                        file_sha_val,
-                        c_sha,
-                        0,
-                        page,
-                        f"{locator} [OCR]",
-                        file_date_val,
-                        rel_key,
-                        "",
-                        chunk_text,
-                        "ocr",
-                        page,
-                        None,
-                        "",
-                        "ocr",
-                        conf,
-                    ),
-                )
+                seq += 1
 
             conn.execute(
                 "UPDATE images SET status = 'read', note = ? WHERE id = ?",
@@ -320,15 +305,49 @@ def _run_ocr_phase(
 
         conn.commit()
 
-    conn.execute(
-        "UPDATE chunk_data SET ord = x.r FROM ("
-        "SELECT chunk_id AS cid, row_number() OVER (ORDER BY ord) - 1 AS r"
-        " FROM chunk_data) AS x WHERE chunk_data.chunk_id = x.cid"
-    )
-    conn.commit()
+    if ocr_pending:
+        ocr_pending.sort(key=lambda item: (item[0], item[1], item[2]))
+        base_row = conn.execute("SELECT COALESCE(MAX(ord), -1) FROM chunk_data").fetchone()
+        base_ord = int(base_row[0]) if base_row else -1
+        ocr_chunks = [chunk for _, _, _, chunk in ocr_pending]
+        for i, chunk in enumerate(ocr_chunks):
+            conn.execute(
+                "INSERT OR REPLACE INTO chunk_data VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    chunk.id,
+                    chunk.source,
+                    base_ord + i,
+                    chunk.file_sha256,
+                    chunk.chunk_sha256,
+                    chunk.position,
+                    chunk.page,
+                    chunk.section,
+                    chunk.file_date,
+                    chunk.source,
+                    chunk.header,
+                    chunk.text,
+                    chunk.fmt,
+                    chunk.slide,
+                    chunk.sheet,
+                    chunk.canonical_sha256,
+                    chunk.converter,
+                    chunk.ocr_confidence,
+                ),
+            )
+        conn.commit()
 
-    if ocr_chunks:
+        conn.execute(
+            "UPDATE chunk_data SET ord = x.r FROM ("
+            "SELECT chunk_id AS cid, row_number() OVER (ORDER BY ord) - 1 AS r"
+            " FROM chunk_data) AS x WHERE chunk_data.chunk_id = x.cid"
+        )
+        conn.commit()
+
         retriever.build_streaming(iter(ocr_chunks), prune_missing=False)
+
+        # Post-OCR bookkeeping (ticket 282): files that gained OCR text are
+        # status='ok' with an up-to-date n_chunks and a rebuilt file card.
+        _ocr_file_rebuild(conn)
 
     _ocr_file_notes(conn)
 
@@ -491,14 +510,12 @@ def _image_refs(rel_key: str, lf: Any, chunks: list[Any], fpath: Path | None) ->
         if lf.kind == "pptx":
             return list(list_pptx_images(fpath.read_bytes(), rel_key))
         if lf.kind == "pdf":
-            text_chars: dict[int, int] = {}
+            page_texts: dict[int, str] = {}
             for c in chunks:
                 if c.page is not None:
-                    text_chars[c.page] = text_chars.get(c.page, 0) + len(c.text)
+                    page_texts[c.page] = page_texts.get(c.page, "") + c.text
             return list(
-                list_pdf_images(
-                    fpath, rel_key, text_chars_by_page=text_chars, file_sha256=lf.sha256
-                )
+                list_pdf_images(fpath, rel_key, page_texts=page_texts, file_sha256=lf.sha256)
             )
         if lf.kind == "image":
             ref = image_file_ref(fpath, rel_key)
@@ -523,6 +540,66 @@ def _ocr_file_notes(conn: sqlite3.Connection) -> None:
             "UPDATE files SET note = ? WHERE rel_key = ?",
             (f"{old.strip('; ')}; {new}" if old.strip("; ") else new, rel_key),
         )
+    conn.commit()
+
+
+def _ocr_file_rebuild(conn: sqlite3.Connection) -> None:
+    """Post-OCR bookkeeping (ticket 282): for every file that has OCR chunks,
+    set ``files.status='ok'``, refresh ``files.n_chunks`` from chunk_data, and
+    rebuild the file card over the file's full chunk set (text + OCR)."""
+    from voice_agent.rag.file_cards import (  # noqa: PLC0415
+        build_card,
+        card_to_json,
+    )
+
+    for (rel_key,) in conn.execute(
+        "SELECT DISTINCT rel_key FROM chunk_data WHERE converter = 'ocr'"
+    ).fetchall():
+        total = conn.execute(
+            "SELECT COUNT(*) FROM chunk_data WHERE rel_key = ?", (rel_key,)
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE files SET status = 'ok', n_chunks = ? WHERE rel_key = ?",
+            (total, rel_key),
+        )
+        kind_row = conn.execute("SELECT kind FROM files WHERE rel_key = ?", (rel_key,)).fetchone()
+        kind = str(kind_row[0]) if kind_row and kind_row[0] else "unknown"
+        rows = conn.execute(
+            "SELECT chunk_id, file_sha256, chunk_sha256, position, page, section,"
+            " file_date, source, header, text, fmt, slide, sheet,"
+            " canonical_sha256, converter, ocr_confidence FROM chunk_data"
+            " WHERE rel_key = ? ORDER BY ord",
+            (rel_key,),
+        ).fetchall()
+        chunks = [
+            Chunk(
+                id=r[0],
+                file_sha256=r[1],
+                chunk_sha256=r[2],
+                position=r[3],
+                page=r[4],
+                section=r[5],
+                file_date=r[6],
+                source=r[7],
+                header=r[8],
+                text=r[9],
+                fmt=r[10],
+                slide=r[11],
+                sheet=r[12],
+                canonical_sha256=r[13],
+                converter=r[14] or "",
+                ocr_confidence=float(r[15]) if r[15] is not None else None,
+            )
+            for r in rows
+        ]
+        try:
+            card = build_card(rel_key, chunks, kind=kind)
+            conn.execute(
+                "INSERT OR REPLACE INTO file_cards VALUES (?, ?)",
+                (rel_key, card_to_json(card)),
+            )
+        except Exception:
+            pass
     conn.commit()
 
 
@@ -590,6 +667,8 @@ def ingest(
             sys.exit(1)
 
         work_dir = out.parent / (out.name + ".work")
+        # A crashed earlier run may have left staged members behind; start clean.
+        shutil.rmtree(work_dir, ignore_errors=True)
         work_dir.mkdir(parents=True, exist_ok=True)
 
         zf = zipfile.ZipFile(src)
@@ -617,20 +696,27 @@ def ingest(
         finally:
             zip_conn.close()
 
-        # Extract, parse, commit per-file with staging limit
+        # Extract, parse, commit per-file with staging limit. Files whose
+        # images wait for OCR (ticket 282) are kept on disk in the work dir
+        # until after the OCR phase — _run_ocr_phase renders pages straight
+        # from the staging dir (raw_root=work_dir) — then the dir is removed.
         all_parsed: list[tuple[str, LoadedFile]] = []
         zip_images: dict[str, list[Any]] = {}
         staged_bytes = 0
         staging_files: list[Path] = []
+        keep_for_ocr: set[Path] = set()
 
         for info, target in accepted:
-            # Wait if staging limit exceeded
+            # Wait if staging limit exceeded (never evict OCR-kept files)
             if staged_bytes >= 512 * 1024 * 1024 and staging_files:
-                # Clean up oldest staged files
-                oldest = staging_files.pop(0)
-                if oldest.exists():
-                    staged_bytes -= oldest.stat().st_size
-                    oldest.unlink()
+                for evict_idx, oldest in enumerate(staging_files):
+                    if oldest in keep_for_ocr:
+                        continue
+                    staging_files.pop(evict_idx)
+                    if oldest.exists():
+                        staged_bytes -= oldest.stat().st_size
+                        oldest.unlink()
+                    break
 
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info) as src_member, target.open("wb") as dst:
@@ -648,16 +734,19 @@ def ingest(
                 now_iso=now_iso,
             )
             all_parsed.append((rel_key, lf))
-            zip_images[rel_key] = _image_refs(rel_key, lf, lf.chunks, target)
-
-            # Clean up extracted file after parsing
-            target.unlink(missing_ok=True)
-            staged_bytes -= target.stat().st_size if target.exists() else 0
-            if target in staging_files:
-                staging_files.remove(target)
+            refs = _image_refs(rel_key, lf, lf.chunks, target)
+            zip_images[rel_key] = refs
+            if refs:
+                keep_for_ocr.add(target)
+            else:
+                # Clean up extracted file after parsing (no pending OCR images)
+                size = target.stat().st_size if target.exists() else 0
+                target.unlink(missing_ok=True)
+                staged_bytes -= size
+                if target in staging_files:
+                    staging_files.remove(target)
 
         zf.close()
-        shutil.rmtree(work_dir, ignore_errors=True)
 
         # Write parsed results
         conn = sqlite3.connect(str(out))
@@ -778,10 +867,13 @@ def ingest(
                     fts_path,
                     retriever,
                     ocr_deadline_s=ocr_deadline_min * 60,
-                    raw_root=src,
+                    raw_root=work_dir,
                 )
 
             retriever.close()
+
+            # The staged members are only needed for the OCR phase; drop the dir.
+            shutil.rmtree(work_dir, ignore_errors=True)
 
             fts_opt_val = 0 if no_optimize else 1
             _update_meta(conn, src, complete=True, fts_optimized=fts_opt_val)
