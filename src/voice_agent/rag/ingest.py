@@ -129,6 +129,195 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         pass
 
 
+# images table row: id, rel_key, locator, sha256, w, h, kind
+_OcrRow = tuple[int, str, str, str, int, int, str]
+
+
+def _ocr_page_sort_key(row: _OcrRow) -> tuple[int, int]:
+    """(page, rowid): a file's images are OCR'd in page order."""
+    m = re.search(r"(?:page|slide)\s+(\d+)", row[2])
+    return (int(m.group(1)) if m else 0, row[0])
+
+
+def _ocr_file_queue(conn: sqlite3.Connection) -> list[tuple[str, list[_OcrRow]]]:
+    """Pending images grouped by file, ordered by priority (ticket 302).
+
+    Files with zero text chunks first (for them OCR is the only source of
+    text), then files with ``pdf_scan_page`` images, then ``pdf_image``/media.
+    Ties keep the old rowid order.
+    """
+    by_file: dict[str, list[_OcrRow]] = {}
+    for row in conn.execute(
+        "SELECT id, rel_key, locator, sha256, w, h, kind FROM images"
+        " WHERE status = 'pending' ORDER BY rowid"
+    ):
+        by_file.setdefault(row[1], []).append(row)
+    queue: list[tuple[tuple[int, int, int], str, list[_OcrRow]]] = []
+    for rel_key, rows in by_file.items():
+        rows.sort(key=_ocr_page_sort_key)
+        n_chunks = conn.execute(
+            "SELECT COALESCE(n_chunks, 0) FROM files WHERE rel_key = ?", (rel_key,)
+        ).fetchone()[0]
+        has_scan_page = any(r[6] == "pdf_scan_page" for r in rows)
+        priority = (
+            0 if n_chunks == 0 else 1,
+            0 if has_scan_page else 1,
+            min(r[0] for r in rows),
+        )
+        queue.append((priority, rel_key, rows))
+    queue.sort(key=lambda item: item[0])
+    return [(rel_key, rows) for _prio, rel_key, rows in queue]
+
+
+def _ocr_file_rebuild(
+    conn: sqlite3.Connection, rel_key: str | None = None, *, commit: bool = True
+) -> None:
+    """Post-OCR bookkeeping (ticket 282): for every file that has OCR chunks,
+    set ``files.status='ok'``, refresh ``files.n_chunks`` from chunk_data, and
+    rebuild the file card over the file's full chunk set (text + OCR).
+
+    With ``rel_key`` set (ticket 302 per-file commit) only that file is
+    processed; with ``commit=False`` the caller commits the work atomically
+    with the file's chunks and FTS sync.
+    """
+    from voice_agent.rag.file_cards import (  # noqa: PLC0415
+        build_card,
+        card_to_json,
+    )
+
+    if rel_key is None:
+        keys = [
+            r[0]
+            for r in conn.execute("SELECT DISTINCT rel_key FROM chunk_data WHERE converter = 'ocr'")
+        ]
+    else:
+        keys = [rel_key]
+
+    for key in keys:
+        total = conn.execute(
+            "SELECT COUNT(*) FROM chunk_data WHERE rel_key = ?", (key,)
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE files SET status = 'ok', n_chunks = ? WHERE rel_key = ?",
+            (total, key),
+        )
+        kind_row = conn.execute("SELECT kind FROM files WHERE rel_key = ?", (key,)).fetchone()
+        kind = str(kind_row[0]) if kind_row and kind_row[0] else "unknown"
+        rows = conn.execute(
+            "SELECT chunk_id, file_sha256, chunk_sha256, position, page, section,"
+            " file_date, source, header, text, fmt, slide, sheet,"
+            " canonical_sha256, converter, ocr_confidence FROM chunk_data"
+            " WHERE rel_key = ? ORDER BY ord",
+            (key,),
+        ).fetchall()
+        chunks = [
+            Chunk(
+                id=r[0],
+                file_sha256=r[1],
+                chunk_sha256=r[2],
+                position=r[3],
+                page=r[4],
+                section=r[5],
+                file_date=r[6],
+                source=r[7],
+                header=r[8],
+                text=r[9],
+                fmt=r[10],
+                slide=r[11],
+                sheet=r[12],
+                canonical_sha256=r[13],
+                converter=r[14] or "",
+                ocr_confidence=float(r[15]) if r[15] is not None else None,
+            )
+            for r in rows
+        ]
+        try:
+            card = build_card(key, chunks, kind=kind)
+            conn.execute(
+                "INSERT OR REPLACE INTO file_cards VALUES (?, ?)",
+                (key, card_to_json(card)),
+            )
+        except Exception:
+            pass
+    if commit:
+        conn.commit()
+
+
+def _ocr_file_notes(
+    conn: sqlite3.Connection, rel_key: str | None = None, *, commit: bool = True
+) -> None:
+    """Replace each file's 'N images waiting for OCR' note with 'N images read, M not read'."""
+    if rel_key is None:
+        keys = [r[0] for r in conn.execute("SELECT DISTINCT rel_key FROM images")]
+    else:
+        keys = [rel_key]
+    for key in keys:
+        read_c, other_c = conn.execute(
+            "SELECT COALESCE(SUM(status = 'read'), 0), COALESCE(SUM(status != 'read'), 0)"
+            " FROM images WHERE rel_key = ?",
+            (key,),
+        ).fetchone()
+        row = conn.execute("SELECT note FROM files WHERE rel_key = ?", (key,)).fetchone()
+        old = re.sub(r";?\s*\d+ images (?:waiting for OCR|read, \d+ not read)", "", row[0] or "")
+        new = f"{read_c} images read, {other_c} not read"
+        conn.execute(
+            "UPDATE files SET note = ? WHERE rel_key = ?",
+            (f"{old.strip('; ')}; {new}" if old.strip("; ") else new, key),
+        )
+    if commit:
+        conn.commit()
+
+
+def _commit_ocr_file(conn: sqlite3.Connection, retriever: Any, rel_key: str) -> int:
+    """Make one file's finished OCR work durable (ticket 302).
+
+    The file's OCR chunks are already in ``chunk_data`` (uncommitted, page
+    ordered). This syncs its FTS5 rows, refreshes ``files.n_chunks``/status
+    and the file card, updates the image note, renumbers ``ord`` and commits
+    — so a crash later in the phase (or a deadline stop on a later file)
+    cannot lose this file's OCR results.
+    """
+    rows = conn.execute(
+        "SELECT chunk_id, file_sha256, chunk_sha256, position, page, section,"
+        " file_date, source, header, text, fmt, slide, sheet,"
+        " canonical_sha256, converter, ocr_confidence FROM chunk_data"
+        " WHERE rel_key = ? AND converter = 'ocr' ORDER BY ord",
+        (rel_key,),
+    ).fetchall()
+    if rows:
+        chunks = [
+            Chunk(
+                id=r[0],
+                file_sha256=r[1],
+                chunk_sha256=r[2],
+                position=r[3],
+                page=r[4],
+                section=r[5],
+                file_date=r[6],
+                source=r[7],
+                header=r[8],
+                text=r[9],
+                fmt=r[10],
+                slide=r[11],
+                sheet=r[12],
+                canonical_sha256=r[13],
+                converter=r[14] or "",
+                ocr_confidence=float(r[15]) if r[15] is not None else None,
+            )
+            for r in rows
+        ]
+        retriever.build_streaming(iter(chunks), prune_missing=False)
+        _ocr_file_rebuild(conn, rel_key, commit=False)
+        conn.execute(
+            "UPDATE chunk_data SET ord = x.r FROM ("
+            "SELECT chunk_id AS cid, row_number() OVER (ORDER BY ord) - 1 AS r"
+            " FROM chunk_data) AS x WHERE chunk_data.chunk_id = x.cid"
+        )
+    _ocr_file_notes(conn, rel_key, commit=False)
+    conn.commit()
+    return len(rows)
+
+
 def _run_ocr_phase(
     conn: sqlite3.Connection,
     src: Path,
@@ -138,220 +327,186 @@ def _run_ocr_phase(
     ocr_deadline_s: float,
     raw_root: Path,
 ) -> tuple[int, int, int]:
-    """OCR phase-2: process pending images, write OCR chunks, sync FTS5.
+    """OCR phase-2: process pending images per file, committing each file's
+    chunks + FTS5 rows as the file finishes (ticket 302).
+
+    Files are queued by priority: zero-chunk files first, then
+    ``pdf_scan_page`` images, then ``pdf_image``/media. When the deadline
+    expires the phase stops and the remaining images keep ``status='pending'``
+    (not skipped) so the next ``--ocr`` run resumes them.
 
     Returns (read_count, skipped_count, unread_count).
     """
     from voice_agent.rag import ocr as ocr_mod  # noqa: PLC0415
     from voice_agent.rag.images import ImageRef  # noqa: PLC0415
 
-    pending_rows = conn.execute(
-        "SELECT id, rel_key, locator, sha256, w, h, kind FROM images"
-        " WHERE status = 'pending' ORDER BY rowid"
-    ).fetchall()
+    pending_count = conn.execute("SELECT COUNT(*) FROM images WHERE status = 'pending'").fetchone()[
+        0
+    ]
 
-    if pending_rows and not ocr_mod.engine_available():
+    if pending_count and not ocr_mod.engine_available():
         conn.execute(
             "UPDATE images SET status = 'skipped', error = 'no ocr engine' WHERE status = 'pending'"
         )
         conn.commit()
         _ocr_file_notes(conn)
-        print(f"ocr: no engine (rapidocr models or tesseract); {len(pending_rows)} images not read")
-        return 0, len(pending_rows), 0
+        print(f"ocr: no engine (rapidocr models or tesseract); {pending_count} images not read")
+        return 0, pending_count, 0
 
     start = time.monotonic()
     session = ocr_mod.OcrSession()
-    seen_hashes: dict[str, int] = {}
-    ocr_pending: list[tuple[str, int, int, Chunk]] = []
-    seq = 0
+    # Dedupe state: images committed read/unread by earlier runs (ticket 302:
+    # a deadline-resume run must not re-OCR the twin of an image an earlier
+    # run already stored) plus images resolved earlier in this phase.
+    seen_hashes: dict[str, int] = {
+        r[0]: r[1]
+        for r in conn.execute("SELECT sha256, id FROM images WHERE status IN ('read', 'unread')")
+    }
+    deadline_hit = False
 
-    for row in pending_rows:
-        img_id, rel_key, locator, sha256, w, h, kind = row
+    for rel_key, rows in _ocr_file_queue(conn):
+        # First ord available for this file's OCR chunks: after everything
+        # committed so far (page-ordered, no ties — ticket 282).
+        base_row = conn.execute("SELECT COALESCE(MAX(ord), -1) FROM chunk_data").fetchone()
+        next_ord = int(base_row[0]) + 1
+        for img_id, _rk, locator, sha256, w, h, kind in rows:
+            # Deadline: leave the remaining images 'pending' (not skipped) so
+            # the next --ocr run resumes them (ticket 302).
+            if ocr_deadline_s > 0 and time.monotonic() - start > ocr_deadline_s:
+                deadline_hit = True
+                break
 
-        # Time governor
-        if ocr_deadline_s > 0 and time.monotonic() - start > ocr_deadline_s:
-            conn.execute(
-                "UPDATE images SET status = 'skipped', error = 'time governor' WHERE id = ?",
-                (img_id,),
+            # Dedupe
+            if sha256 in seen_hashes:
+                first = conn.execute(
+                    "SELECT status FROM images WHERE id = ?", (seen_hashes[sha256],)
+                ).fetchone()
+                same = first[0] if first and first[0] in ("read", "unread") else "unread"
+                conn.execute(
+                    "UPDATE images SET status = ?, note = 'duplicate' WHERE id = ?", (same, img_id)
+                )
+                continue
+            seen_hashes[sha256] = img_id
+
+            ref = ImageRef(
+                rel_key=rel_key, locator=locator, kind=kind, w=w, h=h, nbytes=0, sha256=sha256
             )
-            session.skipped_count += 1
-            continue
 
-        # Dedupe
-        if sha256 in seen_hashes:
-            first = conn.execute(
-                "SELECT status FROM images WHERE id = ?", (seen_hashes[sha256],)
-            ).fetchone()
-            same = first[0] if first and first[0] in ("read", "unread") else "unread"
-            conn.execute(
-                "UPDATE images SET status = ?, note = 'duplicate' WHERE id = ?", (same, img_id)
-            )
-            continue
-        seen_hashes[sha256] = img_id
+            try:
+                raw = ocr_mod.extract_image_bytes(ref, raw_root)
+            except OSError:
+                conn.execute(
+                    "UPDATE images SET status = 'skipped', error = 'extract failed' WHERE id = ?",
+                    (img_id,),
+                )
+                session.skipped_count += 1
+                continue
 
-        ref = ImageRef(
-            rel_key=rel_key, locator=locator, kind=kind, w=w, h=h, nbytes=0, sha256=sha256
-        )
+            result_holder: list[tuple[str, float, str] | None] = [None]
 
-        try:
-            raw = ocr_mod.extract_image_bytes(ref, raw_root)
-        except OSError:
-            conn.execute(
-                "UPDATE images SET status = 'skipped', error = 'extract failed' WHERE id = ?",
-                (img_id,),
-            )
-            session.skipped_count += 1
-            continue
+            def _ocr_target(
+                _ref: Any = ref,
+                _raw: bytes = raw,
+                _session: Any = session,
+                _kind: str = kind,
+                _holder: list[tuple[str, float, str] | None] = result_holder,
+            ) -> None:
+                max_long = 1280 if _kind == "pdf_scan_page" else 960
+                text, conf, note = ocr_mod.ocr_image(_ref, _raw, _session, max_long=max_long)
+                _holder[0] = (text, conf, note)
 
-        result_holder: list[tuple[str, float, str] | None] = [None]
+            import threading  # noqa: PLC0415
 
-        def _ocr_target(
-            _ref: Any = ref,
-            _raw: bytes = raw,
-            _session: Any = session,
-            _kind: str = kind,
-            _holder: list[tuple[str, float, str] | None] = result_holder,
-        ) -> None:
-            max_long = 1280 if _kind == "pdf_scan_page" else 960
-            text, conf, note = ocr_mod.ocr_image(_ref, _raw, _session, max_long=max_long)
-            _holder[0] = (text, conf, note)
+            t = threading.Thread(target=_ocr_target, daemon=True)
+            t.start()
+            t.join(timeout=30)
+            if t.is_alive():
+                conn.execute(
+                    "UPDATE images SET status = 'skipped', error = 'ocr timeout' WHERE id = ?",
+                    (img_id,),
+                )
+                session.skipped_count += 1
+                continue
 
-        import threading  # noqa: PLC0415
+            text, conf, note = result_holder[0]  # type: ignore[misc]
 
-        t = threading.Thread(target=_ocr_target, daemon=True)
-        t.start()
-        t.join(timeout=30)
-        if t.is_alive():
-            conn.execute(
-                "UPDATE images SET status = 'skipped', error = 'ocr timeout' WHERE id = ?",
-                (img_id,),
-            )
-            session.skipped_count += 1
-            continue
+            if note.startswith("skipped"):  # too small, solid or unreadable: the engine never ran
+                conn.execute(
+                    "UPDATE images SET status = 'skipped', error = ? WHERE id = ?", (note, img_id)
+                )
+                session.skipped_count += 1
+                continue
 
-        text, conf, note = result_holder[0]  # type: ignore[misc]
+            if text.strip():
+                page = None
+                m = re.search(r"(?:page|slide)\s+(\d+)", locator)
+                if m:
+                    page = int(m.group(1))
 
-        if note.startswith("skipped"):  # too small, solid or unreadable: the engine never ran
-            conn.execute(
-                "UPDATE images SET status = 'skipped', error = ? WHERE id = ?", (note, img_id)
-            )
-            session.skipped_count += 1
-            continue
+                file_sha_row = conn.execute(
+                    "SELECT sha256 FROM files WHERE rel_key = ?", (rel_key,)
+                ).fetchone()
+                file_sha_val = file_sha_row[0] if file_sha_row else ""
+                file_date_row = conn.execute(
+                    "SELECT dates_json FROM files WHERE rel_key = ?", (rel_key,)
+                ).fetchone()
+                file_date_val = ""
+                if file_date_row and file_date_row[0]:
+                    try:
+                        dates = json.loads(file_date_row[0])
+                        file_date_val = dates.get("first", "") if dates else ""
+                    except Exception:
+                        pass
 
-        if text.strip():
-            page = None
-            m = re.search(r"(?:page|slide)\s+(\d+)", locator)
-            if m:
-                page = int(m.group(1))
+                chunk_text_list = ocr_mod.chunk_ocr_text(text)
+                for i, chunk_text in enumerate(chunk_text_list):
+                    cid = f"{rel_key}#ocr-{sha256[:8]}-{i}"
+                    c_sha = hashlib.sha256(chunk_text.encode()).hexdigest()
 
-            file_sha_row = conn.execute(
-                "SELECT sha256 FROM files WHERE rel_key = ?", (rel_key,)
-            ).fetchone()
-            file_sha_val = file_sha_row[0] if file_sha_row else ""
-            file_date_row = conn.execute(
-                "SELECT dates_json FROM files WHERE rel_key = ?", (rel_key,)
-            ).fetchone()
-            file_date_val = ""
-            if file_date_row and file_date_row[0]:
-                try:
-                    dates = json.loads(file_date_row[0])
-                    file_date_val = dates.get("first", "") if dates else ""
-                except Exception:
-                    pass
-
-            chunk_text_list = ocr_mod.chunk_ocr_text(text)
-            for i, chunk_text in enumerate(chunk_text_list):
-                cid = f"{rel_key}#ocr-{sha256[:8]}-{i}"
-                c_sha = hashlib.sha256(chunk_text.encode()).hexdigest()
-
-                # Collect (rel_key, page, seq, chunk); the INSERTs happen after
-                # the loop so the ord values come out page-ordered (ticket 282)
-                # instead of all-zero ties.
-                ocr_pending.append(
-                    (
-                        rel_key,
-                        page if page is not None else 0,
-                        seq,
-                        Chunk(
-                            id=cid,
-                            file_sha256=file_sha_val,
-                            chunk_sha256=c_sha,
-                            position=0,
-                            page=page,
-                            section=f"{locator} [OCR]",
-                            file_date=file_date_val,
-                            source=rel_key,
-                            header="",
-                            text=chunk_text,
-                            fmt="ocr",
-                            slide=page,
-                            sheet=None,
-                            canonical_sha256="",
-                            converter="ocr",
-                            ocr_confidence=conf,
+                    conn.execute(
+                        "INSERT OR REPLACE INTO chunk_data "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (
+                            cid,
+                            rel_key,
+                            next_ord,
+                            file_sha_val,
+                            c_sha,
+                            0,
+                            page,
+                            f"{locator} [OCR]",
+                            file_date_val,
+                            rel_key,
+                            "",
+                            chunk_text,
+                            "ocr",
+                            page,
+                            None,
+                            "",
+                            "ocr",
+                            conf,
                         ),
                     )
+                    next_ord += 1
+
+                conn.execute(
+                    "UPDATE images SET status = 'read', note = ? WHERE id = ?",
+                    (text[:80], img_id),
                 )
-                seq += 1
+            else:
+                conn.execute(
+                    "UPDATE images SET status = 'unread', note = ? WHERE id = ?",
+                    (note or "ocr returned empty", img_id),
+                )
+                session.unread_count += 1
 
-            conn.execute(
-                "UPDATE images SET status = 'read', note = ? WHERE id = ?",
-                (text[:80], img_id),
-            )
-        else:
-            conn.execute(
-                "UPDATE images SET status = 'unread', note = ? WHERE id = ?",
-                (note or "ocr returned empty", img_id),
-            )
-            session.unread_count += 1
-
-        conn.commit()
-
-    if ocr_pending:
-        ocr_pending.sort(key=lambda item: (item[0], item[1], item[2]))
-        base_row = conn.execute("SELECT COALESCE(MAX(ord), -1) FROM chunk_data").fetchone()
-        base_ord = int(base_row[0]) if base_row else -1
-        ocr_chunks = [chunk for _, _, _, chunk in ocr_pending]
-        for i, chunk in enumerate(ocr_chunks):
-            conn.execute(
-                "INSERT OR REPLACE INTO chunk_data VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    chunk.id,
-                    chunk.source,
-                    base_ord + i,
-                    chunk.file_sha256,
-                    chunk.chunk_sha256,
-                    chunk.position,
-                    chunk.page,
-                    chunk.section,
-                    chunk.file_date,
-                    chunk.source,
-                    chunk.header,
-                    chunk.text,
-                    chunk.fmt,
-                    chunk.slide,
-                    chunk.sheet,
-                    chunk.canonical_sha256,
-                    chunk.converter,
-                    chunk.ocr_confidence,
-                ),
-            )
-        conn.commit()
-
-        conn.execute(
-            "UPDATE chunk_data SET ord = x.r FROM ("
-            "SELECT chunk_id AS cid, row_number() OVER (ORDER BY ord) - 1 AS r"
-            " FROM chunk_data) AS x WHERE chunk_data.chunk_id = x.cid"
-        )
-        conn.commit()
-
-        retriever.build_streaming(iter(ocr_chunks), prune_missing=False)
-
-        # Post-OCR bookkeeping (ticket 282): files that gained OCR text are
-        # status='ok' with an up-to-date n_chunks and a rebuilt file card.
-        _ocr_file_rebuild(conn)
-
-    _ocr_file_notes(conn)
+        if deadline_hit:
+            # The in-flight file's work is uncommitted: roll it back so its
+            # images stay 'pending' (and its half-written chunks vanish). The
+            # files before it are already committed (per-file, ticket 302).
+            conn.rollback()
+            break
+        _commit_ocr_file(conn, retriever, rel_key)
 
     print(
         f"ocr: {session.read_count} read, {session.skipped_count} skipped,"
@@ -527,84 +682,6 @@ def _image_refs(rel_key: str, lf: Any, chunks: list[Any], fpath: Path | None) ->
     return []
 
 
-def _ocr_file_notes(conn: sqlite3.Connection) -> None:
-    """Replace each file's 'N images waiting for OCR' note with 'N images read, M not read'."""
-    for (rel_key,) in conn.execute("SELECT DISTINCT rel_key FROM images").fetchall():
-        read_c, other_c = conn.execute(
-            "SELECT COALESCE(SUM(status = 'read'), 0), COALESCE(SUM(status != 'read'), 0)"
-            " FROM images WHERE rel_key = ?",
-            (rel_key,),
-        ).fetchone()
-        row = conn.execute("SELECT note FROM files WHERE rel_key = ?", (rel_key,)).fetchone()
-        old = re.sub(r";?\s*\d+ images (?:waiting for OCR|read, \d+ not read)", "", row[0] or "")
-        new = f"{read_c} images read, {other_c} not read"
-        conn.execute(
-            "UPDATE files SET note = ? WHERE rel_key = ?",
-            (f"{old.strip('; ')}; {new}" if old.strip("; ") else new, rel_key),
-        )
-    conn.commit()
-
-
-def _ocr_file_rebuild(conn: sqlite3.Connection) -> None:
-    """Post-OCR bookkeeping (ticket 282): for every file that has OCR chunks,
-    set ``files.status='ok'``, refresh ``files.n_chunks`` from chunk_data, and
-    rebuild the file card over the file's full chunk set (text + OCR)."""
-    from voice_agent.rag.file_cards import (  # noqa: PLC0415
-        build_card,
-        card_to_json,
-    )
-
-    for (rel_key,) in conn.execute(
-        "SELECT DISTINCT rel_key FROM chunk_data WHERE converter = 'ocr'"
-    ).fetchall():
-        total = conn.execute(
-            "SELECT COUNT(*) FROM chunk_data WHERE rel_key = ?", (rel_key,)
-        ).fetchone()[0]
-        conn.execute(
-            "UPDATE files SET status = 'ok', n_chunks = ? WHERE rel_key = ?",
-            (total, rel_key),
-        )
-        kind_row = conn.execute("SELECT kind FROM files WHERE rel_key = ?", (rel_key,)).fetchone()
-        kind = str(kind_row[0]) if kind_row and kind_row[0] else "unknown"
-        rows = conn.execute(
-            "SELECT chunk_id, file_sha256, chunk_sha256, position, page, section,"
-            " file_date, source, header, text, fmt, slide, sheet,"
-            " canonical_sha256, converter, ocr_confidence FROM chunk_data"
-            " WHERE rel_key = ? ORDER BY ord",
-            (rel_key,),
-        ).fetchall()
-        chunks = [
-            Chunk(
-                id=r[0],
-                file_sha256=r[1],
-                chunk_sha256=r[2],
-                position=r[3],
-                page=r[4],
-                section=r[5],
-                file_date=r[6],
-                source=r[7],
-                header=r[8],
-                text=r[9],
-                fmt=r[10],
-                slide=r[11],
-                sheet=r[12],
-                canonical_sha256=r[13],
-                converter=r[14] or "",
-                ocr_confidence=float(r[15]) if r[15] is not None else None,
-            )
-            for r in rows
-        ]
-        try:
-            card = build_card(rel_key, chunks, kind=kind)
-            conn.execute(
-                "INSERT OR REPLACE INTO file_cards VALUES (?, ?)",
-                (rel_key, card_to_json(card)),
-            )
-        except Exception:
-            pass
-    conn.commit()
-
-
 def _write_image_rows(conn: sqlite3.Connection, rel_key: str, refs: list[Any]) -> int:
     """Replace the file's `images` rows (pending OCR); returns how many were written."""
     conn.execute("DELETE FROM images WHERE rel_key = ?", (rel_key,))
@@ -632,7 +709,7 @@ def ingest(
     min_free_mb: int = 600,
     force: bool = False,
     ocr_run: bool = False,
-    ocr_deadline_min: int = 15,
+    ocr_deadline_min: float = 15,
 ) -> IngestReport:
     """Ingest ``src`` folder into sqlite DB at ``out`` and FTS5 sibling ``out.fts``.
 
@@ -1423,17 +1500,15 @@ def _mark_ocr_state(conn: sqlite3.Connection, *, ocr_run: bool, started: bool) -
     (``complete='1'``) and, if OCR was requested, flag pending OCR work
     (``ocr_complete='0'`` while images are still pending). A power cut during
     OCR then leaves a usable, resumable DB instead of one the next run
-    deletes. ``started=False``: the OCR phase finished (or its deadline left
-    nothing pending) — ``ocr_complete='1'``.
+    deletes. ``started=False``: the OCR phase finished — ``ocr_complete='0'``
+    while images are still pending (its deadline may have left them, ticket
+    302), ``'1'`` when none remain.
     """
     _set_meta(conn, "complete", "1")
     if not ocr_run:
         return
-    if started:
-        pending = conn.execute("SELECT COUNT(*) FROM images WHERE status = 'pending'").fetchone()[0]
-        _set_meta(conn, "ocr_complete", "0" if pending else "1")
-    else:
-        _set_meta(conn, "ocr_complete", "1")
+    pending = conn.execute("SELECT COUNT(*) FROM images WHERE status = 'pending'").fetchone()[0]
+    _set_meta(conn, "ocr_complete", "0" if pending else "1")
 
 
 def main(argv: list[str] | None = None) -> int:
