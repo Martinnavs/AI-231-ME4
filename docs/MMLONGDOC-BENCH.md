@@ -341,7 +341,7 @@ rows that would have narrated (the JSON report's `latency` block; rows of the
 other lanes and of runs that predate the ticket carry none of the fields and
 are scored exactly as before).
 
-## OCR corpus variant (ticket 301, OCR O-1)
+## OCR corpus variant (ticket 301 / 301b, OCR O-1)
 
 The 25-doc corpus can be ingested with `--ocr` into
 `out/mmlongdoc/corpus25-ocr-o1/corpus.db` (out/, never committed). Before O-1,
@@ -355,26 +355,41 @@ LRU; the old whole-page render stays only as a fallback when the object's
 bounds cannot be resolved). The crop is padded page-relative (2% of page
 width sideways, 2% above, 4% below) so the figure caption line is inside the
 crop — measured on the corpus, captions sit 3–34 pt from the image bounds,
-which an image-relative 2% pad missed. `list_pdf_images` stops listing logo
-images (identical content on 3+ pages), images under 8% of the page area, and
-objects whose rendered short side is under 150 px; identical same-page OCR
-text is deduped in the `OcrSession`, and RapidOCR's detector runs with
-`Det.limit_type="max"` (downscale only — small crops are no longer upscaled).
-Rebuilding corpus25 with `--ocr` takes 391.8 s wall (was ~12 min) and yields
-501 OCR chunks over 369 distinct (file, page) pages with **zero**
-exact-duplicate (file, page, text) rows and 260,986 OCR chars (all distinct);
-the two scanned decks keep their coverage (digitalmeasurementframework 244
-chunks, indonesiamobile 45). The wholedoc-lane dev run against the new DB
-(tag `dev-reader-301c`) vs `dev-reader-2a`: headline official 0.3246 (2a
-0.3368), AnsAcc_clean 0.3742 (2a 0.3864), WAR_clean 0.1415 (2a 0.1226),
-unanswerable 24/24 in both. Row level: fixes q0273, q0392 and q1044 (the
-caption-inclusive crop restores the chart context 2a's whole-page runs
-provided); new wrongs q0304 (gold 10, answers 14 — all ten appendix figure
-captions are present in its context, a model counting flip), q0822 (a
-corrected-gold override row: answers one extra county, Henderson, that the
-doc mentions once), q0994 and q1070 (counting/calculation answers over
-native text, evidence present in both DBs; 2a said "Not answerable"). Of the
-six rows recovered from 1b to 2a, five hold (q0251, q0277, q0364, q0366,
-q0375); q0304 is lost. Two identical dev runs against the pre-caption DB
-(`dev-reader-301`/`dev-reader-301b`) were row-identical, so the deltas are
-deterministic content effects, not model variance.
+which an image-relative 2% pad missed. On top (301b), a page whose native
+text is sparse (<1500 chars) and carries a non-logo figure image — or whose
+images cover >=50% of the page — gets ONE whole-page 200-dpi OCR (kind
+`pdf_page`, 81 such pages on corpus25) instead of N crops, because captions
+and inter-figure text outside the object bounds (e.g. 2305.13186v3 p.24
+"Figure 11:" ~206 pt below the nearest image) are structurally invisible to
+crops. `list_pdf_images` stops listing logo images (identical content on 3+
+pages), images under 8% of the page area, and objects whose rendered short
+side is under 150 px; identical same-page OCR text is deduped in the
+`OcrSession`, and RapidOCR's detector runs with `Det.limit_type="max"`
+(downscale only — small crops are no longer upscaled). Rebuilding corpus25
+with `--ocr` now yields 522 OCR chunks over 387 distinct (file, page) pages
+(464 s self-reported, ~8 min, vs the pre-O-1 12 min) with **zero**
+exact-duplicate (file, page, text) rows and 320,547 OCR chars (all distinct;
+the pre-O-1 DB stored 849,406 chars of which 531,844 — 62.6% — belonged to
+duplicate rows); the two scanned decks keep their coverage
+(digitalmeasurementframework 244 chunks, indonesiamobile 45). The wholedoc-
+lane dev run against the final DB (tag `dev-reader-301d`) vs
+`dev-reader-2a`: headline official 0.3246 (2a 0.3368), AnsAcc_clean 0.362
+(2a 0.3864), WAR_clean 0.1415 (2a 0.1226), unanswerable 24/24 (2a 22/24).
+Row level: fixes q0273, q0392 (2a answered, now refuse); new wrongs
+q0304 (gold 10, answers 14 — the appendix figure pages are now whole-page
+OCR'd exactly as in 2a and all ten "Figure N:" captions are in the context,
+so this is a model counting flip, not a context gap), q0822 (a corrected-gold
+override row: answers one extra county, Henderson, that the doc mentions
+once), q0994 and q1070 (2a refused, the O-1 build answers wrong — q0994's
+evidence pages p.62–66 have LESS OCR in the O-1 build, 15,457 → 4,158 chars,
+and q1070's evidence page has none in either DB; reader
+context-composition flips, not lost evidence). Of the six rows recovered
+from 1b to 2a, five hold (q0251, q0277, q0364, q0366, q0375); q0304 is lost.
+The page-level fallback costs one row vs the crop-only build (q0713, gold
+13: the crop-only build answered from the WRONG file, 2305.13186v3, and got
+lucky at 1.0; the final build — like 2a — selects no file and refuses).
+**The gate (beat/equal 2a with WAR_clean <= 12%) is not met** — the
+remaining deltas are consistent model-behavior flips, not duplicate/content
+defects: the three O-1 builds (dev-reader-301b/301c/301d) differ from each
+other on only two rows (q0713, q1025 — build/extractor noise, and q1025
+matches 2a in the final build).
