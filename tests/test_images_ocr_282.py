@@ -109,7 +109,7 @@ def test_partial_high_dpi_image_is_not_scan(tmp_path: Path) -> None:
         "Quarterly revenue grew to 4.2 million dollars as demand in the EMEA "
         "region continued to strengthen through the period. Operating margin "
         "improved to 18 percent on lower logistics costs. "
-    ) * 5
+    ) * 20  # dense: stays in the per-image crop branch (ticket 301b)
     _build_pdf(
         pdf,
         720,
@@ -219,7 +219,10 @@ def test_chart_slide_flagged_via_vector_coverage(tmp_path: Path) -> None:
 
 
 def test_clean_10k_page_not_flagged(tmp_path: Path) -> None:
-    """A dense 10-K text page with a small logo image is never flagged."""
+    """A dense 10-K text page with a small logo image is never flagged
+    (ticket 282) — and since ticket 301 the small logo (< 8% of the page
+    area, ~3.5"x1.7") is also not listed for OCR at all: it is exactly the
+    logo class the whole-page re-render bug OCR'd dozens of times."""
     pytest.importorskip("pypdfium2")
     pdf = tmp_path / "10k.pdf"
     para = (
@@ -237,8 +240,35 @@ def test_clean_10k_page_not_flagged(tmp_path: Path) -> None:
         image=(_jpg_bytes(100, 50), 100, 50, 462, 700, 100, 50),
     )
     refs = list_pdf_images(pdf, "10k.pdf", page_texts={1: text})
-    assert not [r for r in refs if r.kind == "pdf_scan_page"]
-    assert any(r.kind == "pdf_image" for r in refs)
+    assert refs == []
+
+
+def test_content_image_over_8pct_area_is_listed(tmp_path: Path) -> None:
+    """An image covering >= 8% of the page (a real figure) with a rendered
+    short side >= 150 px is listed, and the ref carries its bounds and
+    area_frac (ticket 301: the crop metadata)."""
+    pytest.importorskip("pypdfium2")
+    from voice_agent.rag.images import IMAGE_MIN_AREA_FRAC, _rendered_short_side_px
+
+    pdf = tmp_path / "fig.pdf"
+    # 612x792 page; figure drawn at (50, 200) 500x440 pt = 45.8% of the page.
+    _build_pdf(
+        pdf,
+        612,
+        792,
+        content="BT /F1 12 Tf 40 740 Td (Results) Tj ET"
+        + " " * 400
+        + "More dense body text so the page is clearly not sparse in any way " * 3,
+        image=(_jpg_bytes(1000, 880), 1000, 880, 50, 200, 500, 440),
+    )
+    refs = list_pdf_images(pdf, "fig.pdf", page_texts={1: "dense body text " * 200})
+    imgs = [r for r in refs if r.kind == "pdf_image"]
+    assert len(imgs) == 1
+    r = imgs[0]
+    assert r.bounds is not None
+    assert abs(r.bounds[0] - 50.0) < 1.0 and abs(r.bounds[2] - 550.0) < 1.0
+    assert r.area_frac >= IMAGE_MIN_AREA_FRAC
+    assert _rendered_short_side_px(r.bounds, 612.0, 792.0) >= 150
 
 
 def test_is_cmap_garbage() -> None:

@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import re
 import shutil
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from voice_agent.rag.images import ImageRef
+from voice_agent.rag.images import IMAGE_RENDER_DPI, ImageRef
+
+# pypdfium2 and PIL ship no usable type stubs in this environment: the PDF
+# document / page / image objects below are duck-typed (only the documented
+# calls are used).
+PdfDoc = Any
+PilImage = Any
 
 OCR_MODELS_DIR = Path(os.environ.get("VOICE_AGENT_OCR_MODELS", "assets/ocr"))
 OCR_CHUNK_CHARS = 1200
@@ -93,7 +102,17 @@ def should_skip(ref: ImageRef, raw: bytes) -> bool:
 
 
 def extract_image_bytes(ref: ImageRef, raw_root: Path) -> bytes:
-    """Read image bytes from source (zip, PDF, or file)."""
+    """Read image bytes from source (zip, PDF, or file).
+
+    For ``pdf_image`` the bytes are a PNG crop of the embedded object itself
+    (rendered from a cached IMAGE_RENDER_DPI page render via the object's
+    bounds), NOT a whole-page render — the old code re-rendered and re-OCR'd
+    the entire 72-dpi page once per embedded image (ticket 301 / O-1).
+    ``pdf_page`` refs (ticket 301b page-level fallback: sparse figure pages
+    and pages whose images cover most of the area) render the WHOLE page
+    once at IMAGE_RENDER_DPI — the superset of the per-image crops, OCR'd
+    exactly once per page.
+    """
     if ref.kind == "pptx_media":
         parts = ref.locator.split(" / ", 1)
         zip_name = parts[1] if len(parts) == 2 else ref.locator
@@ -106,41 +125,198 @@ def extract_image_bytes(ref: ImageRef, raw_root: Path) -> bytes:
         finally:
             zf.close()
 
-    if ref.kind in ("pdf_image", "pdf_scan_page"):
+    if ref.kind in ("pdf_image", "pdf_scan_page", "pdf_page"):
         pdf_path = raw_root / ref.rel_key
-        import pypdfium2 as pdfium  # type: ignore[import-untyped]  # noqa: PLC0415
-
-        doc = pdfium.PdfDocument(pdf_path)
+        doc = _pdf_doc_get(pdf_path)
         try:
             page_num = 0
             m = re.search(r"page\s+(\d+)", ref.locator)
             if m:
-                page_num = int(m.group(1)) - 1
-            max_side = 1280 if ref.kind == "pdf_scan_page" else 960
-            scale = 150 / 72 if ref.kind == "pdf_scan_page" else 1.0
-            page = doc[page_num]
-            try:
-                pw = page.get_width()
-                ph = page.get_height()
-                longest = max(pw, ph)
-                if longest * scale > max_side:
-                    scale = max_side / longest
-                bitmap = page.render(scale=scale)
-            finally:
-                page.close()
-            pil_img = bitmap.to_pil()
+                page_num = max(0, min(int(m.group(1)) - 1, len(doc) - 1))
+            pil_img: PilImage | None = None
+            file_key = str(pdf_path)
+            if ref.kind == "pdf_image":
+                pil_img = _render_image_crop(doc, page_num, ref, file_key)
+            if pil_img is None:
+                if ref.kind == "pdf_page":
+                    # Page-level fallback (ticket 301b): the whole page once,
+                    # at the crop render dpi — every caption and the
+                    # inter-figure text the per-image crops would miss.
+                    pil_img = _render_page(
+                        doc,
+                        page_num,
+                        f"{file_key}::{IMAGE_RENDER_DPI:g}dpi",
+                        dpi=float(IMAGE_RENDER_DPI),
+                        max_side=_PDF_IMAGE_RENDER_MAX_SIDE,
+                    )
+                elif ref.kind == "pdf_image":
+                    # No usable object/bounds: the old whole-page fallback so
+                    # the image is still readable (never silently dropped).
+                    pil_img = _render_page(
+                        doc, page_num, f"{file_key}::72dpi", dpi=72.0, max_side=960
+                    )
+                else:
+                    pil_img = _render_page(
+                        doc, page_num, f"{file_key}::150dpi", dpi=150.0, max_side=1280
+                    )
+            if pil_img is None:
+                raise OSError(f"cannot render page {page_num + 1} of {ref.rel_key}")
             if pil_img.mode != "RGB":
                 pil_img = pil_img.convert("RGB")
             png = io.BytesIO()
             pil_img.save(png, format="PNG")
             return png.getvalue()
         finally:
-            doc.close()
+            _pdf_doc_release(str(pdf_path))
 
     if ref.kind == "image_file":
         return (raw_root / ref.rel_key).read_bytes()
 
     raise OSError(f"cannot extract image for {ref.kind}: {ref.rel_key}")
+
+
+# Caches for the PDF render path: one PdfDocument per file (LRU) plus a small
+# per-(file, page) render LRU so the several embedded images of a page share
+# one render. The OCR phase processes images sequentially on one thread; the
+# lock keeps the module safe under concurrent callers (tests).
+_PDF_DOCS: dict[str, PdfDoc] = {}
+_PDF_RENDER_CACHE: dict[tuple[str, int], PilImage] = {}
+_PDF_CACHE_LOCK = threading.Lock()
+_PDF_DOC_MAX = 4
+_PDF_RENDER_MAX = 3
+_PDF_IMAGE_RENDER_MAX_SIDE = 2400  # cap for the 200-dpi crop render (huge pages)
+# Crop padding, as a fraction of the PAGE size (not the image size): captions
+# sit a page-relative distance from the figure (measured on corpus25: 3-34 pt
+# away on 842-pt pages). An image-relative 2% pad missed them, so the crops
+# lost the "Figure N:" line that a whole-page render used to carry.
+_PDF_CROP_PAD_X_FRAC = 0.02  # left/right, x page width
+_PDF_CROP_PAD_TOP_FRAC = 0.02  # above the image, x page height
+_PDF_CROP_PAD_BOTTOM_FRAC = 0.04  # below the image (caption zone), x page height
+
+
+def _pdf_doc_get(pdf_path: Path) -> PdfDoc:
+    """Open (or reuse) the PdfDocument for a file, LRU-bounded."""
+    key = str(pdf_path)
+    with _PDF_CACHE_LOCK:
+        doc = _PDF_DOCS.get(key)
+        if doc is not None:
+            # refresh LRU position
+            _PDF_DOCS.pop(key)
+            _PDF_DOCS[key] = doc
+            return doc
+        import pypdfium2 as pdfium  # type: ignore[import-untyped]
+
+        doc = pdfium.PdfDocument(str(pdf_path))
+        _PDF_DOCS[key] = doc
+        while len(_PDF_DOCS) > _PDF_DOC_MAX:
+            oldest_key, oldest_doc = next(iter(_PDF_DOCS.items()))
+            _PDF_DOCS.pop(oldest_key, None)
+            for k in [k for k in _PDF_RENDER_CACHE if k[0] == oldest_key]:
+                _PDF_RENDER_CACHE.pop(k, None)
+            with contextlib.suppress(Exception):
+                oldest_doc.close()
+        return doc
+
+
+def _pdf_doc_release(path_key: str) -> None:
+    """Refresh the file's LRU position after one image was processed."""
+    with _PDF_CACHE_LOCK:
+        doc = _PDF_DOCS.get(path_key)
+        if doc is not None:
+            _PDF_DOCS.pop(path_key)
+            _PDF_DOCS[path_key] = doc
+
+
+def _render_page(
+    doc: PdfDoc, page_num: int, path_key: str, *, dpi: float, max_side: int
+) -> PilImage | None:
+    """Render one page at ``dpi`` (long side capped at ``max_side`` px),
+    cached per (file, page). Returns a PIL image or None on failure."""
+    cache_key = (path_key, page_num)
+    with _PDF_CACHE_LOCK:
+        hit = _PDF_RENDER_CACHE.get(cache_key)
+    if hit is not None:
+        return hit
+    page = doc[page_num]
+    try:
+        pw = page.get_width()
+        ph = page.get_height()
+        scale = dpi / 72.0
+        longest = max(pw, ph)
+        if longest * scale > max_side:
+            scale = max_side / longest
+        bitmap = page.render(scale=scale)
+        pil_img = bitmap.to_pil()
+    except Exception:
+        return None
+    finally:
+        page.close()
+    with _PDF_CACHE_LOCK:
+        _PDF_RENDER_CACHE[cache_key] = pil_img
+        while len(_PDF_RENDER_CACHE) > _PDF_RENDER_MAX:
+            _PDF_RENDER_CACHE.pop(next(iter(_PDF_RENDER_CACHE)), None)
+    return pil_img
+
+
+def _render_image_crop(doc: PdfDoc, page_num: int, ref: ImageRef, file_key: str) -> PilImage | None:
+    """Crop the embedded image object (locator ``page N / image M``) out of a
+    cached IMAGE_RENDER_DPI page render. Returns None when the object cannot
+    be located (caller falls back to the whole-page render). ``file_key`` is
+    the full path of the PDF — the render cache must key on the path, not the
+    rel_key, or two files with the same name collide."""
+    m = re.search(r"image\s+(\d+)", ref.locator)
+    idx = int(m.group(1)) if m else -1
+    page = doc[page_num]
+    try:
+        page_w = page.get_width()
+        page_h = page.get_height()
+        page_img = _render_page(
+            doc,
+            page_num,
+            f"{file_key}::{IMAGE_RENDER_DPI:g}dpi",
+            dpi=float(IMAGE_RENDER_DPI),
+            max_side=_PDF_IMAGE_RENDER_MAX_SIDE,
+        )
+        if page_img is None:
+            return None
+        render_scale = page_img.width / page_w  # type: ignore[union-attr]
+        img_w, img_h = page_img.size  # type: ignore[union-attr]
+        if idx < 0:
+            return None
+        try:
+            objects = list(page.get_objects())
+        except Exception:
+            return None
+        if idx >= len(objects):
+            return None
+        obj = objects[idx]
+        if not (type(obj).__name__ == "PdfImage" or hasattr(obj, "get_px_size")):
+            return None
+        try:
+            x0, y0, x1, y1 = (float(v) for v in obj.get_bounds())  # type: ignore[union-attr]
+        except Exception:
+            return None
+        w_pt = x1 - x0
+        h_pt = y1 - y0
+        if w_pt <= 0 or h_pt <= 0:
+            return None
+        pad_x = _PDF_CROP_PAD_X_FRAC * float(page_w)
+        pad_top = _PDF_CROP_PAD_TOP_FRAC * float(page_h)
+        pad_bottom = _PDF_CROP_PAD_BOTTOM_FRAC * float(page_h)
+        x0 = max(0.0, x0 - pad_x)
+        y0 = max(0.0, y0 - pad_bottom)
+        x1 = min(float(page_w), x1 + pad_x)
+        y1 = min(float(page_h), y1 + pad_top)
+        # PDF origin is bottom-left; PIL origin is top-left.
+        left = max(0, min(int(x0 * render_scale), img_w))
+        top = max(0, min(int((page_h - y1) * render_scale), img_h))
+        right = max(0, min(int(x1 * render_scale), img_w))
+        bottom = max(0, min(int((page_h - y0) * render_scale), img_h))
+        if right - left < 8 or bottom - top < 8:
+            return None
+        return page_img.crop((left, top, right, bottom))  # type: ignore[union-attr]
+    finally:
+        page.close()
 
 
 def _run_cached_engine(image_bytes: bytes) -> tuple[str, list[float]] | None:
@@ -251,6 +427,37 @@ def _extract_lines_and_confs(result: object) -> tuple[list[tuple[str, float]], l
 _ENGINE: object | None = None
 
 
+def _engine_params() -> dict[str, object]:
+    """The RapidOCR engine params (exposed for tests; see ticket 301)."""
+    # Keys validated against rapidocr 3.x's config.yaml; engine_type stays
+    # at the default (onnxruntime) — in rapidocr 3 the value must be the
+    # EngineType enum, and older v1/v2 string keys no longer parse.
+    # 4 onnxruntime threads: ~2x faster per page than single-threaded on
+    # a multicore box, still far below the core count.
+    # Det.limit_type "max" (ticket 301): cap the MAX side at limit_side_len.
+    # The rapidocr default is "min", which UP-samples portrait pages until
+    # the short side reaches limit_side_len — wasted interpolation that
+    # blurs the det input.
+    params: dict[str, object] = {
+        "Global.use_cls": False,
+        "Det.limit_side_len": 960,
+        "Det.limit_type": "max",
+        "EngineConfig.onnxruntime.intra_op_num_threads": 4,
+        "EngineConfig.onnxruntime.inter_op_num_threads": 4,
+        "EngineConfig.onnxruntime.enable_cpu_mem_arena": False,
+    }
+    det = OCR_MODELS_DIR / "ch_PP-OCRv4_det_infer.onnx"
+    rec = OCR_MODELS_DIR / "en_PP-OCRv4_mobile_rec.onnx"
+    keys = OCR_MODELS_DIR / "en_dict.txt"
+    if det.exists():
+        params["Det.model_path"] = str(det)
+    if rec.exists():
+        params["Rec.model_path"] = str(rec)
+    if keys.exists():
+        params["Rec.rec_keys_path"] = str(keys)
+    return params
+
+
 def _build_rapidocr_engine() -> bool:
     """Lazily build the RapidOCR engine. Returns True on success."""
     global _ENGINE  # noqa: PLW0603
@@ -259,28 +466,7 @@ def _build_rapidocr_engine() -> bool:
     try:
         from rapidocr import RapidOCR  # type: ignore[import-not-found]
 
-        # Keys validated against rapidocr 3.x's config.yaml; engine_type stays
-        # at the default (onnxruntime) — in rapidocr 3 the value must be the
-        # EngineType enum, and older v1/v2 string keys no longer parse.
-        # 4 onnxruntime threads: ~2x faster per page than single-threaded on
-        # a multicore box, still far below the core count.
-        params: dict[str, object] = {
-            "Global.use_cls": False,
-            "Det.limit_side_len": 960,
-            "EngineConfig.onnxruntime.intra_op_num_threads": 4,
-            "EngineConfig.onnxruntime.inter_op_num_threads": 4,
-            "EngineConfig.onnxruntime.enable_cpu_mem_arena": False,
-        }
-        det = OCR_MODELS_DIR / "ch_PP-OCRv4_det_infer.onnx"
-        rec = OCR_MODELS_DIR / "en_PP-OCRv4_mobile_rec.onnx"
-        keys = OCR_MODELS_DIR / "en_dict.txt"
-        if det.exists():
-            params["Det.model_path"] = str(det)
-        if rec.exists():
-            params["Rec.model_path"] = str(rec)
-        if keys.exists():
-            params["Rec.rec_keys_path"] = str(keys)
-        _ENGINE = RapidOCR(params=params)
+        _ENGINE = RapidOCR(params=_engine_params())
         return True
     except Exception:
         return False
@@ -398,11 +584,22 @@ class OcrSession:
     """State for a single OCR phase-2 run."""
 
     seen_hashes: dict[str, tuple[str, float]] = field(default_factory=dict)
+    # (rel_key, page, text): exact-duplicate page text already turned into a
+    # chunk (ticket 301). The whole-page re-render bug stored the same
+    # (file, page, text) once per embedded image; with per-image crops the
+    # remaining same-page twins are identical texts from different objects.
+    seen_texts: set[tuple[str, int, str]] = field(default_factory=set)
     read_count: int = 0
     skipped_count: int = 0
     unread_count: int = 0
     empty_count: int = 0
     duplicate_count: int = 0
+
+
+def _locator_page(ref: ImageRef) -> int | None:
+    """The 1-based page/slide number in the locator, or None."""
+    m = re.search(r"(?:page|slide)\s+(\d+)", ref.locator)
+    return int(m.group(1)) if m else None
 
 
 def ocr_image(
@@ -425,10 +622,16 @@ def ocr_image(
     if should_skip(ref, raw):
         return "", 0.0, "skipped pre-check"
 
-    try:
-        normalized = _normalize_image(raw, max_long=max_long)
-    except Exception:
-        return "", 0.0, "skipped normalize"
+    if ref.kind in ("pdf_image", "pdf_scan_page", "pdf_page"):
+        # extract_image_bytes already returns a fresh RGB render PNG (crop,
+        # page-level render or page): compositing/EXIF/resize/re-encode would
+        # only downsample it again (ticket 301).
+        normalized = raw
+    else:
+        try:
+            normalized = _normalize_image(raw, max_long=max_long)
+        except Exception:
+            return "", 0.0, "skipped normalize"
 
     # run_ocr returns (text, conf, line_confs); external overrides (tests) may
     # still return the legacy (text, conf) pair — handle both.
@@ -439,6 +642,14 @@ def ocr_image(
 
     note = ""
     if text.strip():
+        page = _locator_page(ref)
+        if page is not None and (ref.rel_key, page, text) in session.seen_texts:
+            # Same (file, page, text) already chunked: drop this twin instead
+            # of storing an exact duplicate (ticket 301).
+            session.duplicate_count += 1
+            return "", 0.0, "duplicate page text"
+        if page is not None:
+            session.seen_texts.add((ref.rel_key, page, text))
         session.read_count += 1
         note = "read"
     else:

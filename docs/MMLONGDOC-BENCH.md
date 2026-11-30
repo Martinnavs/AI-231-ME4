@@ -340,3 +340,41 @@ prints p50/p95 of `t_first_audio_s` next to `t_answer_s` plus the share of
 rows that would have narrated (the JSON report's `latency` block; rows of the
 other lanes and of runs that predate the ticket carry none of the fields and
 are scored exactly as before).
+
+## OCR corpus variant (ticket 301, OCR O-1)
+
+The 25-doc corpus can be ingested with `--ocr` into
+`out/mmlongdoc/corpus25-ocr-o1/corpus.db` (out/, never committed). Before O-1,
+`extract_image_bytes` re-rendered the whole page at 72 dpi and re-OCR'd it
+once per embedded `pdf_image`, so a page with 22 embedded images produced 22
+identical (file, page, text) chunks: corpus25-ocr ended with 1,230 OCR chunks
+of which only 655 are distinct (file, page, text), 531,844 of 849,406 chars
+(62.6%) being exact duplicates. O-1 crops each embedded object out of one
+cached 200-dpi page render (one open `PdfDocument` per file, per-page render
+LRU; the old whole-page render stays only as a fallback when the object's
+bounds cannot be resolved). The crop is padded page-relative (2% of page
+width sideways, 2% above, 4% below) so the figure caption line is inside the
+crop — measured on the corpus, captions sit 3–34 pt from the image bounds,
+which an image-relative 2% pad missed. `list_pdf_images` stops listing logo
+images (identical content on 3+ pages), images under 8% of the page area, and
+objects whose rendered short side is under 150 px; identical same-page OCR
+text is deduped in the `OcrSession`, and RapidOCR's detector runs with
+`Det.limit_type="max"` (downscale only — small crops are no longer upscaled).
+Rebuilding corpus25 with `--ocr` takes 391.8 s wall (was ~12 min) and yields
+501 OCR chunks over 369 distinct (file, page) pages with **zero**
+exact-duplicate (file, page, text) rows and 260,986 OCR chars (all distinct);
+the two scanned decks keep their coverage (digitalmeasurementframework 244
+chunks, indonesiamobile 45). The wholedoc-lane dev run against the new DB
+(tag `dev-reader-301c`) vs `dev-reader-2a`: headline official 0.3246 (2a
+0.3368), AnsAcc_clean 0.3742 (2a 0.3864), WAR_clean 0.1415 (2a 0.1226),
+unanswerable 24/24 in both. Row level: fixes q0273, q0392 and q1044 (the
+caption-inclusive crop restores the chart context 2a's whole-page runs
+provided); new wrongs q0304 (gold 10, answers 14 — all ten appendix figure
+captions are present in its context, a model counting flip), q0822 (a
+corrected-gold override row: answers one extra county, Henderson, that the
+doc mentions once), q0994 and q1070 (counting/calculation answers over
+native text, evidence present in both DBs; 2a said "Not answerable"). Of the
+six rows recovered from 1b to 2a, five hold (q0251, q0277, q0364, q0366,
+q0375); q0304 is lost. Two identical dev runs against the pre-caption DB
+(`dev-reader-301`/`dev-reader-301b`) were row-identical, so the deltas are
+deterministic content effects, not model variance.
