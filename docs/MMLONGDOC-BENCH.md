@@ -393,3 +393,34 @@ remaining deltas are consistent model-behavior flips, not duplicate/content
 defects: the three O-1 builds (dev-reader-301b/301c/301d) differ from each
 other on only two rows (q0713, q1025 — build/extractor noise, and q1025
 matches 2a in the final build).
+
+## Crash-safe, resumable OCR (ticket 302, OCR O-2)
+
+The O-1 OCR phase (~8 min on corpus25) was the long pole of a `--ocr` ingest
+and was not crash-safe: OCR chunks were buffered in RAM and committed only at
+the end of the phase, so a power cut during OCR left the DB with no usable
+OCR state, and a deadline stop marked its leftover images `skipped` (never
+retried). O-2 commits each file's finished OCR work (chunks, FTS5 rows,
+`files.n_chunks`/`status`, the file card, the image note, the `ord`
+renumber) as one atomic commit the moment that file completes, so a crash or
+a deadline stop on a later file cannot lose earlier work; a deadline
+(`--ocr-deadline-min`, now fractional minutes) leaves the remaining images
+`status='pending'` (never `skipped`) with `meta ocr_complete='0'`, and the
+next `--ocr` run resumes them through the existing pending-images path. The
+per-file queue is priority-ordered — files with zero text chunks first, then
+`pdf_scan_page`, then `pdf_image`/media — and the incremental-reuse path no
+longer zeroes `chunk.ocr_confidence` (it re-wrote the stored value as NULL,
+losing the recorded per-line confidence). Measured on corpus25 (25 PDFs,
+RapidOCR, this node): one uninterrupted `--ocr` run took 449 s (387 images
+read, 2 skipped, 7 unread; 4,135 chunks, 522 OCR); a run stopped by a
+1-minute OCR deadline took 81 s — the deadline landed inside the first
+(zero-chunk) file, so its ~65 in-flight reads rolled back atomically (0 OCR
+chunks committed, all 393 images still `pending`) and the resume run
+re-OCR'd the corpus (387 read, 432 s); total 513 s vs 449 s uninterrupted,
+the ~64 s delta being the in-flight file redone, which a longer deadline
+would have preserved as committed files. The resumed DB equals the
+uninterrupted run exactly: 4,135 chunks (522 OCR), the same sha256 set of
+chunk texts, the same per-file OCR counts, the same image statuses, and the
+same `ocr_confidence` distribution (522 values, 0.815–1.000). (`.zip` member
+streaming and the persistent per-hash OCR cache are a later ticket, out of
+O-2 scope.)
