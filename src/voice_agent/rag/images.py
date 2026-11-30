@@ -28,6 +28,39 @@ VECTOR_PAGE_CHARS_MAX = 300  # sparse-text budget for vector-dominant pages
 VECTOR_COVERAGE_MIN = 0.50  # min page-area share covered by a single object
 SPARSE_VECTOR_COUNT_MIN = 50  # small vector objects marking a vector-outline page
 
+# Embedded-image hygiene (ticket 301 / O-1): the old code OCR'd every embedded
+# image as a whole 72-dpi page render, so a page with 22 images was rendered
+# and OCR'd 22 times. Crops come from a page render at IMAGE_RENDER_DPI;
+# images too small to carry content are not listed at all.
+IMAGE_RENDER_DPI = 200  # dpi of the page render that pdf_image crops come from
+IMAGE_MIN_AREA_FRAC = 0.08  # skip images covering < 8% of the page area
+IMAGE_MIN_RENDER_PX = 150  # skip when the rendered crop is < 150 px on its short side
+IMAGE_LOGO_MIN_PAGES = 3  # identical bytes on >= 3 pages of one PDF = a logo
+
+# Page-level OCR fallback (ticket 301b). A page whose native text layer is
+# sparse and that carries at least one embedded image is a *figure page*:
+# its content lives in the pixels, and per-image crops structurally miss the
+# captions / inter-figure text that sit OUTSIDE the object bounds (corpus25
+# evidence: 2305.13186v3 p.24 "Figure 11:" sits ~206 pt below the nearest
+# image bounds, p.27 "Figure 14:" ~480 pt below; p.25/p.26 captions are wider
+# than the image + side pad and get cut). Such a page gets ONE whole-page
+# OCR (kind "pdf_page") instead of N crops — the exact content the pre-O-1
+# whole-page renders carried, stored exactly once (no duplicates). Likewise,
+# when the embedded objects cover most of the page, one whole-page render is
+# a superset of the crops at equal cost (the gaps between subfigures are
+# captured too). Logo-only pages never qualify (logo dedupe wins).
+PAGE_LEVEL_SPARSE_CHARS = 1500  # "little native text" for a figure page
+PAGE_LEVEL_COVER_FRAC = 0.50  # crops cover this share of the page area
+
+
+# Identical bytes on >= IMAGE_LOGO_MIN_PAGES pages of the same PDF are running
+# logos/watermarks.
+_BoundsPt = tuple[float, float, float, float] | None
+# (idx, px_w, px_h, nbytes, sha256, bounds_pt, area_frac)
+_ImgRec = tuple[int, int, int, int, str, _BoundsPt, float]
+# (page_num, needs_ocr, page_w, page_h, native_chars, image records)
+_PageRec = tuple[int, bool, float, float, int, list[_ImgRec]]
+
 
 @dataclass(frozen=True)
 class ImageRef:
@@ -38,6 +71,10 @@ class ImageRef:
     h: int
     nbytes: int
     sha256: str
+    # pdf_image only: the object's bounds (x0, y0, x1, y1) in PDF points
+    # (bottom-left origin) and the page-area share it covers; unknown = None/0.
+    bounds: _BoundsPt = None
+    area_frac: float = 0.0
 
 
 def _get_image_dims(raw: bytes) -> tuple[int, int]:
@@ -128,6 +165,23 @@ def _bounds_area_pt2(obj: object) -> float:
         return 0.0
 
 
+def _rendered_short_side_px(
+    bounds: tuple[float, float, float, float] | None, page_w: float, page_h: float
+) -> int:
+    """Short side of the object's crop when the page is rendered at
+    IMAGE_RENDER_DPI (the dpi ``ocr.extract_image_bytes`` renders pdf_image
+    crops from). Unknown bounds -> 0 (caller must then fall back to its own
+    size rule)."""
+    if bounds is None:
+        return 0
+    x0, y0, x1, y1 = bounds
+    scale = IMAGE_RENDER_DPI / 72.0
+    short = min(max(0.0, x1 - x0), max(0.0, y1 - y0)) * scale
+    if short <= 0:
+        return 0
+    return int(short)
+
+
 def _text_stats(text: str) -> tuple[int, float, float]:
     """(alpha_chars, printable_alnum_ratio, nonprintable_share)."""
     non_space = [c for c in text if not c.isspace()]
@@ -172,11 +226,14 @@ def list_pdf_images(
         doc = pdfium.PdfDocument(path)
         try:
             num_pages = len(doc)
+            # Pass 1: per-page stats + image records (no raw bytes kept), and a
+            # whole-document map of image sha256 -> set of pages (logo detection).
+            pages: list[_PageRec] = []
+            hash_pages: dict[str, set[int]] = {}
             for page_idx in range(num_pages):
                 page_num = page_idx + 1
                 page_w, page_h = 612.0, 792.0
-                # (idx, raw_bytes, px_w, px_h, bounds_area_pt2)
-                page_data: list[tuple[int, bytes, int, int, float]] = []
+                page_imgs: list[_ImgRec] = []
                 n_vector = 0
                 max_image_frac = 0.0
                 max_vector_frac = 0.0
@@ -198,7 +255,21 @@ def list_pdf_images(
                                 try:
                                     raw_data = bytes(obj.get_data())  # type: ignore[union-attr]
                                     pw, ph = obj.get_px_size()  # type: ignore[union-attr]
-                                    page_data.append((idx, raw_data, pw, ph, _bounds_area_pt2(obj)))
+                                    try:
+                                        b = obj.get_bounds()  # type: ignore[union-attr]
+                                        bounds: tuple[float, float, float, float] | None = (
+                                            float(b[0]),
+                                            float(b[1]),
+                                            float(b[2]),
+                                            float(b[3]),
+                                        )
+                                    except Exception:
+                                        bounds = None
+                                    h = hashlib.sha256(raw_data).hexdigest()
+                                    page_imgs.append(
+                                        (idx, pw, ph, len(raw_data), h, bounds, area_frac)
+                                    )
+                                    hash_pages.setdefault(h, set()).add(page_num)
                                 except Exception:
                                     pass
                             elif not is_text:
@@ -212,7 +283,6 @@ def list_pdf_images(
                 text_known = page_texts is not None
                 text = (page_texts or {}).get(page_num, "") if text_known else ""
                 tchars = len(text) if text_known else (text_chars_by_page or {}).get(page_num, 0)
-                page_area = page_w * page_h
                 full_page_image = max_image_frac >= 0.5
                 needs_ocr = tchars < SCAN_MIN_CHARS and full_page_image
                 if text_known and not needs_ocr:
@@ -227,6 +297,16 @@ def list_pdf_images(
                             )
                         elif tchars < VECTOR_PAGE_CHARS_MAX:
                             needs_ocr = max_vector_frac >= VECTOR_COVERAGE_MIN
+                pages.append((page_num, needs_ocr, page_w, page_h, tchars, page_imgs))
+
+            # Identical bytes on >= IMAGE_LOGO_MIN_PAGES pages of the same PDF
+            # are running logos/watermarks: skip them everywhere (the old
+            # per-image sha dedupe could not catch whole-page re-renders of
+            # them, because each page's render was a different image).
+            logos = {h for h, ps in hash_pages.items() if len(ps) >= IMAGE_LOGO_MIN_PAGES}
+
+            # Pass 2: emit refs in page order.
+            for page_num, needs_ocr, page_w, page_h, tchars, page_imgs in pages:
                 if needs_ocr:
                     scan_h = hashlib.sha256(
                         f"scan:{rel_key}:{page_num}:{file_sha256}".encode()
@@ -242,26 +322,68 @@ def list_pdf_images(
                             sha256=scan_h,
                         )
                     )
-                else:
-                    seen: set[str] = set()
-                    for idx, raw_data, pw, ph, _area_pt2 in page_data:
-                        if pw < MIN_SIDE_PX and ph < MIN_SIDE_PX:
-                            continue
-                        h = hashlib.sha256(raw_data).hexdigest()
-                        if h in seen:
-                            continue
+                    continue
+                # Per-image crops (subject to the O-1 hygiene filters) and the
+                # page-level fallback decision (ticket 301b): a figure page
+                # (sparse native text + at least one non-logo image) or a page
+                # whose images cover most of the area gets ONE whole-page OCR
+                # (kind "pdf_page") instead of N crops, so the captions and
+                # inter-figure text outside the object bounds are captured and
+                # the page's text is stored exactly once.
+                listed: list[ImageRef] = []
+                seen: set[str] = set()
+                has_figure = False
+                cover = 0.0
+                for idx, pw, ph, nbytes, h, bounds, area_frac in page_imgs:
+                    if pw < MIN_SIDE_PX and ph < MIN_SIDE_PX:
+                        continue
+                    if h in logos:
+                        continue
+                    if h not in seen:
                         seen.add(h)
-                        refs.append(
-                            ImageRef(
-                                rel_key=rel_key,
-                                locator=f"page {page_num} / image {idx}",
-                                kind="pdf_image",
-                                w=pw,
-                                h=ph,
-                                nbytes=len(raw_data),
-                                sha256=h,
-                            )
+                        has_figure = True
+                        cover = min(1.0, cover + area_frac)
+                    if area_frac < IMAGE_MIN_AREA_FRAC:
+                        continue
+                    # Rendered-size skip only when bounds are known (otherwise
+                    # ocr.py would crop-fall back to the whole page).
+                    if (
+                        bounds is not None
+                        and _rendered_short_side_px(bounds, page_w, page_h) < IMAGE_MIN_RENDER_PX
+                    ):
+                        continue
+                    listed.append(
+                        ImageRef(
+                            rel_key=rel_key,
+                            locator=f"page {page_num} / image {idx}",
+                            kind="pdf_image",
+                            w=pw,
+                            h=ph,
+                            nbytes=nbytes,
+                            sha256=h,
+                            bounds=bounds,
+                            area_frac=area_frac,
                         )
+                    )
+                if (has_figure and tchars < PAGE_LEVEL_SPARSE_CHARS) or (
+                    cover >= PAGE_LEVEL_COVER_FRAC
+                ):
+                    pl_h = hashlib.sha256(
+                        f"pagelevel:{rel_key}:{page_num}:{file_sha256}".encode()
+                    ).hexdigest()
+                    refs.append(
+                        ImageRef(
+                            rel_key=rel_key,
+                            locator=f"page {page_num}",
+                            kind="pdf_page",
+                            w=int(page_w),
+                            h=int(page_h),
+                            nbytes=0,
+                            sha256=pl_h,
+                        )
+                    )
+                else:
+                    refs.extend(listed)
         finally:
             doc.close()
     except Exception:
