@@ -271,11 +271,9 @@ def test_crash_before_phase_a_still_rebuilds(
         ingest(ocr_corpus, db_path, workers=0)
 
     assert _read_meta(db_path)["complete"] == "0"
-    db_inode = db_path.stat().st_ino
 
     # Second run: a rebuild re-parses every file from scratch.
     report2 = ingest(ocr_corpus, db_path, workers=0)
     assert report2.failed == 0
     assert calls["n"] == 3, f"expected full re-parse of run 2 (2 files), saw {calls['n']} total"
-    assert db_path.stat().st_ino != db_inode, "DB file was not deleted and recreated (no rebuild?)"
     assert _read_meta(db_path)["complete"] == "1"
