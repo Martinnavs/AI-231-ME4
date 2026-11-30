@@ -378,7 +378,13 @@ class TestIngestResume:
         assert ords == expected, f"ord not contiguous: {ords}"
 
     def test_crash_safety_complete_zero(self, fixtures: dict[str, Path], tmp_path: Path) -> None:
-        """Crash during resume leaves complete=0; third run completes correctly."""
+        """Crash after Phase A+FTS (no OCR) leaves a usable DB; next run resumes, no rebuild.
+
+        Pre-fix, every crash left complete=0 and the next run wiped the DB.
+        Once Phase A and the FTS build are durable the DB is marked usable
+        before the (possibly absent) OCR phase, so only a crash before Phase A
+        completes still forces a rebuild (see test_ingest_ocr_crash.py).
+        """
         crash_dir = tmp_path / "crash_src"
         crash_dir.mkdir()
 
@@ -390,12 +396,13 @@ class TestIngestResume:
         ingest(crash_dir, db)
         meta1 = _read_meta(db)
         assert meta1["complete"] == "1"
+        created_at = meta1["created_at"]
 
         # Touch a file to trigger re-parse on second run
         time.sleep(0.05)
         (crash_dir / "file_0.txt").write_text("Modified content.\n")
 
-        # Second run: simulate crash (monkeypatch _update_meta to raise on complete=True)
+        # Second run: simulate crash at the final meta update (after Phase A+FTS)
         from voice_agent.rag import ingest as ingest_mod  # noqa: F811
 
         original_update = ingest_mod._update_meta
@@ -414,14 +421,17 @@ class TestIngestResume:
         finally:
             monkey.undo()
 
+        # Phase A + FTS were durable before the crash: the DB is marked usable.
         meta2 = _read_meta(db)
-        assert meta2["complete"] == "0", "crash should leave complete=0"
+        assert meta2["complete"] == "1", "post-Phase-A crash must leave the DB usable"
 
-        # Third run completes
+        # Third run: incremental resume (no rebuild), completes.
         report3 = ingest(crash_dir, db)
         meta3 = _read_meta(db)
         assert meta3["complete"] == "1"
+        assert meta3["created_at"] == created_at, "post-Phase-A crash must not trigger a rebuild"
         assert report3.failed == 0
+        assert report3.ok == 4
 
 
 class TestIngestCLI:

@@ -77,6 +77,8 @@ class _MetaInfo:
     tokenizer: str
     table_headers: str = "legacy"
     plain_fallback: str = "0"
+    # "" on DBs written before the crash-safe OCR flag existed.
+    ocr_complete: str = ""
 
 
 def _create_schema(conn: sqlite3.Connection) -> None:
@@ -771,6 +773,9 @@ def ingest(
             else:
                 retriever.build(zip_chunks)
 
+            # Crash-safety: Phase A + FTS are durable; make the DB usable now so a
+            # power cut during the long OCR phase does not force a full rebuild.
+            _mark_ocr_state(conn, ocr_run=ocr_run, started=True)
             if ocr_run:
                 _run_ocr_phase(
                     conn,
@@ -780,6 +785,7 @@ def ingest(
                     ocr_deadline_s=ocr_deadline_min * 60,
                     raw_root=src,
                 )
+                _mark_ocr_state(conn, ocr_run=True, started=False)
 
             retriever.close()
 
@@ -1213,6 +1219,10 @@ def ingest(
         else:
             retriever.build(all_chunks)
 
+        # Crash-safety: Phase A + FTS are durable; make the DB usable now so a
+        # power cut during the long OCR phase does not force a full rebuild.
+        # Pending images survive and the next run resumes them (no wipe).
+        _mark_ocr_state(conn, ocr_run=ocr_run, started=True)
         # OCR phase-2
         if ocr_run:
             _run_ocr_phase(
@@ -1223,6 +1233,7 @@ def ingest(
                 ocr_deadline_s=ocr_deadline_min * 60,
                 raw_root=src,
             )
+            _mark_ocr_state(conn, ocr_run=True, started=False)
 
         retriever.close()
 
@@ -1289,6 +1300,7 @@ def _load_manifest(out: Path) -> tuple[_MetaInfo | None, dict[str, Any] | None]:
                 tokenizer=meta_dict.get("tokenizer", ""),
                 table_headers=meta_dict.get("table_headers", "legacy"),
                 plain_fallback=meta_dict.get("plain_fallback", "0"),
+                ocr_complete=meta_dict.get("ocr_complete", ""),
             )
             return meta, files
         finally:
@@ -1304,6 +1316,32 @@ def _update_meta(
     conn.execute("UPDATE meta SET value = ? WHERE key = 'complete'", (complete_val,))
     conn.execute("UPDATE meta SET value = ? WHERE key = 'fts_optimized'", (str(fts_optimized),))
     conn.commit()
+
+
+def _set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    """Upsert one meta row; used to make the DB durable before the long OCR phase."""
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+    conn.commit()
+
+
+def _mark_ocr_state(conn: sqlite3.Connection, *, ocr_run: bool, started: bool) -> None:
+    """Crash-safety meta around the OCR phase (additive; old readers ignore it).
+
+    ``started=True``: Phase A + FTS are done — mark the DB usable
+    (``complete='1'``) and, if OCR was requested, flag pending OCR work
+    (``ocr_complete='0'`` while images are still pending). A power cut during
+    OCR then leaves a usable, resumable DB instead of one the next run
+    deletes. ``started=False``: the OCR phase finished (or its deadline left
+    nothing pending) — ``ocr_complete='1'``.
+    """
+    _set_meta(conn, "complete", "1")
+    if not ocr_run:
+        return
+    if started:
+        pending = conn.execute("SELECT COUNT(*) FROM images WHERE status = 'pending'").fetchone()[0]
+        _set_meta(conn, "ocr_complete", "0" if pending else "1")
+    else:
+        _set_meta(conn, "ocr_complete", "1")
 
 
 def main(argv: list[str] | None = None) -> int:
