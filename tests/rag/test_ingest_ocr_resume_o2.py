@@ -250,6 +250,51 @@ def test_deadline_pause_resume_matches_full_run(
     )
 
 
+# ---- 3. incremental re-ingest keeps ocr_confidence ----------------------------
+
+
+def test_incremental_keeps_ocr_confidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "notes.txt").write_text("Meeting notes from November 18, 2026.\n", encoding="utf-8")
+    (src / "pic.png").write_bytes(_noise_png(300, 220))
+    db = tmp_path / "ingest.db"
+
+    _fake_engine_on(monkeypatch)
+    from voice_agent.rag import ocr as ocr_mod
+
+    monkeypatch.setattr(
+        ocr_mod,
+        "run_ocr",
+        lambda img, kind="": ("Invoice total 4417 pesos", 0.87, [0.87]),
+    )
+
+    ingest(src, db, workers=0, ocr_run=True)
+
+    def confs() -> list[float]:
+        conn = sqlite3.connect(str(db))
+        conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        rows = [
+            r[0]
+            for r in conn.execute(
+                "SELECT ocr_confidence FROM chunk_data WHERE converter = 'ocr' ORDER BY ord"
+            )
+        ]
+        conn.close()
+        return rows
+
+    first = confs()
+    assert first and all(c == 0.87 for c in first), "OCR run must store its confidence"
+
+    # Incremental re-ingest (everything unchanged, no OCR): the reuse path
+    # must keep ocr_confidence (it was zeroed there before ticket 302).
+    ingest(src, db, workers=0)
+    second = confs()
+    assert second == first == [0.87] * len(first), (
+        f"incremental re-ingest zeroed ocr_confidence: {second}"
+    )
+
+
 # ---- 4. queue order: zero-chunk first, then pdf_scan_page, then pdf_image -----
 
 

@@ -1162,7 +1162,9 @@ def ingest(
                             chunk.sheet,
                             chunk.canonical_sha256,
                             chunk.converter,
-                            None,
+                            # keep OCR chunks' confidence on incremental reuse
+                            # (ticket 302; was zeroed here before)
+                            chunk.ocr_confidence,
                         ),
                     )
                     global_ord += 1
