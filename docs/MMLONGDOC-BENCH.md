@@ -233,14 +233,16 @@ it, never replacing it, and it keeps the official denominators so the two
 numbers stay comparable.
 
 - **Rules** (each named after the row that motivated it): `unit_comma_strip`
-  (q1022: "$41,190 million" == 41190 — currency, thousands separators and
-  trailing unit words stripped before the numeric compare), `acronym_parens`
-  (q0996: "NTIC" matches "… (NTIC)"), `x_times` (q0985: U+00D7 and "x"
-  normalized), `assignment_match` (q1060: lists matched order-insensitively by
-  best-pair assignment, article-insensitive, a generic suffix like "County"
-  dropped/added scores 1.0), `float_list_tolerance` (q0642: number lists
-  matched with rel_tol 0.01). A row no rule touches scores exactly the
-  official value; the per-row `clean_rules` list records which rules fired.
+  (q1022: currency and thousands separators stripped before the numeric
+  compare; scale markers — unit words and % — compared SCALE-AWARE, ticket
+  321, see the paragraph below), `acronym_parens` (q0996: "NTIC" matches
+  "… (NTIC)"), `x_times` (q0985: U+00D7 and "x" normalized), `assignment_match`
+  (q1060: lists matched order-insensitively by best-pair assignment; a
+  per-item 1.0 requires exact contiguous word containment with only explicit
+  safe suffix/prefix tokens as the delta — ticket 321), `float_list_tolerance`
+  (q0642: number lists matched with rel_tol 0.01, scale-aware — ticket 321).
+  A row no rule touches scores exactly the official value; the per-row
+  `clean_rules` list records which rules fired.
 - **Gold overrides** (`eval/mmlongdoc/gold_overrides.json`, versioned, every
   entry carries a `reason` and a `source`): the upstream gold errors the review
   found — `corrected_gold` for q0380 (100× lac error), q0822 (cities listed as
@@ -255,10 +257,12 @@ numbers stay comparable.
   (rules + the versioned overrides), with the flipped rows and their rules.
 - **Unanswerable strata** (diagnostic partition, first match wins; the
   `zero_chunk_pdf` set is the corpus docs with no text chunks, read from the
-  DB via `score --db`): `clean_refusal` (the model said not answerable — the
-  headline unanswerable accuracy), `zero_chunk_pdf` (the gold document has no
-  text in the DB — structural), `timeout_or_error` (status error/timeout or no
-  answer line), `answered` (a genuine miss). The other three are reported
+  DB via `score --db`): `clean_refusal` (the model said not answerable after
+  the lane actually ran — `calls > 0`, carried from the run row; the headline
+  unanswerable accuracy), `produced_nothing` (ticket 321: the lane produced
+  nothing, `calls == 0`), `zero_chunk_pdf` (the gold document has no text in
+  the DB — structural), `timeout_or_error` (status error/timeout or no answer
+  line), `answered` (a genuine miss). The non-refusal strata are reported
   beside the headline, never folded into it.
 - **`--doc-scoped`** (run + score, ticket 278): the official task is one PDF
   per question, so a doc-scoped run restricts every question's retrieval to
@@ -271,6 +275,45 @@ numbers stay comparable.
   `tokens_out`, `budget_s`; and the score header prints the run's **real**
   answerer/extractor/model (read from the rows; Gemini rows say Gemini with
   the model and thinking level) instead of a hardcoded backend.
+
+**Ticket 321 (trustworthy shadow metric, critique A6 / flaw 5)**: the two
+numeric-crediting rules became scale-aware and conservative — the old
+strip-without-scaling let 1000× errors pass (the vendored official rules stay
+byte-identical; only the shadow metric changed). `unit_comma_strip` now
+compares AFTER parsing scale markers (thousand/million/billion/trillion/
+crore/lakh/lac/%): a unit word on both sides requires the SAME unit
+(`41 billion` ≠ `41 million`, `5 lakh` ≠ `5 crore`), and a marker on exactly
+one side credits only when the numbers agree after SCALING the marked side
+(`$41,190 million` = 4.119e10 must NOT match 41190, while `5 million` ==
+`5000000` and `5%` == `0.05`). The official percent-candidate rows tighten by
+design (clean may sit BELOW the official on `5%` vs `5`); the official
+headline is never touched. `assignment_match` no longer credits any 4+-char
+word-boundary substring at 1.0: a per-item 1.0 requires the shorter item to
+be an exact contiguous word run inside the longer, with only explicit safe
+suffix/prefix tokens (legal/geographic suffixes like `County`/`Inc.`/`Ltd`,
+plus list-number tokens) as the delta and ≥80% coverage of the longer's
+non-safe tokens. The refusal stratum split by the lane's `calls`
+(`clean_refusal` vs `produced_nothing`) is described in the strata bullet
+above. Before extraction the wholedoc lane's citation lead on spoken answers
+(`As per <file>: `, `From your <stem> document:`) is stripped — the raw
+spoken line stays in the run/score record — so the short-verbatim shortcut
+and the extractor see the answer, not the lead. The new `sheet-grade`
+subcommand emits `out/mmlongdoc/grade-40.md`: a seeded 40-row ANSWERED sample
+(question, gold, spoken, the extracted answer, official + clean scores) with
+an EMPTY `human:` line per row — the orchestrator grades, the script does
+not. Re-scoring the four dev runs with the fixed scorer reusing the stored
+extractions (official re-verified identical, 0 mismatches) drops the strict
+headline — 2a 0.3732→0.3124, 301d 0.3610→0.3002, faithful 0.1900→0.1778,
+gemini-low-full109 0.4372→0.4235 — and the only rows that flip are the
+expected ones: q1022 in all four runs (the A6 case: 4.119e10 ≠ 41190), the
+`X%`-vs-`X` tightenings q0277/q0366/q1039 (2a/301d: the model spoke "3",
+"2.4", "30.3" against gold "3%", "2.4%", "30.3%"), and q1060 (2a/301d: the
+near-verbatim list items no longer get substring credit — differences are a
+leading article, parenthetical clauses and centers/center, not safe
+suffixes). The direction is deliberately conservative: the clean metric no
+longer over-credits scale errors, and it now under-credits answers whose
+units do not literally match the gold, which is why those rows are exactly
+the "partial" candidates for the 40-row human-grading sheet.
 
 ## Retrieval file-match (ticket 279, wholedoc T2)
 
