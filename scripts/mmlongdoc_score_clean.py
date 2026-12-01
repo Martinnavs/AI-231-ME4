@@ -37,9 +37,12 @@ Rules (each named after the row that motivated it, Reconvene E section 2):
    by best-pair assignment instead of the official ``sorted()``+``zip()``,
    which misaligns the moment an article shifts the sort order ("the purchase
    price..." vs "purchase price..."). Items are article-insensitive (a leading
-   a/an/the is ignored) and an item that is a word-boundary substring of the
-   other (one side dropped/added a generic suffix like "County" or a list
-   number like "6. ") scores 1.0. The list score is the min of the assigned
+   a/an/the is ignored) and an item that is the other item minus only explicit
+   safe tokens (a generic suffix like "County" / "Inc." / "Ltd" or a list
+   number like "6. ", the shorter side still covering >= 80% of the longer
+   side's non-safe tokens) scores 1.0 (ticket 321 item 2: the old rule
+   credited ANY 4+ char word-boundary substring, so "United States" matched
+   "United States Steel"). The list score is the min of the assigned
    pair scores, the same min(ANLS) aggregation as the official.
 5. ``float_list_tolerance`` (q0642) - when every element on both sides is a
    number, the lists are matched (order-insensitively) with
@@ -270,19 +273,80 @@ def _boundary(haystack: str, needle: str) -> bool:
         start = i + 1
 
 
+#: Rule 4 (ticket 321 item 2): the generic, low-information tokens that may
+#: differ between an item pair and still earn the 1.0 substring credit -
+#: legal/geographic suffixes in the 'County' / 'Inc.' / 'Ltd' style (q0822).
+SAFE_ITEM_TOKENS = frozenset(
+    {
+        "county",
+        "inc",
+        "ltd",
+        "llc",
+        "pllc",
+        "plc",
+        "corp",
+        "corporation",
+        "co",
+        "company",
+        "incorporated",
+    }
+)
+_SAFE_NUM_TOKEN_RE = re.compile(r"[0-9]{1,3}")
+
+
+def _safe_item_token(token: str) -> bool:
+    """A safe token: one of the explicit generic suffix words, or a
+    list-number token like '6' / '2)' (the 'list number like 6. ' prefix of
+    the old rule 4 motivation, q0140). Dots/parens carry no meaning here."""
+    t = token.rstrip(".):")
+    return bool(t) and (t in SAFE_ITEM_TOKENS or _SAFE_NUM_TOKEN_RE.fullmatch(t) is not None)
+
+
+def _safe_suffix_credit(shorter: str, longer: str) -> bool:
+    """Rule 4 (ticket 321 item 2): the 1.0 substring credit, restricted. The
+    shorter item is credited against the longer one only when the longer
+    item is the shorter item plus ONLY explicit safe tokens (a generic
+    suffix like 'County' / 'Inc.' / 'Ltd', or a list-number prefix like
+    '6.') AND the shorter side still covers at least 80% of the longer
+    side's non-safe tokens. The old rule credited ANY 4+ char word-boundary
+    substring, so 'United States' matched 'United States Steel' and 'east'
+    matched a full phrase (critique A6 / flaw 5)."""
+    short = re.findall(r"[0-9a-z]+", shorter)
+    long = re.findall(r"[0-9a-z]+", longer)
+    if not short or not long or len(short) > len(long):
+        return False
+    idx = None
+    for i in range(len(long) - len(short) + 1):
+        if long[i : i + len(short)] == short:
+            idx = i
+            break
+    if idx is None:
+        return False
+    extra = long[:idx] + long[idx + len(short) :]
+    if any(not _safe_item_token(t) for t in extra):
+        return False
+    core = [t for t in long if not _safe_item_token(t)]
+    if not core:
+        return False
+    return len(short) / len(core) >= 0.8
+
+
 def item_score(official: Any, gold_item: str, pred_item: str) -> float:
     """One list-item pair (rule 4): official ANLS on the official-cleaned,
-    x-normalized, article-stripped items, or 1.0 when one item is a
-    word-boundary substring of the other (>= 4 chars: a generic suffix like
-    'County' or a list number like '6. ' was dropped/added - q0822, q0140)."""
+    x-normalized, article-stripped items, or 1.0 when one item is the other
+    minus only explicit safe tokens (a generic suffix like 'County' /
+    'Inc.' / 'Ltd' or a list number like '6. ', the shorter side still
+    covering >= 80% of the longer side's non-safe tokens - q0822, q0140;
+    ticket 321 item 2 replaced the old any-4+-char-substring credit, which
+    let 'United States' match 'United States Steel')."""
     g = strip_articles(norm_text(official.get_clean_string(gold_item)))
     p = strip_articles(norm_text(official.get_clean_string(pred_item)))
     if g and p:
         if g == p:
             return 1.0
-        if len(g) >= 4 and _boundary(p, g):
+        if len(g) >= 4 and _boundary(p, g) and _safe_suffix_credit(g, p):
             return 1.0
-        if len(p) >= 4 and _boundary(g, p):
+        if len(p) >= 4 and _boundary(g, p) and _safe_suffix_credit(p, g):
             return 1.0
     return float(official.anls_compute(g, p))
 

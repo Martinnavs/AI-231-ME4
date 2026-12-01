@@ -246,6 +246,42 @@ def test_assignment_match_negative() -> None:
     assert score < 1.0
 
 
+# --- rule 4 (ticket 321 item 2): substring credit restricted to safe tokens ----
+def test_substring_credit_safe_suffix_and_list_number_prefix() -> None:
+    # the motivating q0822 pattern: a generic 'County' suffix dropped/added
+    gold = ["Hamilton", "Lucas"]
+    pred = ["Hamilton County", "Lucas County"]
+    score, rules = _clean(gold, pred, "List")
+    assert score == 1.0 and "assignment_match" in rules
+    # 'Inc.' / 'Ltd' style suffixes (the shorter side is the longer minus
+    # the safe suffix)
+    score, _ = _clean(["Acme Inc."], ["Acme"], "List")
+    assert score == 1.0
+    score, _ = _clean(["Acme"], ["Acme Ltd"], "List")
+    assert score == 1.0
+    # a list-number prefix (the old rule 4 motivation, q0140; the boundary
+    # check requires whitespace, so the dotted "6." form is unchanged from
+    # the old behavior - ANLS partial credit)
+    score, _ = _clean(["Hamilton"], ["6 Hamilton"], "List")
+    assert score == 1.0
+
+
+def test_substring_credit_rejects_non_safe_extra_tokens() -> None:
+    # the critique A6 false positives: an INFORMATIVE extra word is no longer
+    # credited (the old any-4+-char-substring rule scored these 1.0)
+    assert scc.item_score(OFFICIAL, "United States", "United States Steel") < 1.0
+    assert scc.item_score(OFFICIAL, "United States Steel", "United States") < 1.0
+    assert scc.item_score(OFFICIAL, "east", "east hampton county") == 0.0
+    assert scc.item_score(OFFICIAL, "2023", "2023 annual report") == 0.0
+    # and at list level: the min pair score keeps the list below 1.0
+    score, _ = _clean(["United States"], ["United States Steel"], "List")
+    assert score < 1.0
+    score, _ = _clean(["Hamilton"], ["Hamilton County Steel"], "List")
+    assert score < 1.0
+    # an equal item is unaffected
+    assert scc.item_score(OFFICIAL, "2023", "2023") == 1.0
+
+
 # --- rule 5: float-list tolerance rel_tol 0.01 (q0642) ------------------------------
 def test_float_list_tolerance_positive() -> None:
     # q0642: each value within 0.15% of the gold
