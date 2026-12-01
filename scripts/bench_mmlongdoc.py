@@ -63,6 +63,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -1604,6 +1605,29 @@ def extract_from_spoken(transport: Any, model: str, question: str, spoken: str) 
 #: said "Not answerable").
 EXTRACTOR_SHORT_MAX_CHARS = 15
 
+#: Ticket 321 item 4: the wholedoc lane prefixes its spoken answer with a
+#: citation lead ("As per <file>: " / "From your <stem> document: "). The
+#: lead is stripped before the short-verbatim shortcut and before the
+#: extraction (the raw spoken line stays in the run/score record): it made
+#: the extractor error rates incomparable across runs (critique flaw 5e: it
+#: fired on 46/100 rows of dev-gemini-low-full109 vs 0/109 of
+#: dev-reader-2a, which always prefixed its answers with the lead).
+CITATION_LEAD_AS_PER_RE = re.compile(r"^as per\s+[^:]{1,120}?:\s*", re.IGNORECASE)
+CITATION_LEAD_FROM_YOUR_RE = re.compile(r"^from your\s+.{1,120}?document:\s*", re.IGNORECASE)
+
+
+def strip_citation_lead(text: Any) -> str:
+    """Ticket 321 item 4: strip a leading citation lead from the spoken
+    answer ("As per <file>: " or "From your <stem> document:") so the
+    extraction is the answer itself. Applied before the short-verbatim
+    shortcut and before the relay extraction. Never raises; text without a
+    lead is returned stripped but otherwise unchanged; a lead with nothing
+    after it returns the empty string (the row has no spoken answer)."""
+    t = str(text or "").strip()
+    t = CITATION_LEAD_AS_PER_RE.sub("", t).strip()
+    t = CITATION_LEAD_FROM_YOUR_RE.sub("", t).strip()
+    return t
+
 
 def extract_for_row(
     row: Mapping[str, Any], transport: Any | None, model: str
@@ -1612,18 +1636,21 @@ def extract_for_row(
     nothing spoken in docs-only mode: the honest extraction is 'Not answerable',
     with no relay call. Accepted rows go through the Qwen extractor - except a
     short spoken answer (<= EXTRACTOR_SHORT_MAX_CHARS), which is used verbatim
-    with the row's own answer format (the q0639 guard, ticket 281)."""
+    with the row's own answer format (the q0639 guard, ticket 281). The
+    citation lead ("As per <file>: " / "From your <stem> document:", ticket
+    321 item 4) is stripped BEFORE both the short-verbatim shortcut and the
+    relay extraction; a spoken line that is only a lead has no answer."""
+    spoken = ""
     if str(row.get("status")) == "accepted" and row.get("spoken"):
-        spoken = str(row["spoken"]).strip()
+        spoken = strip_citation_lead(row["spoken"])
+    if spoken:
         if len(spoken) <= EXTRACTOR_SHORT_MAX_CHARS:
             return spoken, str(row.get("answer_format") or "String"), "short_verbatim"
         if transport is None:
             raise RuntimeError(
                 f"row {row.get('id')!r} was accepted and spoken but has no transport"
             )
-        ans, fmt = extract_from_spoken(
-            transport, model, str(row.get("question") or ""), str(row["spoken"])
-        )
+        ans, fmt = extract_from_spoken(transport, model, str(row.get("question") or ""), spoken)
         return ans, fmt, "qwen"
     return NOT_ANSWERABLE, "String", f"lane:{row.get('status')}"
 

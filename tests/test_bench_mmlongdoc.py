@@ -436,6 +436,74 @@ def test_short_spoken_answer_is_used_verbatim_without_a_relay_call() -> None:
     assert len(t2.payloads) == 1
 
 
+# --- ticket 321 item 4: the citation-lead strip ------------------------------------
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("As per 698bba535087fa9a7f9009e172a7f763.pdf: 2", "2"),
+        ("As per NIKE_2021_10K.pdf: The answer is 10.", "The answer is 10."),
+        ("as per x.pdf: 5", "5"),  # case-insensitive
+        ("As per 2303.05039v2.pdf: 990.48", "990.48"),
+        ("As per Guide-for-international-students-web.pdf: Chapter 2", "Chapter 2"),
+        ("From your NIKE 2021 10K document: 42", "42"),
+        ("From your report document: The total is 5.", "The total is 5."),
+        ("No citation lead at all.", "No citation lead at all."),
+        ("As per 2023 data, the value is 5", "As per 2023 data, the value is 5"),  # no colon
+        ("As per x.pdf:", ""),  # lead only: the row has no spoken answer
+        ("", ""),
+    ],
+    ids=lambda v: str(v).replace(" ", "_")[:40],
+)
+def test_strip_citation_lead(raw: str, want: str) -> None:
+    assert bm.strip_citation_lead(raw) == want
+
+
+def test_citation_lead_stripped_before_the_short_verbatim_shortcut() -> None:
+    # q0141-shaped row: the spoken line is only a lead + a short answer; the
+    # strip makes it short-verbatim (no relay call, the row's own format)
+    row = {
+        "id": "q0141",
+        "status": "accepted",
+        "spoken": "As per efd88e41c5f2606c57929cac6c1c0605.pdf: 2",
+        "question": "q?",
+        "answer_format": "Int",
+    }
+    extracted, fmt, extractor = bm.extract_for_row(row, None, "model")
+    assert (extracted, fmt, extractor) == ("2", "Int", "short_verbatim")
+
+
+def test_citation_lead_stripped_before_the_relay_extraction() -> None:
+    # the relay sees the answer WITHOUT the lead
+    reply = qwen_reply(json.dumps({"extracted_answer": "10", "answer_format": "Integer"}))
+    t = FakeTransport([reply])
+    row = {
+        "id": "q0142",
+        "status": "accepted",
+        "spoken": "As per d.pdf: The answer is 10.",
+        "question": "q?",
+        "answer_format": "Int",
+    }
+    extracted, fmt, extractor = bm.extract_for_row(row, t, "model")
+    assert (extracted, fmt, extractor) == ("10", "Integer", "qwen")
+    content = t.payloads[0]["messages"][-1]["content"]
+    assert "Analysis:The answer is 10." in content
+    assert "As per" not in content
+
+
+def test_spoken_line_that_is_only_a_citation_lead_has_no_answer() -> None:
+    t = FakeTransport([])
+    row = {
+        "id": "q0143",
+        "status": "accepted",
+        "spoken": "As per d.pdf: ",
+        "question": "q?",
+        "answer_format": "Int",
+    }
+    extracted, fmt, extractor = bm.extract_for_row(row, t, "model")
+    assert (extracted, fmt, extractor) == ("Not answerable", "String", "lane:accepted")
+    assert t.payloads == []  # no relay call
+
+
 def test_score_rows_end_to_end_with_fakes() -> None:
     reply = qwen_reply(json.dumps({"extracted_answer": "10", "answer_format": "Integer"}))
     t = FakeTransport([reply])
