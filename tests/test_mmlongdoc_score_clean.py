@@ -69,9 +69,13 @@ def test_score_clean_never_scores_below_untouched_official() -> None:
 
 # --- rule 1: unit/comma/word strip (q1022) ----------------------------------------
 def test_unit_comma_strip_positive() -> None:
-    # q1022: gold 41190 (Float), "$41,190 million" must equal 41190
-    assert _official("41190", "$41,190 million", "Float") == 0.0
-    score, rules = _clean("41190", "$41,190 million", "Float")
+    # the q1022 normalization proper: currency symbols and thousands
+    # separators are stripped before the numeric comparison (the official
+    # get_clean_string strips neither, so the official scores this 0.0)
+    assert _official("41190", "$41,190", "Float") == 0.0
+    score, rules = _clean("41190", "$41,190", "Float")
+    assert score == 1.0 and rules == ["unit_comma_strip"]
+    score, rules = _clean("41190", "$41,190", "Int")
     assert score == 1.0 and rules == ["unit_comma_strip"]
 
 
@@ -79,7 +83,7 @@ def test_unit_comma_strip_negative() -> None:
     # the same normalization must not credit a wrong number (the official
     # Float rule already tolerates rel_tol 0.01, so the negative must be
     # further off than 1%)
-    score, _ = _clean("41190", "$99,999 million", "Float")
+    score, _ = _clean("41190", "$99,999", "Float")
     assert score == 0.0
     score, _ = _clean("41190", "41250", "Int")
     assert score == 0.0
@@ -114,42 +118,46 @@ def test_unit_scale_different_units_do_not_match() -> None:
 
 
 def test_unit_scale_marker_on_one_side_only() -> None:
-    # the marker was dropped on the other side: credit only when the numbers
-    # agree (q1022: "41,190 million" == 41190 - the gold recorded the number
-    # without its unit word)
+    # a scale marker on exactly one side: the numbers must agree AFTER
+    # SCALING the marked side (ticket 321 item 1, critique A6 - the old
+    # strip-without-scaling let "41,190 million" pass as 41190)
     score, _ = _clean("41190", "$41,190 million", "Float")
-    assert score == 1.0
+    assert score == 0.0  # 4.119e10 != 41190
     score, _ = _clean("41190", "$41,190 million", "Int")
-    assert score == 1.0
+    assert score == 0.0
     score, _ = _clean("5", "5 million", "Float")
+    assert score == 0.0  # 5 != 5e6
+    score, _ = _clean("41 million", "41190", "Float")
+    assert score == 0.0
+    # but the ticket's "scale explicit on exactly one side" case: the numbers
+    # agree after scaling
+    score, _ = _clean("5 million", "5000000", "Float")
     assert score == 1.0
-    # but the numbers must agree: "5 million" must NOT match "0.05" (the old
-    # is_float_equal(include_percentage=True) matched it via the *100
-    # candidate)
+    score, _ = _clean("5000000", "5 million", "Float")
+    assert score == 1.0
+    # and the A6 example stays refused: "5 million" must NOT match "0.05"
     score, _ = _clean("5 million", "0.05", "Float")
     assert score == 0.0
     score, _ = _clean("0.05", "5 million", "Float")
     assert score == 0.0
-    score, _ = _clean("41 million", "41190", "Float")
-    assert score == 0.0
 
 
 def test_percent_is_scale_aware_like_the_unit_words() -> None:
-    # "5%" vs "0.05" is the percent twin of "5 million" vs "0.05": the
-    # official percent-candidate match (5% == 0.05) tightens by design - the
-    # clean score may sit below the official on such rows; the official
-    # headline is untouched
+    # % behaves like the unit words: the marked side is scaled before the
+    # comparison, so "5%" == 0.05 (the official percent-candidate match is
+    # kept) while "5%" != "5" (the official counts those equal via the raw
+    # match: the clean score tightens by design and may sit below the
+    # official on such rows; the official headline is untouched)
     score, _ = _clean("5%", "0.05", "Float")
-    assert score == 0.0
+    assert score == 1.0
     score, _ = _clean("0.05", "5%", "Float")
-    assert score == 0.0
+    assert score == 1.0
     score, _ = _clean("50%", "0.5", "Float")
-    assert score == 0.0
-    # the % dropped on the other side: the numbers agree
+    assert score == 1.0
     score, _ = _clean("5%", "5", "Float")
-    assert score == 1.0
+    assert score == 0.0
     score, _ = _clean("5", "5%", "Float")
-    assert score == 1.0
+    assert score == 0.0
     # a unit word on one side and a % on the other is a different scale
     score, _ = _clean("5 million", "5%", "Float")
     assert score == 0.0
@@ -173,12 +181,14 @@ def test_unit_scale_plain_numbers_keep_the_official_comparison() -> None:
 
 def test_float_list_rule_is_scale_aware() -> None:
     # the float-list rule (q0642) uses the same scale-aware element match
-    score, rules = _clean(["5 million"], ["5"], "List")
+    score, _ = _clean(["5 million"], ["5"], "List")
+    assert score == 0.0  # 5e6 != 5
+    score, rules = _clean(["5 million"], ["5000000"], "List")
     assert score == 1.0 and "float_list_tolerance" in rules
     score, _ = _clean(["5 million"], ["0.05"], "List")
     assert score == 0.0
     score, _ = _clean(["0.05"], ["5%"], "List")
-    assert score == 0.0
+    assert score == 1.0
     # plain elements keep the tolerance behavior (q0642 itself)
     score, _ = _clean(["64.3"], ["64.4"], "List")
     assert score == 1.0

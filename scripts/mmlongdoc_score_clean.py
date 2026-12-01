@@ -17,14 +17,14 @@ Rules (each named after the row that motivated it, Reconvene E section 2):
    SCALE-AWARE (ticket 321, critique A6 / flaw 5 - the old strip-without-
    scaling let a 1000x error pass): a unit word on both sides requires the
    SAME unit (``41 billion`` != ``41 million``, ``5 lakh`` != ``5 crore``);
-   a marker on exactly one side credits only when the numbers agree - the
-   marker was dropped on the other side (``$41,190 million`` == 41190,
-   ``5%`` == 5) - so ``5 million`` must NOT match ``0.05`` and ``5%`` must
-   NOT match ``0.05``; a unit word on one side and a % on the other is never
+   a marker on exactly one side credits only when the numbers agree AFTER
+   SCALING the marked side (``$41,190 million`` = 4.119e10 must NOT match
+   41190, while ``5 million`` == ``5000000``, ``5%`` == ``0.05`` and
+   ``5%`` != ``5``); a unit word on one side and a % on the other is never
    equal. Plain numbers (no marker) keep the official comparison exactly.
-   Two official percent-candidate matches tighten by design (``5%`` vs
-   ``0.05``, ``50%`` vs ``0.5``): the clean score may sit BELOW the official
-   there; the official headline is reported first and is never touched.
+   The official percent-candidate semantics tighten by design on the
+   ``X%`` vs ``X`` rows: the clean score may sit BELOW the official there;
+   the official headline is reported first and is never touched.
    (The official ``get_clean_string`` strips neither commas nor "million" -
    its ``rstrip("million")`` lines are no-ops.)
 2. ``acronym_parens`` (q0996) - a Str answer is also compared against the
@@ -210,16 +210,17 @@ def numeric_match(official: Any, gold: Any, pred: Any) -> bool:
     - a unit word on both sides: the SAME unit and the numbers agree
       (``41 billion`` != ``41 million``, ``5 lakh`` != ``5 crore``);
     - a % on both sides: the numbers agree;
-    - a unit word OR a % on exactly one side: only when the numbers agree -
-      the marker was dropped on the other side (q1022: ``$41,190 million``
-      == 41190; ``5%`` == 5) - so ``5 million`` must NOT match ``0.05`` and
-      ``5%`` must NOT match ``0.05``;
+    - a unit word OR a % on exactly one side: the numbers must agree
+      AFTER SCALING the marked side (the ticket's rule: the scale is
+      explicit on one side, so ``$41,190 million`` = 4.119e10 != 41190,
+      while ``5 million`` == ``5000000``, ``5%`` == ``0.05`` and
+      ``5%`` != ``5``);
     - a unit word on one side and a % on the other: never equal.
 
-    Two official percent-candidate matches tighten by design (the clean
-    score may sit below the official on such rows: ``5%`` vs ``0.05``,
-    ``50%`` vs ``0.5``): the official headline is reported first and is
-    never touched."""
+    The official percent-candidate semantics tighten by design on the
+    ``X%`` vs ``X`` rows (the clean score may sit below the official on
+    such rows: ``5%`` vs ``5``): the official headline is reported first
+    and is never touched."""
     ga = parse_scaled_number(gold)
     pa = parse_scaled_number(pred)
     if ga is None or pa is None:
@@ -232,11 +233,21 @@ def numeric_match(official: Any, gold: Any, pred: Any) -> bool:
         if ap != bp:
             return False
         return UNIT_MULTIPLIERS[au] == UNIT_MULTIPLIERS[bu] and _numbers_agree(official, an, bn)
+    if (au is not None) != (bu is not None):
+        if ap or bp:
+            return False  # a unit word on one side and a % on the other
+        if au is not None and bu is None:
+            return _numbers_agree(official, an * UNIT_MULTIPLIERS[au], bn)
+        if bu is not None and au is None:
+            return _numbers_agree(official, an, bn * UNIT_MULTIPLIERS[bu])
+        return False
     if ap and bp:
         return _numbers_agree(official, an, bn)
-    if (au is not None or bu is not None) and (ap or bp):
-        return False  # a unit word on one side and a % on the other
-    return _numbers_agree(official, an, bn)
+    if ap or bp:
+        if ap:
+            return _numbers_agree(official, an * 0.01, bn)
+        return _numbers_agree(official, an, bn * 0.01)
+    return False
 
 
 def norm_text(value: Any) -> str:
