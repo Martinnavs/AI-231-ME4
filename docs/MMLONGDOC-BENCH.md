@@ -233,14 +233,17 @@ it, never replacing it, and it keeps the official denominators so the two
 numbers stay comparable.
 
 - **Rules** (each named after the row that motivated it): `unit_comma_strip`
-  (q1022: "$41,190 million" == 41190 — currency, thousands separators and
-  trailing unit words stripped before the numeric compare), `acronym_parens`
-  (q0996: "NTIC" matches "… (NTIC)"), `x_times` (q0985: U+00D7 and "x"
-  normalized), `assignment_match` (q1060: lists matched order-insensitively by
-  best-pair assignment, article-insensitive, a generic suffix like "County"
-  dropped/added scores 1.0), `float_list_tolerance` (q0642: number lists
-  matched with rel_tol 0.01). A row no rule touches scores exactly the
-  official value; the per-row `clean_rules` list records which rules fired.
+  (q1022: currency and thousands separators stripped before the numeric
+  compare; unit words compared SCALE-AWARE and a bare % scored with the
+  official percent semantics, tickets 321/321b, see the paragraphs below),
+  `acronym_parens` (q0996: "NTIC" matches
+  "… (NTIC)"), `x_times` (q0985: U+00D7 and "x" normalized), `assignment_match`
+  (q1060: lists matched order-insensitively by best-pair assignment; a
+  per-item 1.0 requires exact contiguous word containment with only explicit
+  safe suffix/prefix tokens as the delta — ticket 321), `float_list_tolerance`
+  (q0642: number lists matched with rel_tol 0.01, scale-aware — ticket 321).
+  A row no rule touches scores exactly the official value; the per-row
+  `clean_rules` list records which rules fired.
 - **Gold overrides** (`eval/mmlongdoc/gold_overrides.json`, versioned, every
   entry carries a `reason` and a `source`): the upstream gold errors the review
   found — `corrected_gold` for q0380 (100× lac error), q0822 (cities listed as
@@ -255,10 +258,12 @@ numbers stay comparable.
   (rules + the versioned overrides), with the flipped rows and their rules.
 - **Unanswerable strata** (diagnostic partition, first match wins; the
   `zero_chunk_pdf` set is the corpus docs with no text chunks, read from the
-  DB via `score --db`): `clean_refusal` (the model said not answerable — the
-  headline unanswerable accuracy), `zero_chunk_pdf` (the gold document has no
-  text in the DB — structural), `timeout_or_error` (status error/timeout or no
-  answer line), `answered` (a genuine miss). The other three are reported
+  DB via `score --db`): `clean_refusal` (the model said not answerable after
+  the lane actually ran — `calls > 0`, carried from the run row; the headline
+  unanswerable accuracy), `produced_nothing` (ticket 321: the lane produced
+  nothing, `calls == 0`), `zero_chunk_pdf` (the gold document has no text in
+  the DB — structural), `timeout_or_error` (status error/timeout or no answer
+  line), `answered` (a genuine miss). The non-refusal strata are reported
   beside the headline, never folded into it.
 - **`--doc-scoped`** (run + score, ticket 278): the official task is one PDF
   per question, so a doc-scoped run restricts every question's retrieval to
@@ -271,6 +276,80 @@ numbers stay comparable.
   `tokens_out`, `budget_s`; and the score header prints the run's **real**
   answerer/extractor/model (read from the rows; Gemini rows say Gemini with
   the model and thinking level) instead of a hardcoded backend.
+
+**Ticket 321 (trustworthy shadow metric, critique A6 / flaw 5)**: the two
+numeric-crediting rules became scale-aware and conservative — the old
+strip-without-scaling let 1000× errors pass (the vendored official rules stay
+byte-identical; only the shadow metric changed). `unit_comma_strip` now
+compares AFTER parsing the trailing unit word (thousand/million/billion/
+trillion/crore/lakh/lac): a unit word on both sides requires the SAME unit
+(`41 billion` ≠ `41 million`, `5 lakh` ≠ `5 crore`), a unit word on exactly
+one side credits only when the numbers agree after SCALING the marked side
+(`$41,190 million` = 4.119e10 must NOT match 41190, while `5 million` ==
+`5000000`), and a unit word on one side and a % on the other is never
+equal. A bare trailing % is NOT a scale marker (ticket 321b, below):
+percent rows score with the official percent semantics exactly (`3%` ==
+`3` == `0.03`); the official headline is never touched. `assignment_match`
+no longer credits any 4+-char
+word-boundary substring at 1.0: a per-item 1.0 requires the shorter item to
+be an exact contiguous word run inside the longer, with only explicit safe
+suffix/prefix tokens (legal/geographic suffixes like `County`/`Inc.`/`Ltd`,
+plus list-number tokens) as the delta and ≥80% coverage of the longer's
+non-safe tokens. The refusal stratum split by the lane's `calls`
+(`clean_refusal` vs `produced_nothing`) is described in the strata bullet
+above. Before extraction the wholedoc lane's citation lead on spoken answers
+(`As per <file>: `, `From your <stem> document:`) is stripped — the raw
+spoken line stays in the run/score record — so the short-verbatim shortcut
+and the extractor see the answer, not the lead. The new `sheet-grade`
+subcommand emits `out/mmlongdoc/grade-40.md`: a seeded 40-row ANSWERED sample
+(question, gold, spoken, the extracted answer, official + clean scores) with
+an EMPTY `human:` line per row — the orchestrator grades, the script does
+not. Re-scoring the four dev runs with the fixed scorer reusing the stored
+extractions (official re-verified identical, 0 mismatches) drops the strict
+headline — 2a 0.3732→0.3124, 301d 0.3610→0.3002, faithful 0.1900→0.1778,
+gemini-low-full109 0.4372→0.4235 — and the rows that flip are the expected
+ones: q1022 in all four runs (the A6 case: 4.119e10 ≠ 41190), the
+`X%`-vs-`X` tightenings q0277/q0366/q1039 (2a/301d: the model spoke "3",
+"2.4", "30.3" against gold "3%", "2.4%", "30.3%"; ticket 321b below
+reverted these — the official counts them 1.0), and q1060 (2a/301d: the
+near-verbatim list items no longer get substring credit — differences are a
+leading article, parenthetical clauses and centers/center, not safe
+suffixes). The direction is deliberately conservative: the clean metric no
+longer over-credits scale errors, which is why those rows are exactly the
+"partial" candidates for the 40-row human-grading sheet.
+
+**Ticket 321b (the percent regression the hand grading caught)**: the
+orchestrator graded the 40-row sheet by hand against the SPOKEN answer
+(25 right / 13 wrong of 38 rows; q1016/q1017 excluded as disputed — the
+labels are committed in `tests/fixtures/grade40_human_labels.json`). The
+official score agreed with the human on 36/38 (kappa 0.89); the item-1
+fixed clean agreed on only 34/38 (kappa 0.78) — WORSE than the official.
+All three regressions were percent handling introduced by the item-1 fix:
+q0277 (gold "3%", spoken "3"), q0366 (gold "2.4%", spoken "2.4%",
+extracted "2.4") and q1039 (gold "30.3%", spoken "30.3%", extracted
+"30.3") — the official scores the extracted answer 1.0 (its
+`include_percentage` semantics count `3%` == `3` == `0.03`) while the
+item-1 fix scaled the % side by 0.01 and scored them 0.0 clean. Fix: a
+bare trailing % is no longer routed to the scale-aware comparison —
+percent-only pairs take the plain official path, so the official percent
+behaviour is restored exactly (identical normalised strings always score
+1.0, `5%` != `50`), while the unit-word scale fix is kept (`41 billion`
+!= `41 million`, `$41,190 million` != 41190, `5 million` != `0.05`):
+percent and scale words are different families. Re-scoring the same four
+runs (official re-verified identical, 0 mismatches) flips ONLY the three
+percent rows (0.0 → 1.0): strict 2a 0.3124→0.349, 301d 0.3002→0.3368,
+faithful 0.1778 and gemini-low-full109 0.4235 unchanged — and clean now
+agrees with the human on 37/38 (kappa 0.94), above the official's 36/38.
+The one remaining disagreement, q1060, is left as is: one of its spoken
+items ("digital media content costs where revenue is recorded gross
+(including video and music)") carries a bare trailing clause OUTSIDE
+parentheses, and crediting "the gold item is a prefix of the spoken item"
+would re-open exactly the substring-credit hole item 2 closed (the
+"United States" vs "United States Steel" false positive). Committed tests
+pin the three regression rows and their negatives, the property
+`score_clean(s, s) == 1.0` over every gold value of the stored
+dev-reader-2a rows, and the human-label agreement (clean >= official,
+both against the committed labels).
 
 ## Retrieval file-match (ticket 279, wholedoc T2)
 

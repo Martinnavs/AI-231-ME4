@@ -11,10 +11,25 @@ official rules.
 Rules (each named after the row that motivated it, Reconvene E section 2):
 
 1. ``unit_comma_strip`` (q1022) - Int/Float answers are normalized before
-   numeric comparison: currency symbols, thousands separators and trailing
-   unit words (million/billion/.../lacs) and % are stripped, so
-   "$41,190 million" equals 41190. (The official ``get_clean_string`` strips
-   neither commas nor "million" - its ``rstrip("million")`` lines are no-ops.)
+   numeric comparison: currency symbols and thousands separators are
+   stripped, and the trailing unit word (thousand/million/billion/
+   trillion/crore/lakh/lac) is compared SCALE-AWARE (ticket 321, critique
+   A6 / flaw 5 - the old strip-without-scaling let a 1000x error pass):
+   a unit word on both sides requires the SAME unit (``41 billion`` !=
+   ``41 million``, ``5 lakh`` != ``5 crore``); a unit word on exactly one
+   side credits only when the numbers agree AFTER SCALING the marked side
+   (``$41,190 million`` = 4.119e10 must NOT match 41190, while
+   ``5 million`` == ``5000000``); a unit word on one side and a % on the
+   other is never equal. A trailing % ALONE is NOT a scale marker for this
+   rule (ticket 321b: the orchestrator's 40-row hand grading found the item-
+   1 fix scoring ``X%`` vs ``X`` 0.0 where the official scores 1.0 - q0277,
+   q0366, q1039): percent rows take the plain official path, so the official
+   percent semantics are restored exactly (``3%`` == ``3`` == ``0.03``,
+   ``5%`` != ``50``) and an identical pair always scores 1.0. Plain numbers
+   (no marker) keep the official comparison exactly; the official headline
+   is reported first and is never touched. (The official
+   ``get_clean_string`` strips neither commas nor "million" - its
+   ``rstrip("million")`` lines are no-ops.)
 2. ``acronym_parens`` (q0996) - a Str answer is also compared against the
    content of its parentheticals, so "NTIC" matches
    "Nottingham Trent International College (NTIC)". The base (paren-stripped)
@@ -25,9 +40,12 @@ Rules (each named after the row that motivated it, Reconvene E section 2):
    by best-pair assignment instead of the official ``sorted()``+``zip()``,
    which misaligns the moment an article shifts the sort order ("the purchase
    price..." vs "purchase price..."). Items are article-insensitive (a leading
-   a/an/the is ignored) and an item that is a word-boundary substring of the
-   other (one side dropped/added a generic suffix like "County" or a list
-   number like "6. ") scores 1.0. The list score is the min of the assigned
+   a/an/the is ignored) and an item that is the other item minus only explicit
+   safe tokens (a generic suffix like "County" / "Inc." / "Ltd" or a list
+   number like "6. ", the shorter side still covering >= 80% of the longer
+   side's non-safe tokens) scores 1.0 (ticket 321 item 2: the old rule
+   credited ANY 4+ char word-boundary substring, so "United States" matched
+   "United States Steel"). The list score is the min of the assigned
    pair scores, the same min(ANLS) aggregation as the official.
 5. ``float_list_tolerance`` (q0642) - when every element on both sides is a
    number, the lists are matched (order-insensitively) with
@@ -47,12 +65,19 @@ headline, so the two stay comparable.
 Unanswerable strata (diagnostic partition of the unanswerable rows, first
 match wins): ``zero_chunk_pdf`` (the gold document has no text in the corpus
 DB - any status, the credit is structural), ``clean_refusal`` (the model said
-not answerable: the real lane's status "none" is the model's own
-none/empty answer, an accepted row whose extraction is "Not answerable", or an
-explicit ``refused`` flag), ``timeout_or_error`` (status error/timeout or no
-answer line) and ``answered`` (the model gave an answer line - a genuine miss
-on an unanswerable row). The headline unanswerable accuracy is
-``clean_refusal`` only; the other strata are reported beside it.
+not answerable AFTER THE LANE ACTUALLY RAN: the real lane's status "none" is
+the model's own none/empty answer, an accepted row whose extraction is
+"Not answerable", or an explicit ``refused`` flag - with ``calls > 0`` and a
+gold document that has chunks, the zero-chunk docs being taken by
+``zero_chunk_pdf`` first), ``produced_nothing`` (ticket 321 item 3: the same
+refusal signals, but the lane produced nothing - ``calls == 0``: a
+broken/empty pipeline must not earn the 1.0 refusal credit; the old
+``clean_refusal`` did not separate "the model judged it unanswerable" from
+"retrieval or the pipeline produced nothing", so a dead lane scored 100% on
+unanswerables), ``timeout_or_error`` (status error/timeout or no answer line)
+and ``answered`` (the model gave an answer line - a genuine miss on an
+unanswerable row). The headline unanswerable accuracy is ``clean_refusal``
+only (refused after reading); the other strata are reported beside it.
 """
 
 from __future__ import annotations
@@ -73,10 +98,32 @@ DEFAULT_OVERRIDES = REPO_ROOT / "eval" / "mmlongdoc" / "gold_overrides.json"
 
 NOT_ANSWERABLE = "Not answerable"
 FLOAT_REL_TOL = 0.01
-UNIT_WORDS = ("thousand", "million", "billion", "trillion", "crore", "lakh", "lacs", "lac")
+#: The scale multiplier of each unit word (ticket 321 item 1: scale-aware
+#: comparison; lakh = lac = lacs = 1e5, crore = 1e7 - the Indian units).
+UNIT_MULTIPLIERS: dict[str, float] = {
+    "thousand": 1_000.0,
+    "lakh": 100_000.0,
+    "lac": 100_000.0,
+    "lacs": 100_000.0,
+    "crore": 10_000_000.0,
+    "million": 1_000_000.0,
+    "billion": 1_000_000_000.0,
+    "trillion": 1_000_000_000_000.0,
+}
+UNIT_WORDS = tuple(UNIT_MULTIPLIERS)
+_UNIT_WORD_RE = re.compile(
+    r"\s+(" + "|".join(sorted(UNIT_MULTIPLIERS, key=len, reverse=True)) + r")$"
+)
+_NUM_STRIP_CHARS = ("$", ",", "\u20b9", "\u00a2", "\u00a3", "\u20ac", "\u00a5")
 ARTICLES = ("the", "a", "an")
 OVERRIDE_ACTIONS = ("corrected_gold", "exclude", "disputed")
-UNANS_STRATA = ("clean_refusal", "zero_chunk_pdf", "timeout_or_error", "answered")
+UNANS_STRATA = (
+    "clean_refusal",
+    "produced_nothing",
+    "zero_chunk_pdf",
+    "timeout_or_error",
+    "answered",
+)
 
 
 def load_official() -> Any:
@@ -101,7 +148,7 @@ def clean_number(value: Any) -> str:
     """Rule 1 (q1022): strip currency symbols, thousands separators, trailing
     unit words (million/.../lacs) and a trailing %; lowercase. Never raises."""
     t = str(value or "").strip().lower()
-    for ch in ("$", ",", "\u20b9", "\u00a2", "\u00a3", "\u20ac", "\u00a5"):
+    for ch in _NUM_STRIP_CHARS:
         t = t.replace(ch, "")
     t = re.sub(r"\s+", " ", t).strip()
     prev = None
@@ -121,6 +168,83 @@ def is_number(value: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+def parse_scaled_number(value: Any) -> tuple[float, str | None, bool] | None:
+    """Rule 1 (ticket 321 item 1): ``(number, unit, percent)`` after stripping
+    currency symbols, thousands separators, a trailing unit word and a
+    trailing %. ``unit`` is the unit word (None when absent), ``percent`` is
+    True for a trailing %. None when the remainder is not a number."""
+    t = str(value or "").strip().lower()
+    for ch in _NUM_STRIP_CHARS:
+        t = t.replace(ch, "")
+    t = re.sub(r"\s+", " ", t).strip()
+    percent = t.endswith("%")
+    if percent:
+        t = t[:-1].rstrip()
+    unit = None
+    m = _UNIT_WORD_RE.search(t)
+    if m:
+        unit = m.group(1)
+        t = t[: m.start()].rstrip()
+    if not t:
+        return None
+    try:
+        return float(t), unit, percent
+    except ValueError:
+        return None
+
+
+def _numbers_agree(official: Any, a: float, b: float) -> bool:
+    """The official numeric tolerance (rel_tol 0.01) WITHOUT the percent
+    candidate: the scale marker is handled by ``numeric_match``, not by
+    fudging the comparison."""
+    return bool(official.is_float_equal(a, b, include_percentage=False, is_close=True))
+
+
+def numeric_match(official: Any, gold: Any, pred: Any) -> bool:
+    """Rule 1 (ticket 321 item 1, corrected by ticket 321b): the scale-aware
+    numeric comparison.
+
+    A unit word (thousand/million/billion/trillion/crore/lakh/lac) on at
+    least one side:
+
+    - a unit word on both sides: the SAME unit and the numbers agree
+      (``41 billion`` != ``41 million``, ``5 lakh`` != ``5 crore``);
+    - a unit word on exactly one side: the numbers must agree AFTER
+      SCALING the marked side (the ticket's rule: the scale is
+      explicit on one side, so ``$41,190 million`` = 4.119e10 != 41190,
+      while ``5 million`` == ``5000000``);
+    - a unit word on one side and a % on the other: never equal.
+
+    No unit word on either side (plain numbers, or a trailing % on one or
+    both sides): EXACTLY the official comparison (rel_tol 0.01, incl. the
+    official percent-candidate semantics - ticket 321b: the percent sign
+    must NOT make a numerically equal pair unequal, ``3%`` == ``3`` ==
+    ``0.03``, ``5%`` != ``50``; the item-1 "scale the % side by 0.01"
+    branch scored the official-1.0 rows q0277/q0366/q1039 0.0 and was
+    removed). Percent and scale words are different families: only unit
+    words are scaled; the official headline is reported first and is never
+    touched."""
+    ga = parse_scaled_number(gold)
+    pa = parse_scaled_number(pred)
+    if ga is None or pa is None:
+        return False
+    an, au, ap = ga
+    bn, bu, bp = pa
+    if au is not None and bu is not None:
+        if ap != bp:
+            return False
+        return UNIT_MULTIPLIERS[au] == UNIT_MULTIPLIERS[bu] and _numbers_agree(official, an, bn)
+    if (au is not None) != (bu is not None):
+        if ap or bp:
+            return False  # a unit word on one side and a % on the other
+        if au is not None and bu is None:
+            return _numbers_agree(official, an * UNIT_MULTIPLIERS[au], bn)
+        if bu is not None and au is None:
+            return _numbers_agree(official, an, bn * UNIT_MULTIPLIERS[bu])
+        return False
+    return bool(official.is_float_equal(an, bn, include_percentage=True, is_close=True))
 
 
 def norm_text(value: Any) -> str:
@@ -170,19 +294,80 @@ def _boundary(haystack: str, needle: str) -> bool:
         start = i + 1
 
 
+#: Rule 4 (ticket 321 item 2): the generic, low-information tokens that may
+#: differ between an item pair and still earn the 1.0 substring credit -
+#: legal/geographic suffixes in the 'County' / 'Inc.' / 'Ltd' style (q0822).
+SAFE_ITEM_TOKENS = frozenset(
+    {
+        "county",
+        "inc",
+        "ltd",
+        "llc",
+        "pllc",
+        "plc",
+        "corp",
+        "corporation",
+        "co",
+        "company",
+        "incorporated",
+    }
+)
+_SAFE_NUM_TOKEN_RE = re.compile(r"[0-9]{1,3}")
+
+
+def _safe_item_token(token: str) -> bool:
+    """A safe token: one of the explicit generic suffix words, or a
+    list-number token like '6' / '2)' (the 'list number like 6. ' prefix of
+    the old rule 4 motivation, q0140). Dots/parens carry no meaning here."""
+    t = token.rstrip(".):")
+    return bool(t) and (t in SAFE_ITEM_TOKENS or _SAFE_NUM_TOKEN_RE.fullmatch(t) is not None)
+
+
+def _safe_suffix_credit(shorter: str, longer: str) -> bool:
+    """Rule 4 (ticket 321 item 2): the 1.0 substring credit, restricted. The
+    shorter item is credited against the longer one only when the longer
+    item is the shorter item plus ONLY explicit safe tokens (a generic
+    suffix like 'County' / 'Inc.' / 'Ltd', or a list-number prefix like
+    '6.') AND the shorter side still covers at least 80% of the longer
+    side's non-safe tokens. The old rule credited ANY 4+ char word-boundary
+    substring, so 'United States' matched 'United States Steel' and 'east'
+    matched a full phrase (critique A6 / flaw 5)."""
+    short = re.findall(r"[0-9a-z]+", shorter)
+    long = re.findall(r"[0-9a-z]+", longer)
+    if not short or not long or len(short) > len(long):
+        return False
+    idx = None
+    for i in range(len(long) - len(short) + 1):
+        if long[i : i + len(short)] == short:
+            idx = i
+            break
+    if idx is None:
+        return False
+    extra = long[:idx] + long[idx + len(short) :]
+    if any(not _safe_item_token(t) for t in extra):
+        return False
+    core = [t for t in long if not _safe_item_token(t)]
+    if not core:
+        return False
+    return len(short) / len(core) >= 0.8
+
+
 def item_score(official: Any, gold_item: str, pred_item: str) -> float:
     """One list-item pair (rule 4): official ANLS on the official-cleaned,
-    x-normalized, article-stripped items, or 1.0 when one item is a
-    word-boundary substring of the other (>= 4 chars: a generic suffix like
-    'County' or a list number like '6. ' was dropped/added - q0822, q0140)."""
+    x-normalized, article-stripped items, or 1.0 when one item is the other
+    minus only explicit safe tokens (a generic suffix like 'County' /
+    'Inc.' / 'Ltd' or a list number like '6. ', the shorter side still
+    covering >= 80% of the longer side's non-safe tokens - q0822, q0140;
+    ticket 321 item 2 replaced the old any-4+-char-substring credit, which
+    let 'United States' match 'United States Steel')."""
     g = strip_articles(norm_text(official.get_clean_string(gold_item)))
     p = strip_articles(norm_text(official.get_clean_string(pred_item)))
     if g and p:
         if g == p:
             return 1.0
-        if len(g) >= 4 and _boundary(p, g):
+        if len(g) >= 4 and _boundary(p, g) and _safe_suffix_credit(g, p):
             return 1.0
-        if len(p) >= 4 and _boundary(g, p):
+        if len(p) >= 4 and _boundary(g, p) and _safe_suffix_credit(p, g):
             return 1.0
     return float(official.anls_compute(g, p))
 
@@ -210,9 +395,11 @@ def _to_list(value: Any) -> list[str] | None:
 
 def _float_list_score(official: Any, gt: list[str], pred: list[str]) -> float | None:
     """Rule 5 (q0642): every element on both sides is a number -> the lists
-    are matched order-insensitively with rel_tol 0.01 (the official
-    ``is_float_equal(is_close=True)``): 1.0 when all elements match, 0.0
-    otherwise. None when either side is not a pure number list."""
+    are matched order-insensitively with the scale-aware numeric comparison
+    (rule 1, ticket 321: rel_tol 0.01 for plain numbers; a scale marker is
+    handled by ``numeric_match``): 1.0 when all elements match, 0.0 otherwise
+    (the official exact join scores 0.0). None when either side is not a pure
+    number list."""
     nums = []
     for items in (gt, pred):
         out: list[float] = []
@@ -224,9 +411,9 @@ def _float_list_score(official: Any, gt: list[str], pred: list[str]) -> float | 
         nums.append(out)
     g, p = nums
     remaining = list(range(len(p)))
-    for gv in g:
+    for gi in range(len(g)):
         for i in remaining:
-            if official.is_float_equal(gv, p[i], include_percentage=True, is_close=True):
+            if numeric_match(official, gt[gi], pred[i]):
                 remaining.remove(i)
                 break
         else:
@@ -277,6 +464,17 @@ def clean_score(official: Any, gold: Any, pred: Any, fmt: str) -> tuple[float, l
         if is_number(g) and is_number(p):
             if g != str(gold or "").strip() or p != str(pred or "").strip():
                 rules.append("unit_comma_strip")
+            ga, pa = parse_scaled_number(gold), parse_scaled_number(pred)
+            if ga is not None and pa is not None and (
+                ga[1] is not None or pa[1] is not None
+            ):
+                # a unit word (scale marker) on at least one side: the
+                # scale-aware comparison (ticket 321 item 1). A trailing %
+                # ALONE is NOT routed here (ticket 321b): percent rows fall
+                # through to the plain official path below, so the official
+                # percent semantics are restored exactly ("3%" == "3" ==
+                # "0.03") and an identical pair always scores 1.0
+                return float(numeric_match(official, gold, pred)), rules
             if fmt == "Int":
                 try:
                     return float(int(g) == int(float(p))), rules
@@ -417,10 +615,34 @@ def is_refusal_text(value: Any) -> bool:
     return str(value or "").strip() == NOT_ANSWERABLE
 
 
+def _refusal_stratum(row: Mapping[str, Any]) -> str:
+    """Ticket 321 item 3: the refusal signals (status "none", an accepted row
+    whose extraction is "Not answerable", an explicit ``refused`` flag) split
+    by whether the lane actually ran: ``calls > 0`` -> ``clean_refusal``
+    (refused after reading - the gold document has chunks by construction
+    here: the zero-chunk docs were taken by ``zero_chunk_pdf`` first);
+    ``calls == 0`` -> ``produced_nothing`` (the lane produced nothing: a
+    broken/empty pipeline must not earn the 1.0 refusal credit - the old
+    ``clean_refusal`` did not separate this, so a dead lane scored 100% on
+    unanswerables). Rows that predate the ``calls`` field (legacy runs) stay
+    in ``clean_refusal``: every legacy lane made at least one model call per
+    question, so absence of the field is not evidence the lane did not run."""
+    calls = row.get("calls")
+    if calls is None:
+        return "clean_refusal"
+    try:
+        ran = int(calls) > 0
+    except (TypeError, ValueError):
+        ran = False
+    return "clean_refusal" if ran else "produced_nothing"
+
+
 def unanswerable_stratum(row: Mapping[str, Any], zero_chunk_docs: set[str]) -> str:
     """The unanswerable stratum of one row (first match wins; see the module
     docstring for the definitions and the precedence). ``zero_chunk_docs`` is
-    the set of gold documents with no text chunks in the corpus DB."""
+    the set of gold documents with no text chunks in the corpus DB. The
+    refusal strata need the run row's ``calls`` (the lane's model-call count;
+    absent on legacy runs - see ``_refusal_stratum``)."""
     doc = str(row.get("doc_id") or "")
     if doc and doc in zero_chunk_docs:
         return "zero_chunk_pdf"
@@ -428,9 +650,9 @@ def unanswerable_stratum(row: Mapping[str, Any], zero_chunk_docs: set[str]) -> s
     spoken = row.get("spoken")
     extracted = row.get("extracted")
     if row.get("refused") is True or status == "none":
-        return "clean_refusal"
+        return _refusal_stratum(row)
     if status == "accepted" and is_refusal_text(extracted):
-        return "clean_refusal"
+        return _refusal_stratum(row)
     if status in ("error", "timeout") or spoken is None:
         return "timeout_or_error"
     return "answered"

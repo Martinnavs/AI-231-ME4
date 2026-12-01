@@ -44,6 +44,9 @@ Subcommands (run from the repo root; full guide in docs/MMLONGDOC-BENCH.md):
   calibration-sheet  50 stratified seeded rows (question, gold, spoken, Qwen's
                      extracted answer, the rules' verdict) for the orchestrator's
                      hand audit - this script does not grade them
+  sheet-grade        40 seeded ANSWERED rows (question, gold, spoken, extracted,
+                     official + clean scores) in out/mmlongdoc/grade-40.md with an
+                     empty human: line - ticket 321 item 5, the orchestrator grades
 
 Free: the local Qwen relay only (no Gemini, no web search, no paid call of any
 kind). ``SUFFICIENCY`` stays False; nothing here modifies ask_documents,
@@ -63,6 +66,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -1604,6 +1608,29 @@ def extract_from_spoken(transport: Any, model: str, question: str, spoken: str) 
 #: said "Not answerable").
 EXTRACTOR_SHORT_MAX_CHARS = 15
 
+#: Ticket 321 item 4: the wholedoc lane prefixes its spoken answer with a
+#: citation lead ("As per <file>: " / "From your <stem> document: "). The
+#: lead is stripped before the short-verbatim shortcut and before the
+#: extraction (the raw spoken line stays in the run/score record): it made
+#: the extractor error rates incomparable across runs (critique flaw 5e: it
+#: fired on 46/100 rows of dev-gemini-low-full109 vs 0/109 of
+#: dev-reader-2a, which always prefixed its answers with the lead).
+CITATION_LEAD_AS_PER_RE = re.compile(r"^as per\s+[^:]{1,120}?:\s*", re.IGNORECASE)
+CITATION_LEAD_FROM_YOUR_RE = re.compile(r"^from your\s+.{1,120}?document:\s*", re.IGNORECASE)
+
+
+def strip_citation_lead(text: Any) -> str:
+    """Ticket 321 item 4: strip a leading citation lead from the spoken
+    answer ("As per <file>: " or "From your <stem> document:") so the
+    extraction is the answer itself. Applied before the short-verbatim
+    shortcut and before the relay extraction. Never raises; text without a
+    lead is returned stripped but otherwise unchanged; a lead with nothing
+    after it returns the empty string (the row has no spoken answer)."""
+    t = str(text or "").strip()
+    t = CITATION_LEAD_AS_PER_RE.sub("", t).strip()
+    t = CITATION_LEAD_FROM_YOUR_RE.sub("", t).strip()
+    return t
+
 
 def extract_for_row(
     row: Mapping[str, Any], transport: Any | None, model: str
@@ -1612,18 +1639,21 @@ def extract_for_row(
     nothing spoken in docs-only mode: the honest extraction is 'Not answerable',
     with no relay call. Accepted rows go through the Qwen extractor - except a
     short spoken answer (<= EXTRACTOR_SHORT_MAX_CHARS), which is used verbatim
-    with the row's own answer format (the q0639 guard, ticket 281)."""
+    with the row's own answer format (the q0639 guard, ticket 281). The
+    citation lead ("As per <file>: " / "From your <stem> document:", ticket
+    321 item 4) is stripped BEFORE both the short-verbatim shortcut and the
+    relay extraction; a spoken line that is only a lead has no answer."""
+    spoken = ""
     if str(row.get("status")) == "accepted" and row.get("spoken"):
-        spoken = str(row["spoken"]).strip()
+        spoken = strip_citation_lead(row["spoken"])
+    if spoken:
         if len(spoken) <= EXTRACTOR_SHORT_MAX_CHARS:
             return spoken, str(row.get("answer_format") or "String"), "short_verbatim"
         if transport is None:
             raise RuntimeError(
                 f"row {row.get('id')!r} was accepted and spoken but has no transport"
             )
-        ans, fmt = extract_from_spoken(
-            transport, model, str(row.get("question") or ""), str(row["spoken"])
-        )
+        ans, fmt = extract_from_spoken(transport, model, str(row.get("question") or ""), spoken)
         return ans, fmt, "qwen"
     return NOT_ANSWERABLE, "String", f"lane:{row.get('status')}"
 
@@ -1673,6 +1703,9 @@ def join_run_with_questions(
                 "thinking": r.get("thinking"),
                 "refused": r.get("refused"),
                 "doc_scoped": r.get("doc_scoped"),
+                # ticket 321 item 3: the lane's model-call count - the
+                # clean_refusal / produced_nothing split needs it
+                "calls": r.get("calls"),
                 # ticket 290: the wholedoc narration fields (absent on other lanes
                 # and on rows that predate the ticket)
                 "t_answer_s": r.get("t_answer_s"),
@@ -1920,7 +1953,9 @@ def render_score_table(report: Mapping[str, Any]) -> str:
     if clean:
         strat = clean.get("unanswerable_strata") or {}
         lines.append(
-            "unanswerable strata (headline = clean_refusal only): "
+            "unanswerable strata (headline = clean_refusal = refused AFTER THE "
+            "LANE RAN, calls > 0; produced_nothing = the lane produced nothing, "
+            "calls == 0, NOT in the headline - ticket 321 item 3): "
             + " | ".join(f"{name} n={strat[name]['n']} acc={strat[name]['acc']}" for name in strat)
         )
         strict = clean["strict"]
@@ -2183,6 +2218,114 @@ def cmd_calibration(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- sheet-grade (ticket 321 item 5): the 40-row hand-grading sheet --------------
+GRADE_N = 40
+
+
+def select_grade_rows(
+    rows: Sequence[Mapping[str, Any]], n: int = GRADE_N, seed: str = SEED
+) -> list[dict[str, Any]]:
+    """The n seeded ANSWERED rows (ticket 321 item 5): status accepted with
+    spoken text present, ranked by a dedicated salt (deterministic per seed),
+    sorted by id. This script does NOT grade them - the human grader does."""
+    answered = [
+        r for r in rows if str(r.get("status")) == "accepted" and str(r.get("spoken") or "").strip()
+    ]
+    ranked = sorted(
+        answered,
+        key=lambda r: (sha_rank(f"mmlongdoc-grade:{seed}", str(r["id"])), str(r["id"])),
+    )
+    selected = [dict(r) for r in ranked[: min(n, len(ranked))]]
+    selected.sort(key=lambda r: str(r["id"]))
+    return selected
+
+
+def render_grade_sheet(rows: Sequence[Mapping[str, Any]], tag: str, n: int, seed: str) -> str:
+    """The markdown hand-grading sheet (ticket 321 item 5): per row the id,
+    question, gold, the spoken answer, the extractor's extracted answer, the
+    official score and the clean score, plus an EMPTY ``human:`` line for the
+    grader (right / wrong / partial). Nothing is graded here."""
+    lines: list[str] = []
+    lines.append(
+        f"# MMLongBench-Doc hand-grading sheet - {len(rows)} ANSWERED rows (ticket 321 item 5)"
+    )
+    lines.append("")
+    lines.append(
+        f'Seeded sample (seed "{seed}", salt mmlongdoc-grade:{seed}) of the '
+        f"ANSWERED rows (status accepted, spoken text present) of tag {tag} "
+        f"(requested {n}). The official/clean lines are the machine scores, "
+        "shown for calibration - they are NOT the grade."
+    )
+    lines.append("")
+    lines.append(
+        "The grader (the orchestrator) judges the SPOKEN answer against the "
+        "gold and fills the empty `human:` line with: right / wrong / partial. "
+        "This script does not grade."
+    )
+    lines.append("")
+    for r in rows:
+        lines.append(f"## {r.get('id')}")
+        lines.append(f"- question: {r.get('question')}")
+        lines.append(f"- gold: {r.get('gold')}")
+        lines.append(f"- spoken: {r.get('spoken')}")
+        lines.append(
+            f"- extracted: {r.get('extracted')!r} [format: {r.get('extracted_format')}, "
+            f"extractor: {r.get('extractor')}]"
+        )
+        lines.append(f"- official: {r.get('score')}")
+        clean = r.get("score_clean")
+        rules = r.get("clean_rules") or []
+        if clean is None:
+            clean_str = "n/a (excluded or disputed gold)"
+        elif rules:
+            clean_str = f"{clean} (rules: {', '.join(rules)})"
+        else:
+            clean_str = f"{clean}"
+        lines.append(f"- clean: {clean_str}")
+        lines.append("- human:")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def cmd_sheet_grade(args: argparse.Namespace) -> int:
+    score_path = Path(args.score) if args.score else OUT_DIR / f"score-{args.tag}.json"
+    if not score_path.is_file():
+        print(
+            f"score file not found: {score_path} (run `score --tag {args.tag}` first)",
+            file=sys.stderr,
+        )
+        return 2
+    run_path = Path(args.run) if args.run else OUT_DIR / f"run-{args.tag}.jsonl"
+    if not run_path.is_file():
+        print(f"run file not found: {run_path} (run `run --tag {args.tag}` first)", file=sys.stderr)
+        return 2
+    report = json.loads(score_path.read_text(encoding="utf-8"))
+    rows = report.get("rows") or []
+    if not rows:
+        print(f"no rows in {score_path}", file=sys.stderr)
+        return 2
+    # the run file is the source of truth for ANSWERED (accepted + spoken)
+    run_ids: dict[str, Any] = {}
+    for line in run_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        run_ids[str(r.get("id"))] = r
+    selected = select_grade_rows(rows, n=args.n, seed=args.seed)
+    for r in selected:
+        rr = run_ids.get(str(r["id"]))
+        if rr is None:
+            raise RuntimeError(f"{score_path} row {r['id']!r} is not in {run_path}")
+        if str(rr.get("status")) != "accepted" or not str(rr.get("spoken") or "").strip():
+            raise RuntimeError(f"{run_path} row {r['id']!r} is not ANSWERED (status/spoken)")
+    sheet = render_grade_sheet(selected, args.tag, args.n, args.seed)
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(sheet + "\n", encoding="utf-8")
+    print(f"grade sheet: {len(selected)} rows -> {out_path}")
+    return 0
+
+
 # --- CLI ---------------------------------------------------------------------------
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
@@ -2336,6 +2479,26 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     k.add_argument("--seed", default=SEED)
     k.add_argument("--out", default=str(OUT_DIR / f"calibration-{CALIBRATION_N}.md"))
 
+    sg = sub.add_parser(
+        "sheet-grade",
+        help="ticket 321 item 5: the seeded 40-row ANSWERED hand-grading sheet "
+        "(out/mmlongdoc/grade-40.md, ungraded - the orchestrator grades)",
+    )
+    sg.add_argument("--tag", default="dev-reader-2a", help="the scored run's tag")
+    sg.add_argument(
+        "--score",
+        default=None,
+        help="explicit score json (default out/mmlongdoc/score-<tag>.json)",
+    )
+    sg.add_argument(
+        "--run",
+        default=None,
+        help="explicit run jsonl (default out/mmlongdoc/run-<tag>.jsonl)",
+    )
+    sg.add_argument("--n", type=int, default=GRADE_N, help=f"rows in the sheet (default {GRADE_N})")
+    sg.add_argument("--seed", default=SEED, help="seeded selection (mmlongdoc-grade:<seed>)")
+    sg.add_argument("--out", default=str(OUT_DIR / f"grade-{GRADE_N}.md"))
+
     return ap.parse_args(argv)
 
 
@@ -2357,6 +2520,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "ingest": cmd_ingest,
         "score": cmd_score,
         "calibration-sheet": cmd_calibration,
+        "sheet-grade": cmd_sheet_grade,
     }
     try:
         if args.cmd == "run":
