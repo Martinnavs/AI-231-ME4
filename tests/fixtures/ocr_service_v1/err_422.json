@@ -1,0 +1,5 @@
+{
+  "error": "unknown_engine",
+  "detail": "engine must be 'tesseract' or 'rapidocr', got 'gpt'",
+  "retry_after_s": null
+}

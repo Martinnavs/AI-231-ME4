@@ -1,0 +1,5 @@
+{
+  "error": "queue_full",
+  "detail": "all 4 core units busy and 8 requests already queued",
+  "retry_after_s": 2
+}

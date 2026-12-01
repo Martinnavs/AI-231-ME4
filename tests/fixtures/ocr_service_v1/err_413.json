@@ -1,0 +1,5 @@
+{
+  "error": "image_too_large",
+  "detail": "content-length 13000000 exceeds max_image_bytes 12582912",
+  "retry_after_s": null
+}

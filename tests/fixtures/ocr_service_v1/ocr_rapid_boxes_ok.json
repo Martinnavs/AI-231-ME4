@@ -1,0 +1,21 @@
+{
+  "engine": "rapidocr",
+  "engine_version": "rapidocr-3.10.0/PP-OCRv6_det_small+rec_small-e5f6a7b8",
+  "lines": [
+    "Making Sense Of Your Options",
+    "Total $14,200",
+    "Ref: 2021-0042"
+  ],
+  "confidences": [0.97, 0.94, 0.99],
+  "boxes": [
+    [96, 64, 812, 120],
+    [96, 180, 420, 224],
+    [1040, 188, 1450, 230]
+  ],
+  "mean_confidence": 0.9667,
+  "image_sha256": "436163daaaf3a7e8b9048c823646ec33de1e9cd2822eed785174f539ec90351d",
+  "ms": 2150,
+  "queued_ms": 340,
+  "width": 1600,
+  "height": 1200
+}
