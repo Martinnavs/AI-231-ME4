@@ -18,6 +18,7 @@ agent_server._file_has; run rows carry lane_mode and fallback).
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import hashlib
 import importlib.util
@@ -502,6 +503,130 @@ def test_spoken_line_that_is_only_a_citation_lead_has_no_answer() -> None:
     extracted, fmt, extractor = bm.extract_for_row(row, t, "model")
     assert (extracted, fmt, extractor) == ("Not answerable", "String", "lane:accepted")
     assert t.payloads == []  # no relay call
+
+
+# --- ticket 321 item 5: the 40-row hand-grading sheet -----------------------------
+def _grade_fixture_rows(n: int = 120) -> list[dict]:
+    """n score rows: even ids answered (accepted + spoken), odd ids refused."""
+    rows = []
+    for i in range(n):
+        qid = f"q{i:04d}"
+        answered = i % 2 == 0
+        rows.append(
+            {
+                "id": qid,
+                "question": f"q{i}?",
+                "gold": "10",
+                "answer_format": "Int",
+                "status": "accepted" if answered else "none",
+                "spoken": "The answer is 10." if answered else "",
+                "extracted": "10" if answered else "Not answerable",
+                "extracted_format": "Integer" if answered else "String",
+                "extractor": "qwen" if answered else "lane:none",
+                "score": 1.0 if answered else 0.0,
+                "score_clean": 1.0 if answered else None,
+                "clean_rules": [] if answered else None,
+            }
+        )
+    return rows
+
+
+def test_select_grade_rows_is_answered_only_seeded_and_deterministic() -> None:
+    rows = _grade_fixture_rows()
+    selected = bm.select_grade_rows(rows, n=40, seed="7")
+    assert len(selected) == 40
+    ids = [r["id"] for r in selected]
+    assert ids == sorted(ids)
+    assert all(str(r["status"]) == "accepted" and str(r["spoken"]).strip() for r in selected)
+    # deterministic per seed
+    assert [r["id"] for r in bm.select_grade_rows(rows, n=40, seed="7")] == ids
+    # a different seed changes the sample (with 60 answered / 40 seats this is
+    # a non-trivial subset; the salt differs from the calibration salt too)
+    other = [r["id"] for r in bm.select_grade_rows(rows, n=40, seed="8")]
+    assert other != ids
+    # n above the answered count caps at the population
+    assert len(bm.select_grade_rows(rows, n=500, seed="7")) == 60
+    # n below the population never over-selects
+    assert len(bm.select_grade_rows(rows, n=1, seed="7")) == 1
+
+
+def test_grade_sheet_has_all_fields_and_an_empty_human_line() -> None:
+    rows = bm.select_grade_rows(_grade_fixture_rows(), n=3, seed="7")
+    sheet = bm.render_grade_sheet(rows, "dev-reader-2a", 3, "7")
+    for r in rows:
+        assert f"## {r['id']}" in sheet
+        assert f"- question: {r['question']}" in sheet
+        assert f"- gold: {r['gold']}" in sheet
+        assert f"- spoken: {r['spoken']}" in sheet
+        assert f"- extracted: {r['extracted']!r}" in sheet
+        assert f"- official: {r['score']}" in sheet
+        assert f"- clean: {r['score_clean']}" in sheet
+        assert "- human:" in sheet
+    assert sheet.count("- human:") == 3
+    # the sheet is ungraded: no human verdicts anywhere
+    assert "human: right" not in sheet
+    assert "human: wrong" not in sheet and "human: partial" not in sheet
+    assert "ticket 321 item 5" in sheet
+
+
+def test_sheet_grade_cmd_end_to_end(tmp_path: Path) -> None:
+    # the run jsonl is the source of truth for ANSWERED
+    run_path = tmp_path / "run-dev-reader-2a.jsonl"
+    score_path = tmp_path / "score-dev-reader-2a.json"
+    rows = _grade_fixture_rows(120)
+    run_lines = [
+        json.dumps({"id": r["id"], "status": r["status"], "spoken": r["spoken"]}) for r in rows
+    ]
+    run_path.write_text("\n".join(run_lines) + "\n", encoding="utf-8")
+    score_path.write_text(json.dumps({"tag": "dev-reader-2a", "rows": rows}), encoding="utf-8")
+    out_path = tmp_path / "grade-40.md"
+    rc = bm.cmd_sheet_grade(
+        argparse.Namespace(
+            tag="dev-reader-2a",
+            score=str(score_path),
+            run=str(run_path),
+            n=40,
+            seed="7",
+            out=str(out_path),
+        )
+    )
+    assert rc == 0
+    text = out_path.read_text(encoding="utf-8")
+    assert text.count("- human:") == 40
+    # every sheet row is accepted in the run file with spoken text
+    for line in text.splitlines():
+        if line.startswith("## "):
+            qid = line[3:]
+            assert any(
+                json.loads(rl)["id"] == qid and json.loads(rl)["status"] == "accepted"
+                for rl in run_lines
+            )
+    # missing run file -> error 2
+    rc = bm.cmd_sheet_grade(
+        argparse.Namespace(
+            tag="dev-reader-2a",
+            score=str(score_path),
+            run=str(tmp_path / "nope.jsonl"),
+            n=40,
+            seed="7",
+            out=str(out_path),
+        )
+    )
+    assert rc == 2
+    # a score row absent from the run file -> loud error
+    run2 = tmp_path / "run2.jsonl"
+    run2.write_text("\n".join(run_lines[:100]) + "\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="not in"):
+        bm.cmd_sheet_grade(
+            argparse.Namespace(
+                tag="dev-reader-2a",
+                score=str(score_path),
+                run=str(run2),
+                n=40,
+                seed="7",
+                out=str(out_path),
+            )
+        )
 
 
 def test_score_rows_end_to_end_with_fakes() -> None:
