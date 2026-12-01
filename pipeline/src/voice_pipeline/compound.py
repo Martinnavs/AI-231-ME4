@@ -9,10 +9,10 @@ through the checked document lane (``AgentServer._ask_docs``) and the web half t
 the web lookup (``AgentServer.lookup``, so the ledger, the hedge and the directness check
 all apply); the halves are combined and spoken.
 
-Fail-open everywhere: the split is not run for turns without a document reference, at
-most once per turn (the server's per-turn flag), and any split error, timeout, a
-``single`` verdict, an unusable half, or the total budget is exceeded returns None and
-the existing docs-miss answer stands unchanged.
+Fail-open everywhere: the split is not run for turns without a document reference or a
+compound cue (ticket 331), at most once per turn (the server's per-turn flag), and any
+split error, timeout, a ``single`` verdict, an unusable half, or the total budget is
+exceeded returns None and the existing docs-miss answer stands unchanged.
 """
 
 from __future__ import annotations
@@ -21,7 +21,9 @@ import asyncio
 import json
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from voice_pipeline.ask_documents import DocResult, JsonRequest
@@ -84,6 +86,102 @@ SPLIT_SCHEMA: dict[str, Any] = {
     },
     "required": ["kind", "doc_question", "web_question"],
 }
+
+# --- the compound cue gate (ticket 331) ---------------------------------------------
+# A docs-miss turn pays for the compound split not only when the question names the
+# user's documents (the 247 gate) but also when it carries a comparison/combination
+# cue: an implicit compound ("How much older is the Wade house in Morgantown than the
+# Eiffel Tower?") never names the documents, so the 247 gate alone lost its document
+# half (the frozen release's limit 1, stand-in 0/4 combos). The gate is cheap and
+# deterministic - regex only, NO model call - so a pure single-lane question without a
+# cue pays nothing (no split, no latency). A cue that over-matches costs at most the
+# one split call, whose 'single' verdict falls through to the existing answer.
+#
+# Generic English cues only; no test-corpus words.
+_FRESHNESS = re.compile(r"\b(?:today'?s|today|current|latest|now)\b", re.IGNORECASE)
+_DOC_LOOKING_NOUN = re.compile(
+    r"\b(?:tables?|sheets?|figures?|census|statistics?|records?|files?|documents?"
+    r"|lists?|databases?|ledgers?|regist(?:ry|ers))\b",
+    re.IGNORECASE,
+)
+_FRESHNESS_SPAN = 60  # chars between the freshness word and the document-looking noun
+
+COMPOUND_CUES: tuple[re.Pattern[str], ...] = (
+    # explicit comparison and ordering
+    re.compile(r"\bcompa(?:re|red|ring|tively|tion)\b", re.IGNORECASE),
+    re.compile(r"\bversus\b|\bvs\.?\b", re.IGNORECASE),
+    re.compile(r"\bthan\b", re.IGNORECASE),
+    re.compile(r"\b(?:older|younger|bigger|smaller|higher|lower|more|less)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:oldest|youngest|biggest|smallest|highest|lowest|largest|newest|fastest"
+        r"|slowest|longest|shortest|most|least)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bdifference\s+(?:between|of|in|from)\b", re.IGNORECASE),
+    re.compile(r"\bhow\s+many\s+(?:years?|times)\b", re.IGNORECASE),
+    re.compile(r"\b(?:before|earlier|sooner)\s+or\s+(?:after|later)\b", re.IGNORECASE),
+    # enumeration: two things joined
+    re.compile(r"\bin\s+addition\s+to\b", re.IGNORECASE),
+    re.compile(r"\bas\s+well\s+as\b", re.IGNORECASE),
+    re.compile(r"\bplus\b", re.IGNORECASE),
+    # two question words in one question: two independent halves
+    re.compile(
+        r"\b(?:what|who|whom|whose|where|when|which|how)\b"
+        r".*?"
+        r"\b(?:what|who|whom|whose|where|when|which|how)\b",
+        re.IGNORECASE,
+    ),
+    # a second wh-clause after a clause break ("...; which country is that city ...?")
+    re.compile(r"[.;,]\s*(?:what|who|whom|whose|where|when|which|how)\b", re.IGNORECASE),
+    # "what is X, and what is Y too"
+    re.compile(
+        r"\b(?:and|,)\s+(?:what|who|whom|whose|where|when|which|how)\b[^.?!]*\btoo\b",
+        re.IGNORECASE,
+    ),
+    # a question that lists two things: "What's X and the name of Y?"
+    re.compile(
+        r"\b(?:what|who|whom|whose|where|when|which|how)"
+        r"(?:'s|\s+(?:is|are|was|were|did|do|does))?\b"
+        r".*?\band\b\s+(?:the|a|an|my|his|her|their|its)\b",
+        re.IGNORECASE,
+    ),
+    # the document names an entity, the web fact is its capital
+    re.compile(r"\bcapitals?\s+of\b", re.IGNORECASE),
+    # the second half refers back to the first
+    re.compile(
+        r"\bthat\s+(?:city|country|town|state|person|place|building|house)\b", re.IGNORECASE
+    ),
+)
+
+
+def compound_cue(said: str, file_names: Sequence[str] = ()) -> bool:
+    """Cheap, deterministic (NO model call): True when the question carries a
+    comparison/combination cue (``COMPOUND_CUES``), or a freshness cue - today's/current/
+    now within ``_FRESHNESS_SPAN`` chars of a document-looking noun or of a word from a
+    file in the loaded catalog (the document stores the figure, the web has the current
+    one). The server's compound gate (ticket 331) ORs this with the 247 explicit
+    document-reference gate; a pure single-lane question without a cue never pays for
+    the split."""
+    if not said or not said.strip():
+        return False
+    if any(p.search(said) for p in COMPOUND_CUES):
+        return True
+    m = _FRESHNESS.search(said)
+    if m is None:
+        return False
+    lo = max(0, m.start() - _FRESHNESS_SPAN)
+    hi = min(len(said), m.end() + _FRESHNESS_SPAN)
+    window = said[lo:hi]
+    if _DOC_LOOKING_NOUN.search(window):
+        return True
+    stem_words = {
+        piece.lower()
+        for fn in file_names
+        for piece in re.split(r"[/_.\-]", Path(fn).stem)
+        if len(piece) >= 4
+    }
+    return any(w in stem_words for w in re.findall(r"[a-z0-9']+", window.lower()))
+
 
 _FIRST_SENTENCE = re.compile(r"^(.*?[.!?])\s")
 

@@ -1281,15 +1281,21 @@ class AgentServer:
             prefix = (
                 DOCS_NO_COVER_PREFIX if doc_result.status == "none" else DOCS_UNCONFIRMED_PREFIX
             )
-        # 247: before the plain miss line, a compound question (a document fact plus a web
-        # fact) is split and answered per lane. The split is paid for only by a miss that
-        # references the documents, at most once per turn; a None result falls through to
-        # the existing answer unchanged.
+        # 247/331: before the plain miss line, a compound question (a document fact plus a
+        # web fact) is split and answered per lane. The split is paid for only by a miss
+        # that explicitly names the user's documents (the 247 gate,
+        # doc_route.names_documents_explicit) or that carries a cheap deterministic
+        # compound cue (compound.compound_cue, ticket 331: an implicit comparison or
+        # combination), at most once per turn; a None result falls through to the
+        # existing answer unchanged.
         if (
             compound.COMPOUND
             and not self._compound_attempted
             and doc_result.status in ("none", "check_failed")
-            and doc_route.names_documents(said, doc_route.cached_files(self))
+            and (
+                compound.compound_cue(said, doc_route.cached_files(self))
+                or doc_route.names_documents_explicit(said, doc_route.cached_files(self))
+            )
         ):
             self._compound_attempted = True
             if (res := await compound.answer(self, said, doc_s, session, on_text)) is not None:
