@@ -11,10 +11,22 @@ official rules.
 Rules (each named after the row that motivated it, Reconvene E section 2):
 
 1. ``unit_comma_strip`` (q1022) - Int/Float answers are normalized before
-   numeric comparison: currency symbols, thousands separators and trailing
-   unit words (million/billion/.../lacs) and % are stripped, so
-   "$41,190 million" equals 41190. (The official ``get_clean_string`` strips
-   neither commas nor "million" - its ``rstrip("million")`` lines are no-ops.)
+   numeric comparison: currency symbols and thousands separators are
+   stripped, and the trailing scale marker (a unit word
+   thousand/million/billion/trillion/crore/lakh/lac or a %) is compared
+   SCALE-AWARE (ticket 321, critique A6 / flaw 5 - the old strip-without-
+   scaling let a 1000x error pass): a unit word on both sides requires the
+   SAME unit (``41 billion`` != ``41 million``, ``5 lakh`` != ``5 crore``);
+   a marker on exactly one side credits only when the numbers agree - the
+   marker was dropped on the other side (``$41,190 million`` == 41190,
+   ``5%`` == 5) - so ``5 million`` must NOT match ``0.05`` and ``5%`` must
+   NOT match ``0.05``; a unit word on one side and a % on the other is never
+   equal. Plain numbers (no marker) keep the official comparison exactly.
+   Two official percent-candidate matches tighten by design (``5%`` vs
+   ``0.05``, ``50%`` vs ``0.5``): the clean score may sit BELOW the official
+   there; the official headline is reported first and is never touched.
+   (The official ``get_clean_string`` strips neither commas nor "million" -
+   its ``rstrip("million")`` lines are no-ops.)
 2. ``acronym_parens`` (q0996) - a Str answer is also compared against the
    content of its parentheticals, so "NTIC" matches
    "Nottingham Trent International College (NTIC)". The base (paren-stripped)
@@ -73,7 +85,23 @@ DEFAULT_OVERRIDES = REPO_ROOT / "eval" / "mmlongdoc" / "gold_overrides.json"
 
 NOT_ANSWERABLE = "Not answerable"
 FLOAT_REL_TOL = 0.01
-UNIT_WORDS = ("thousand", "million", "billion", "trillion", "crore", "lakh", "lacs", "lac")
+#: The scale multiplier of each unit word (ticket 321 item 1: scale-aware
+#: comparison; lakh = lac = lacs = 1e5, crore = 1e7 - the Indian units).
+UNIT_MULTIPLIERS: dict[str, float] = {
+    "thousand": 1_000.0,
+    "lakh": 100_000.0,
+    "lac": 100_000.0,
+    "lacs": 100_000.0,
+    "crore": 10_000_000.0,
+    "million": 1_000_000.0,
+    "billion": 1_000_000_000.0,
+    "trillion": 1_000_000_000_000.0,
+}
+UNIT_WORDS = tuple(UNIT_MULTIPLIERS)
+_UNIT_WORD_RE = re.compile(
+    r"\s+(" + "|".join(sorted(UNIT_MULTIPLIERS, key=len, reverse=True)) + r")$"
+)
+_NUM_STRIP_CHARS = ("$", ",", "\u20b9", "\u00a2", "\u00a3", "\u20ac", "\u00a5")
 ARTICLES = ("the", "a", "an")
 OVERRIDE_ACTIONS = ("corrected_gold", "exclude", "disputed")
 UNANS_STRATA = ("clean_refusal", "zero_chunk_pdf", "timeout_or_error", "answered")
@@ -101,7 +129,7 @@ def clean_number(value: Any) -> str:
     """Rule 1 (q1022): strip currency symbols, thousands separators, trailing
     unit words (million/.../lacs) and a trailing %; lowercase. Never raises."""
     t = str(value or "").strip().lower()
-    for ch in ("$", ",", "\u20b9", "\u00a2", "\u00a3", "\u20ac", "\u00a5"):
+    for ch in _NUM_STRIP_CHARS:
         t = t.replace(ch, "")
     t = re.sub(r"\s+", " ", t).strip()
     prev = None
@@ -121,6 +149,78 @@ def is_number(value: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+def parse_scaled_number(value: Any) -> tuple[float, str | None, bool] | None:
+    """Rule 1 (ticket 321 item 1): ``(number, unit, percent)`` after stripping
+    currency symbols, thousands separators, a trailing unit word and a
+    trailing %. ``unit`` is the unit word (None when absent), ``percent`` is
+    True for a trailing %. None when the remainder is not a number."""
+    t = str(value or "").strip().lower()
+    for ch in _NUM_STRIP_CHARS:
+        t = t.replace(ch, "")
+    t = re.sub(r"\s+", " ", t).strip()
+    percent = t.endswith("%")
+    if percent:
+        t = t[:-1].rstrip()
+    unit = None
+    m = _UNIT_WORD_RE.search(t)
+    if m:
+        unit = m.group(1)
+        t = t[: m.start()].rstrip()
+    if not t:
+        return None
+    try:
+        return float(t), unit, percent
+    except ValueError:
+        return None
+
+
+def _numbers_agree(official: Any, a: float, b: float) -> bool:
+    """The official numeric tolerance (rel_tol 0.01) WITHOUT the percent
+    candidate: the scale marker is handled by ``numeric_match``, not by
+    fudging the comparison."""
+    return bool(official.is_float_equal(a, b, include_percentage=False, is_close=True))
+
+
+def numeric_match(official: Any, gold: Any, pred: Any) -> bool:
+    """Rule 1 (ticket 321 item 1): the scale-aware numeric comparison.
+
+    When NEITHER side carries a scale marker (a unit word or a %), it is
+    exactly the official comparison (rel_tol 0.01, incl. the official
+    percent-candidate semantics), so plain rows score as before. With a
+    scale marker:
+
+    - a unit word on both sides: the SAME unit and the numbers agree
+      (``41 billion`` != ``41 million``, ``5 lakh`` != ``5 crore``);
+    - a % on both sides: the numbers agree;
+    - a unit word OR a % on exactly one side: only when the numbers agree -
+      the marker was dropped on the other side (q1022: ``$41,190 million``
+      == 41190; ``5%`` == 5) - so ``5 million`` must NOT match ``0.05`` and
+      ``5%`` must NOT match ``0.05``;
+    - a unit word on one side and a % on the other: never equal.
+
+    Two official percent-candidate matches tighten by design (the clean
+    score may sit below the official on such rows: ``5%`` vs ``0.05``,
+    ``50%`` vs ``0.5``): the official headline is reported first and is
+    never touched."""
+    ga = parse_scaled_number(gold)
+    pa = parse_scaled_number(pred)
+    if ga is None or pa is None:
+        return False
+    an, au, ap = ga
+    bn, bu, bp = pa
+    if au is None and bu is None and not ap and not bp:
+        return bool(official.is_float_equal(an, bn, include_percentage=True, is_close=True))
+    if au is not None and bu is not None:
+        if ap != bp:
+            return False
+        return UNIT_MULTIPLIERS[au] == UNIT_MULTIPLIERS[bu] and _numbers_agree(official, an, bn)
+    if ap and bp:
+        return _numbers_agree(official, an, bn)
+    if (au is not None or bu is not None) and (ap or bp):
+        return False  # a unit word on one side and a % on the other
+    return _numbers_agree(official, an, bn)
 
 
 def norm_text(value: Any) -> str:
@@ -210,9 +310,11 @@ def _to_list(value: Any) -> list[str] | None:
 
 def _float_list_score(official: Any, gt: list[str], pred: list[str]) -> float | None:
     """Rule 5 (q0642): every element on both sides is a number -> the lists
-    are matched order-insensitively with rel_tol 0.01 (the official
-    ``is_float_equal(is_close=True)``): 1.0 when all elements match, 0.0
-    otherwise. None when either side is not a pure number list."""
+    are matched order-insensitively with the scale-aware numeric comparison
+    (rule 1, ticket 321: rel_tol 0.01 for plain numbers; a scale marker is
+    handled by ``numeric_match``): 1.0 when all elements match, 0.0 otherwise
+    (the official exact join scores 0.0). None when either side is not a pure
+    number list."""
     nums = []
     for items in (gt, pred):
         out: list[float] = []
@@ -224,9 +326,9 @@ def _float_list_score(official: Any, gt: list[str], pred: list[str]) -> float | 
         nums.append(out)
     g, p = nums
     remaining = list(range(len(p)))
-    for gv in g:
+    for gi in range(len(g)):
         for i in remaining:
-            if official.is_float_equal(gv, p[i], include_percentage=True, is_close=True):
+            if numeric_match(official, gt[gi], pred[i]):
                 remaining.remove(i)
                 break
         else:
@@ -277,6 +379,15 @@ def clean_score(official: Any, gold: Any, pred: Any, fmt: str) -> tuple[float, l
         if is_number(g) and is_number(p):
             if g != str(gold or "").strip() or p != str(pred or "").strip():
                 rules.append("unit_comma_strip")
+            ga, pa = parse_scaled_number(gold), parse_scaled_number(pred)
+            if (
+                ga is not None
+                and pa is not None
+                and (ga[1] is not None or ga[2] or pa[1] is not None or pa[2])
+            ):
+                # a scale marker (unit word / %) on at least one side: the
+                # scale-aware comparison (ticket 321 item 1)
+                return float(numeric_match(official, gold, pred)), rules
             if fmt == "Int":
                 try:
                     return float(int(g) == int(float(p))), rules

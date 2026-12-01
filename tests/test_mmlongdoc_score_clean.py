@@ -85,6 +85,105 @@ def test_unit_comma_strip_negative() -> None:
     assert score == 0.0
 
 
+# --- rule 1 (ticket 321 item 1): the scale-aware comparison -----------------------
+def test_unit_scale_same_unit_on_both_sides() -> None:
+    # both sides carry the same unit word: equal
+    score, _ = _clean("41 million", "41 million", "Float")
+    assert score == 1.0
+    score, _ = _clean("5%", "5%", "Float")
+    assert score == 1.0
+    # lakh = lac = lacs (1e5): the same scale
+    score, _ = _clean("5 lacs", "5 lac", "Float")
+    assert score == 1.0
+
+
+def test_unit_scale_different_units_do_not_match() -> None:
+    # both sides carry a unit word, different units: the 1000x / 100x error
+    # the old strip-without-scaling credited as 1.0
+    score, _ = _clean("41 billion", "41 million", "Float")
+    assert score == 0.0
+    score, _ = _clean("41 million", "41 billion", "Float")
+    assert score == 0.0
+    score, _ = _clean("41 billion", "41190 million", "Float")
+    assert score == 0.0
+    # a lakh-vs-crore error is no longer invisible
+    score, _ = _clean("5 lakh", "5 crore", "Float")
+    assert score == 0.0
+    score, _ = _clean("5 crore", "5 lakh", "Float")
+    assert score == 0.0
+
+
+def test_unit_scale_marker_on_one_side_only() -> None:
+    # the marker was dropped on the other side: credit only when the numbers
+    # agree (q1022: "41,190 million" == 41190 - the gold recorded the number
+    # without its unit word)
+    score, _ = _clean("41190", "$41,190 million", "Float")
+    assert score == 1.0
+    score, _ = _clean("41190", "$41,190 million", "Int")
+    assert score == 1.0
+    score, _ = _clean("5", "5 million", "Float")
+    assert score == 1.0
+    # but the numbers must agree: "5 million" must NOT match "0.05" (the old
+    # is_float_equal(include_percentage=True) matched it via the *100
+    # candidate)
+    score, _ = _clean("5 million", "0.05", "Float")
+    assert score == 0.0
+    score, _ = _clean("0.05", "5 million", "Float")
+    assert score == 0.0
+    score, _ = _clean("41 million", "41190", "Float")
+    assert score == 0.0
+
+
+def test_percent_is_scale_aware_like_the_unit_words() -> None:
+    # "5%" vs "0.05" is the percent twin of "5 million" vs "0.05": the
+    # official percent-candidate match (5% == 0.05) tightens by design - the
+    # clean score may sit below the official on such rows; the official
+    # headline is untouched
+    score, _ = _clean("5%", "0.05", "Float")
+    assert score == 0.0
+    score, _ = _clean("0.05", "5%", "Float")
+    assert score == 0.0
+    score, _ = _clean("50%", "0.5", "Float")
+    assert score == 0.0
+    # the % dropped on the other side: the numbers agree
+    score, _ = _clean("5%", "5", "Float")
+    assert score == 1.0
+    score, _ = _clean("5", "5%", "Float")
+    assert score == 1.0
+    # a unit word on one side and a % on the other is a different scale
+    score, _ = _clean("5 million", "5%", "Float")
+    assert score == 0.0
+    score, _ = _clean("5%", "5 million", "Float")
+    assert score == 0.0
+
+
+def test_unit_scale_plain_numbers_keep_the_official_comparison() -> None:
+    # no scale marker on either side: exactly the official comparison
+    # (the official percent-candidate semantics stay, so clean >= official
+    # on plain rows; plain Int stays exact)
+    score, rules = _clean("5", "0.05", "Float")
+    assert score == _official("5", "0.05", "Float") == 1.0
+    assert rules == []
+    score, _ = _clean("41190", "41191", "Int")
+    assert score == 0.0
+    # within the 1% tolerance, as before
+    score, _ = _clean("41190", "41195", "Float")
+    assert score == 1.0
+
+
+def test_float_list_rule_is_scale_aware() -> None:
+    # the float-list rule (q0642) uses the same scale-aware element match
+    score, rules = _clean(["5 million"], ["5"], "List")
+    assert score == 1.0 and "float_list_tolerance" in rules
+    score, _ = _clean(["5 million"], ["0.05"], "List")
+    assert score == 0.0
+    score, _ = _clean(["0.05"], ["5%"], "List")
+    assert score == 0.0
+    # plain elements keep the tolerance behavior (q0642 itself)
+    score, _ = _clean(["64.3"], ["64.4"], "List")
+    assert score == 1.0
+
+
 # --- rule 2: acronym in parentheses (q0996) ----------------------------------------
 def test_acronym_parens_positive() -> None:
     # q0996: gold "NTIC", pred "Nottingham Trent International College (NTIC)"
