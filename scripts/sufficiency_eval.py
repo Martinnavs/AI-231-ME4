@@ -222,8 +222,13 @@ async def _relay_call(
     stage: str,
     tokens: TokenCounter,
     failures: list[str],
+    max_tokens: int | None = None,
 ) -> str:
     payload = relay_payload(model, system, content)
+    if max_tokens is not None:
+        # ticket 320: the wholedoc reader's output cap (its whole-file JSON reply needs
+        # more room than the shared 700-token default)
+        payload["max_tokens"] = max_tokens
     try:
         data = await asyncio.to_thread(transport.post, payload)
     except Exception as exc:
@@ -249,9 +254,28 @@ def make_requests(
     comes from the suffix and the schema itself is not sent (ticket 259: the R1-1 schema
     argument of the verdict call must not fail-open here)."""
 
-    async def doc_request(system: str, content: str, schema: Any = None) -> str:
+    async def doc_request(
+        system: str,
+        content: str,
+        schema: Any = None,
+        *,
+        thinking: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> str:
+        # ticket 320: the wholedoc reader passes its per-call thinking level and output
+        # cap (the bench's wholedoc request does the same). The relay ignores the
+        # thinking level (it always runs enable_thinking: False); max_output_tokens
+        # raises the payload's cap. The legacy lane passes neither, so its payload is
+        # byte-identical to before.
         return await _relay_call(
-            transport, model, system + JSON_ONLY_SUFFIX, content, "doc", tokens, failures
+            transport,
+            model,
+            system + JSON_ONLY_SUFFIX,
+            content,
+            "doc",
+            tokens,
+            failures,
+            max_output_tokens,
         )
 
     async def verdict_request(system: str, content: str, schema: Any = None) -> str:
@@ -438,6 +462,40 @@ class Harness:
 
     def source_year_for(self, file_rel_key: str) -> str | None:
         return source_year_from_card(self.cards.get(file_rel_key))
+
+
+def make_wholedoc_fn(cards: dict[str, dict[str, Any]]) -> Callable[..., Awaitable[Any]]:
+    """The wholedoc lane's entry point for ``run_row`` (ticket 320): the whole-file,
+    single-call reader (``voice_pipeline.doc_reader.read_documents``) - the same
+    ``DOC_LANE=wholedoc`` lane agent_server uses. It is called with run_row's fixed
+    keyword set; ``allow_fallback`` is accepted but ignored, because the wholedoc lane
+    has no fallback pass (one model call). The file card is passed so the result carries
+    a source year, the same way the bench's wholedoc request does. The reader is imported
+    here (late, like amain's heavy imports) so the scoring code stays importable without
+    the pipeline venv."""
+    from voice_pipeline import doc_reader as doc_reader_mod
+
+    async def wholedoc_fn(
+        question: str,
+        *,
+        context: Any,
+        request: Any,
+        file_names: Any = (),
+        budget_s: float = DOC_BUDGET_S,
+        allow_fallback: bool = True,
+        now: Any = None,
+    ) -> Any:
+        return await doc_reader_mod.read_documents(
+            question,
+            context=context,
+            request=request,
+            file_names=file_names,
+            budget_s=budget_s,
+            now=now,
+            card=lambda k: cards.get(str(k)),
+        )
+
+    return wholedoc_fn
 
 
 async def run_row(
@@ -681,6 +739,7 @@ def build_report(
     round_tokens: list[TokenCounter],
     judge_result: Mapping[str, Any] | None,
     selection: Mapping[str, Any] | None = None,
+    doc_lane: str = "legacy",
 ) -> dict[str, Any]:
     records0 = rounds[0]
     scoring = score_rows(records0)
@@ -720,6 +779,9 @@ def build_report(
     return {
         "ticket": 255,
         "mode": mode,
+        # ticket 320: which document lane produced the doc_status/answer columns - the
+        # report is not trustworthy without it (a 'wholedoc' claim must be checkable)
+        "doc_lane": doc_lane,
         "today": today,
         "model": model,
         "db": str(db),
@@ -950,6 +1012,15 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="score the verdict on the gold ideal answer for every row (second mode)",
     )
+    ap.add_argument(
+        "--doc-lane",
+        dest="doc_lane",
+        choices=("legacy", "wholedoc"),
+        default="legacy",
+        help="which document lane the harness calls: legacy (the frozen ask_documents, "
+        "the default, behaviour unchanged) or wholedoc (the whole-file single-call "
+        "reader on DbIndex.doc_context, ticket 320)",
+    )
     ap.add_argument("--repeat", type=int, default=1, help="runs over the set (stability)")
     ap.add_argument(
         "--judge",
@@ -1025,9 +1096,27 @@ async def amain(args: argparse.Namespace) -> int:
     if args.verdict_timeout is not None:
         sufficiency_mod.VERDICT_TIMEOUT_S = args.verdict_timeout
     index = DbIndex(args.db, raw_root=args.raw)
+    if args.doc_lane == "wholedoc":
+        # ticket 320: the whole-file context for the best file - DbIndex.doc_context
+        # with the DbIndex defaults (one source of truth, item 1); the same retrieval
+        # the production wholedoc lane gets.
+        async def context_fn(question: str) -> list[dict[str, Any]]:
+            return passages_with_meta(await asyncio.to_thread(index.doc_context, question))
 
-    async def context_fn(question: str) -> list[dict[str, Any]]:
-        return passages_with_meta(await asyncio.to_thread(index.file_context, question))
+        try:
+            lane_fn = make_wholedoc_fn(cards)
+        except ImportError as exc:
+            print(
+                f"the wholedoc lane needs the pipeline venv and the repo src on sys.path: {exc}",
+                file=sys.stderr,
+            )
+            return 2
+    else:
+        # the frozen legacy lane (the default): byte-identical behaviour to before
+        async def context_fn(question: str) -> list[dict[str, Any]]:
+            return passages_with_meta(await asyncio.to_thread(index.file_context, question))
+
+        lane_fn = ask_documents_mod.ask_documents
 
     transport = Relay(args.base_url, judge.read_key(), args.model)
     gemini_verdict = None
@@ -1041,7 +1130,7 @@ async def amain(args: argparse.Namespace) -> int:
         transport=transport,
         model=args.model,
         context_fn=context_fn,
-        ask_documents_fn=ask_documents_mod.ask_documents,
+        ask_documents_fn=lane_fn,
         verdict_fn=sufficiency_mod.verdict,
         file_names=file_names,
         cards=cards,
@@ -1054,7 +1143,10 @@ async def amain(args: argparse.Namespace) -> int:
     rounds: list[list[dict[str, Any]]] = []
     round_tokens: list[TokenCounter] = []
     for rep in range(1, args.repeat + 1):
-        print(f"[mode={mode}] round {rep}/{args.repeat}: {n} rows", file=sys.stderr)
+        print(
+            f"[mode={mode} doc_lane={args.doc_lane}] round {rep}/{args.repeat}: {n} rows",
+            file=sys.stderr,
+        )
         records, tokens = await run_round(
             harness,
             rows,
@@ -1081,10 +1173,13 @@ async def amain(args: argparse.Namespace) -> int:
         round_tokens=round_tokens,
         judge_result=judge_result,
         selection=selection,
+        doc_lane=args.doc_lane,
     )
+    lane_suffix = "" if args.doc_lane == "legacy" else f"-{args.doc_lane}"
     out_path = (
         args.out
-        or Path("out/sufficiency_eval") / f"run-{time.strftime('%Y%m%d-%H%M%S')}-{mode}.json"
+        or Path("out/sufficiency_eval")
+        / f"run-{time.strftime('%Y%m%d-%H%M%S')}-{mode}{lane_suffix}.json"
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
