@@ -64,12 +64,27 @@ pi-rag = [
     "charset-normalizer>=3.0",  # HTML with no declared charset (readers._decode_html_bytes)
 ]
 
+# Laptop OCR model server (lan_ocr, the service behind docs/OCR-SERVICE-CONTRACT.md): RapidOCR with the
+# PP-OCRv6 small models shipped in the wheel. Tesseract is a system binary (apt: tesseract-ocr), not a
+# pip dependency; the server starts and serves rapidocr without it (tesseract reports available=false).
+# Install with: uv sync --group lan-ocr
+lan-ocr = [
+    "rapidocr>=3.10",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/voice_agent", "src/audio_engine", "src/bench", "src/lan_speech", "src/doc_chat"]
+packages = [
+    "src/voice_agent",
+    "src/audio_engine",
+    "src/bench",
+    "src/lan_speech",
+    "src/lan_ocr",
+    "src/doc_chat",
+]
 
 [tool.ruff]
 line-length = 100
@@ -89,11 +104,15 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 strict = true
 warn_unused_ignores = false
 mypy_path = "src"
-packages = ["voice_agent", "audio_engine", "bench", "lan_speech", "doc_chat", "text_chat"]
+packages = ["voice_agent", "audio_engine", "bench", "lan_speech", "lan_ocr", "doc_chat", "text_chat"]
 
 [[tool.mypy.overrides]]
-module = "doc_chat.fdbench_marks"
+module = ["doc_chat.fdbench_marks"]
 ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = ["tesserocr", "tesserocr.*"]  # optional C extension, imported lazily by lan_ocr.engines
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["text_chat.chat_ui", "text_chat.chat_ui.*"]  # vendored from dsh-tui

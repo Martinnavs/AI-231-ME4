@@ -96,6 +96,21 @@ start_resolver() {
   resolver_ready() { port_listening "$PORT_RESOLVER"; }
   wait_for "music resolver" "$LOGS/resolver.log" 30 resolver_ready
 }
+start_ocr() {
+  # OFF unless START_OCR=1: an optional service must never delay or abort the speech stack (make up)
+  [ "${START_OCR:-0}" = 1 ] || return 0
+  # the laptop OCR model service (docs/OCR-SERVICE-CONTRACT.md v1.1): tesseract + RapidOCR behind the
+  # weighted 4-core gate; the Pi's RAG calls it over the cable with the shared token (make pi-firewall)
+  check_free "$PORT_OCR"
+  need_token
+  local inhibit=""
+  # optional: keep the laptop awake while the service runs (no sudo needed for --what=idle)
+  command -v systemd-inhibit >/dev/null 2>&1 && inhibit="systemd-inhibit --what=idle --who=lan-ocr --why='OCR model service running'"
+  # shellcheck disable=SC2086
+  bg ocr "$LOGS/ocr.log" $inhibit uv run --offline --group laptop --group lan-ocr python -W ignore -m lan_ocr \
+    --host "$LAPTOP_IP" --port "$PORT_OCR"
+  wait_for "ocr server" "$LOGS/ocr.log" 180 port_listening "$PORT_OCR"
+}
 start_librespot() {
   [ "${MUSIC_SOURCE:-$(music_source)}" = spotify ] || return 0
   local fifo=${SPOTIFY_FIFO:-$HOME/.cache/me3/librespot.pcm}
@@ -203,9 +218,10 @@ start_pi() {
 }
 
 if [ "$HARNESS" = pi ]; then
-  case "$MODE" in all | laptop) check_free "$PORT_ROUTER" "$PORT_SPEECH" ;; esac
+  case "$MODE" in all | laptop) check_free "$PORT_ROUTER" "$PORT_SPEECH" ;; esac; [ "${START_OCR:-0}" = 1 ] && case "$MODE" in all | laptop) check_free "$PORT_OCR" ;; esac
 else
   case "$MODE" in all | laptop) check_free "$PORT_ROUTER" "$PORT_SPEECH" "$PORT_AGENT" "$PORT_APPS" ;; esac
+  [ "${START_OCR:-0}" = 1 ] && case "$MODE" in all | laptop) check_free "$PORT_OCR" ;; esac
 fi
 # maybe_calibrate: the stack is up (the Pi speaker is reachable, so the music can be piped to it): recalibrate when
 # the calibration is missing, old or short. make talk reads the result, so nothing else needs setting.
@@ -226,8 +242,8 @@ maybe_calibrate() {
   scripts/calibrate.sh ${HEADSET:+--headset}
 }
 case "$MODE" in
-  all)    tune; start_router; start_speech; [ "$HARNESS" = pi ] && start_resolver; start_librespot; start_pi; start_apps; start_agent; maybe_calibrate ;;
-  laptop) start_router; start_speech; [ "$HARNESS" = pi ] && start_resolver; start_librespot; start_apps; start_agent; maybe_calibrate ;;
+  all)    tune; start_router; start_speech; [ "$HARNESS" = pi ] && start_resolver; start_ocr; start_librespot; start_pi; start_apps; start_agent; maybe_calibrate ;;
+  laptop) start_router; start_speech; [ "$HARNESS" = pi ] && start_resolver; start_ocr; start_librespot; start_apps; start_agent; maybe_calibrate ;;
   pi)     start_pi ;;
   agent)  stop_agent; start_agent ;;
   text)   [ "${NO_ROUTER:-0}" = 1 ] || start_router; start_agent; echo "ready: make text" ;;
