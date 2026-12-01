@@ -1,0 +1,5 @@
+{
+  "error": "bad_options",
+  "detail": "psm: 14 out of range 0..13",
+  "retry_after_s": null
+}

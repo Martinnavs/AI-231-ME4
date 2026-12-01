@@ -1,0 +1,5 @@
+{
+  "error": "unauthorized",
+  "detail": "missing or invalid bearer token",
+  "retry_after_s": null
+}

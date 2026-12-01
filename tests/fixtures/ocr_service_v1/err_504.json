@@ -1,0 +1,5 @@
+{
+  "error": "engine_timeout",
+  "detail": "tesseract exceeded the 60 s per-image timeout; worker killed and respawned",
+  "retry_after_s": null
+}

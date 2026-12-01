@@ -1,0 +1,5 @@
+{
+  "error": "engine_unavailable",
+  "detail": "rapidocr worker pool is reloading",
+  "retry_after_s": 5
+}

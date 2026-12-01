@@ -1,0 +1,21 @@
+{
+  "engine": "tesseract",
+  "engine_version": "tesseract-5.5.4/eng-fast-a1b2c3d4",
+  "lines": [
+    "Quarterly Revenue Summary",
+    "Revenue 2021 $12,450",
+    "Revenue 2022 $13,910"
+  ],
+  "confidences": [0.93, 0.88, 0.91],
+  "boxes": [
+    [120, 88, 640, 132],
+    [120, 240, 512, 284],
+    [120, 300, 512, 344]
+  ],
+  "mean_confidence": 0.9067,
+  "image_sha256": "06b467bceb7729165d53ca6e3d8d8d3670353164b1d5fe619c7a8d1d4c325f4f",
+  "ms": 1432,
+  "queued_ms": 12,
+  "width": 1654,
+  "height": 2339
+}

@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "service": "ocr",
+  "version": "1.1",
+  "engines": {
+    "tesseract": {
+      "available": true,
+      "engine_version": "tesseract-5.5.4/eng-fast-a1b2c3d4",
+      "slots": 4,
+      "core_cost": 1
+    },
+    "rapidocr": {
+      "available": true,
+      "engine_version": "rapidocr-3.10.0/PP-OCRv6_det_small+rec_small-e5f6a7b8",
+      "slots": 2,
+      "core_cost": 2
+    }
+  },
+  "queue": {
+    "tesseract": 0,
+    "rapidocr": 1
+  },
+  "physical_cores": 4,
+  "logical_cpus": 8,
+  "core_budget": 4,
+  "max_image_bytes": 12582912,
+  "max_side_px": 6000,
+  "max_pixels": 25000000,
+  "max_queued": 8,
+  "max_queue_wait_s": 15,
+  "uptime_s": 12.34
+}
