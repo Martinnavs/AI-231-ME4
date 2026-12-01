@@ -7,8 +7,12 @@ Two engines, both in-memory only (zero temp files, zero disk writes):
   ``OMP_THREAD_LIMIT=1`` (a Tesseract process without that cap silently spawns 4
   OpenMP threads). Per-line confidences come from the TSV: level-5 words with
   ``conf >= 0`` and non-empty text, grouped by ``(block_num, par_num, line_num)``.
-  If the binary is missing, tesserocr is used in-process (its deadline cannot be
-  enforced by killing a process; the binary path is the contract's killable path).
+  If the binary is missing, tesserocr is used in-process via ``PyTessBaseAPI``
+  + ``GetTSVText`` (parsed by the SAME ``parse_tsv_text`` as the binary path;
+  one API instance per request - the instances are not thread-safe; its deadline
+  cannot be enforced by killing a process, so the binary path is the contract's
+  killable path). An in-process API that cannot initialize (no tessdata) degrades
+  the engine to unavailable (503), never a startup crash.
 - :class:`RapidOcrEngine` runs RapidOCR (PP-OCRv6 small, the model shipped in the
   venv) in a KILLABLE 2-process pool (``intra_op=2, inter_op=1``). A stuck C++
   ONNX call cannot be interrupted inside a Python thread, so the hung worker
@@ -122,6 +126,62 @@ def _tess_variant_tag(path: Path | None) -> str:
     return "fast"
 
 
+# PageSegMode int (the contract's PSM_RANGE 0..13) -> PSM member name, in
+# canonical tesseract order. The PSM enum of the available tesserocr builds is a
+# C enum (PSM(3) is not constructible), so the int maps by member name.
+_PSM_NAMES = (
+    "OSD_ONLY",
+    "AUTO_OSD",
+    "AUTO_ONLY",
+    "AUTO",
+    "SINGLE_COLUMN",
+    "SINGLE_BLOCK_VERT_TEXT",
+    "SINGLE_BLOCK",
+    "SINGLE_LINE",
+    "SINGLE_WORD",
+    "CIRCLE_WORD",
+    "SINGLE_CHAR",
+    "SPARSE_TEXT",
+    "SPARSE_TEXT_OSD",
+    "RAW_LINE",
+)
+
+
+def _tesserocr_psm(tesserocr: Any, psm: int) -> Any:
+    if not 0 <= psm < len(_PSM_NAMES):
+        raise EngineError(f"psm {psm} out of range 0..{len(_PSM_NAMES) - 1}")
+    return getattr(tesserocr.PSM, _PSM_NAMES[psm])
+
+
+def _tesserocr_datapath() -> str | None:
+    """The tessdata directory for the in-process engine (TESSDATA_PREFIX /
+    TESSDATA_PATH); None lets the API try its compiled-in default search."""
+    prefix = os.environ.get("TESSDATA_PREFIX") or os.environ.get("TESSDATA_PATH")
+    if prefix and Path(prefix).is_dir():
+        return prefix
+    return None
+
+
+def _tesserocr_init_kwargs(tesserocr: Any, lang: str, psm: int | None = None) -> dict[str, Any]:
+    """Constructor kwargs for ONE PyTessBaseAPI - the same flags as the binary
+    path (``--oem 1`` LSTM-only, the requested lang/psm)."""
+    kwargs: dict[str, Any] = {"lang": lang, "oem": tesserocr.OEM.LSTM_ONLY}
+    if psm is not None:
+        kwargs["psm"] = _tesserocr_psm(tesserocr, psm)
+    datapath = _tesserocr_datapath()
+    if datapath is not None:
+        kwargs["path"] = datapath
+    return kwargs
+
+
+def _tesserocr_version(tesserocr: Any) -> str:
+    """Bare semver from ``PyTessBaseAPI.Version()`` ('5.5.4'; builds returning a
+    full string like 'tesseract v5.3.0 ...' contribute their number)."""
+    raw = str(tesserocr.PyTessBaseAPI.Version())
+    match = re.search(r"(\d+\.\d+\.\d+)", raw)
+    return match.group(1) if match else raw
+
+
 def aggregate_tsv_rows(rows: Iterable[Mapping[str, Any]]) -> EngineOutput:
     """Group TSV level-5 rows into lines (contract grouping rule).
 
@@ -214,10 +274,22 @@ class TesseractEngine(Engine):
             try:
                 import tesserocr  # noqa: F401  (lazy: the server starts without it)
 
-                self._mode = "tesserocr"
-                self._version = str(tesserocr.get_tesseract_version())
+                self._version = _tesserocr_version(tesserocr)
+                # probe: an API that cannot initialize (e.g. no tessdata) degrades
+                # the engine to unavailable (503 on use), never a startup crash
+                try:
+                    probe = tesserocr.PyTessBaseAPI(
+                        **_tesserocr_init_kwargs(tesserocr, default_lang)
+                    )
+                except Exception:
+                    self._version = ""
+                else:
+                    self._mode = "tesserocr"
+                    with suppress(Exception):
+                        probe.End()
             except ImportError:
                 self._mode = None
+                self._version = ""
         if self._mode is not None:
             self._engine_version = self._build_version(default_lang)
 
@@ -323,14 +395,23 @@ class TesseractEngine(Engine):
         import tesserocr  # lazy (type: ignore[import-untyped])
         from PIL import Image
 
-        api = tesserocr.PyTesseract()
+        # one API instance per request: the instances have no internal lock
         try:
+            api = tesserocr.PyTessBaseAPI(
+                **_tesserocr_init_kwargs(tesserocr, options.lang, options.psm)
+            )
+        except Exception:
+            raise EngineUnavailable(
+                f"tesseract could not initialize for lang {options.lang!r} (no tessdata?)"
+            ) from None
+        try:
+            api.SetSourceResolution(options.dpi_hint)  # the --dpi flag of the binary path
             api.SetImage(Image.open(io.BytesIO(image)))
-            rows = api.GetDict(output_type=tesserocr.Output.TSV)
+            tsv = api.GetTSVText(0)  # the same TSV the binary path emits
         finally:
             with suppress(Exception):
                 api.End()
-        return aggregate_tsv_rows(rows)
+        return parse_tsv_text(tsv)  # the SAME grouping rule as the binary path
 
 
 def _suppress() -> _SuppressedExit:

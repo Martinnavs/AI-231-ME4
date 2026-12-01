@@ -30,7 +30,6 @@ import threading
 import time
 import uuid
 from collections import deque
-from contextlib import suppress
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -135,8 +134,10 @@ class WeightedCoreGate:
     1, rapidocr 2). At most ``max_queued`` requests may wait; beyond that the
     request is rejected immediately (429), and a waiter that still has no unit
     after ``max_wait_s`` seconds also gets 429. FIFO first-fit: waiters are
-    granted oldest-first, skipping a waiter that does not yet fit so smaller
-    later waiters are not blocked.
+    granted oldest-first, skipping a waiter that does not yet fit. A
+    lower-weight request may never take units from an OLDER higher-weight
+    waiter (see :meth:`_bypasses_higher_weight`) - plain FIFO first-fit
+    starves the 2-core engine under a continuous stream of 1-core jobs.
     """
 
     def __init__(
@@ -168,22 +169,48 @@ class WeightedCoreGate:
         with self._cond:
             return self._peak_used
 
+    def _bypasses_higher_weight(self, weight: int, before: int) -> bool:
+        """True if taking ``weight`` units at position ``before`` would bypass
+        an older waiter of strictly higher weight.
+
+        That bypass is what starves the 2-core engine: under a continuous
+        stream of 1-core jobs each freed unit (one at a time) is consumed by
+        the next 1-core request before the older 2-core waiter can see two
+        free units - measured in the 311b load run, 17 of 400 requests hit
+        the 15 s wait cap, all of them starved like this. The rule: a
+        lower-weight request may not run ahead of an older higher-weight one;
+        equal-weight order stays FIFO.
+        """
+        return any(self._waiters[j].weight > weight for j in range(before))
+
     def acquire(self, engine: str, weight: int) -> AcquireResult:
         t0 = time.monotonic()
         waiter: _Waiter | None = None
         with self._cond:
-            if self._free >= weight:
+            # the fast path is a grant at the tail of the queue, so it is
+            # subject to the same no-bypass rule as _grant
+            if self._free >= weight and not self._bypasses_higher_weight(
+                weight, len(self._waiters)
+            ):
                 self._take(weight)
                 return AcquireResult(True)
             if len(self._waiters) >= self._max_queued:
                 return AcquireResult(False, reason="full")
             waiter = _Waiter(engine, weight)
             self._waiters.append(waiter)
-        granted = waiter.event.wait(self._max_wait_s)  # the cond is released while waiting
-        with self._cond, suppress(ValueError):
-            self._waiters.remove(waiter)  # _grant may already have removed it
-        if not granted:
-            return AcquireResult(False, reason="timeout")
+        waiter.event.wait(self._max_wait_s)  # the cond is released while waiting
+        with self._cond:
+            if waiter in self._waiters:
+                # Still queued: the wait expired before any grant, so we hold no
+                # units. The membership check (not the event flag) decides the
+                # outcome, because a grant that lands in the same instant the
+                # wait times out has already removed us from the queue AND taken
+                # our units - on the flag we would report timeout and LEAK the
+                # budget forever (the server then 429s everything, slowly).
+                self._waiters.remove(waiter)
+                return AcquireResult(False, reason="timeout")
+            # _grant removed us from the queue; _grant only removes waiters it
+            # grants (it has taken our units), so this is the granted path.
         return AcquireResult(True, queued_ms=int((time.monotonic() - t0) * 1000))
 
     def release(self, engine: str, weight: int) -> None:
@@ -199,7 +226,7 @@ class WeightedCoreGate:
         i = 0
         while i < len(self._waiters):
             waiter = self._waiters[i]
-            if self._free >= waiter.weight:
+            if self._free >= waiter.weight and not self._bypasses_higher_weight(waiter.weight, i):
                 del self._waiters[i]
                 self._take(waiter.weight)
                 waiter.event.set()

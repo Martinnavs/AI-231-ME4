@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import socket
 import struct
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -748,6 +752,104 @@ def test_weighted_gate_queue_cap():
     assert all(r.ok for r in out)
 
 
+def test_weighted_gate_grant_at_timeout_moment_no_budget_leak():
+    """A grant landing the instant a waiter's wait expires must not leak units.
+
+    Pre-fix, the waiter decided timeout/ok from the event flag: a grant that
+    set it after the wait had already timed out left the waiter reporting
+    timeout while _take had consumed its unit - the budget shrank forever and
+    the server eventually 429s everything. The outcome now comes from queue
+    membership under the lock: granted waiters come back holding their units.
+    """
+    gate = WeightedCoreGate(budget=4, max_queued=8, max_wait_s=0.4)
+    for _ in range(4):
+        assert gate.acquire("tesseract", 1).ok
+    out: list[Any] = []
+    t0 = time.monotonic()
+    t = threading.Thread(target=lambda: out.append(gate.acquire("tesseract", 1)))
+    t.start()
+    deadline = time.monotonic() + 5
+    queued = 0
+    while time.monotonic() < deadline:
+        with gate._cond:
+            queued = len(gate._waiters)
+        if queued == 1:
+            break
+        time.sleep(0.01)
+    assert queued == 1  # the waiter is inside event.wait()
+    # Hold the gate lock so the waiter cannot finish its post-wait removal while
+    # we stage the grant, and wait past its 0.4 s expiry (the event flag is still
+    # False at expiry - exactly the interleaving that leaked before the fix).
+    gate._cond.acquire()
+    try:
+        while time.monotonic() - t0 < 0.55:
+            time.sleep(0.02)
+        waiter = gate._waiters[0]
+        gate._free += 1  # a holder gave a unit back (the release side)
+        gate._waiters.remove(waiter)  # _grant's removal ...
+        gate._take(1)  # ... and _take, together, under the lock
+        waiter.event.set()
+    finally:
+        gate._cond.release()
+    t.join(timeout=5)
+    assert len(out) == 1
+    res = out[0]
+    assert res.ok, f"granted waiter reported {res!r}: the unit was taken but never returned"
+    assert gate.free_units == 0  # 4 held - 1 released + 1 granted
+    for _ in range(3):  # the three original holders
+        gate.release("tesseract", 1)
+    gate.release("tesseract", 1)  # the waiter's granted unit
+    assert gate.free_units == 4  # the full budget is back: nothing leaked
+    assert gate.peak_used_units == 4
+
+
+def test_weighted_gate_no_starvation_of_older_higher_weight_waiter():
+    """A continuous stream of weight-1 requests must not starve an older
+    weight-2 waiter.
+
+    311b load run (pre-fix): four tesseract (weight-1) jobs held the budget
+    and each unit that freed - one at a time - was grabbed by the NEXT
+    tesseract request through the fast path, so a queued rapidocr (weight-2)
+    waiter never saw two free units and hit the 15 s wait cap (12 of 200
+    requests 429'd, p50 queue time 9.3 s). A weight-1 request may not take a
+    unit from an older weight-2 waiter: the unit is held until the weight-2
+    waiter has both.
+    """
+    gate = WeightedCoreGate(budget=4, max_queued=8, max_wait_s=1.0)
+    for _ in range(4):
+        assert gate.acquire("tesseract", 1).ok
+    r_out: list[Any] = []
+    rt = threading.Thread(target=lambda: r_out.append(gate.acquire("rapidocr", 2)))
+    rt.start()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        with gate._cond:
+            if len(gate._waiters) == 1:
+                break
+        time.sleep(0.01)
+    assert len(gate._waiters) == 1  # the weight-2 waiter is queued
+    gate.release("tesseract", 1)  # free 1: not enough for weight 2
+    t_out: list[Any] = []
+    tt = threading.Thread(target=lambda: t_out.append(gate.acquire("tesseract", 1)))
+    tt.start()
+    time.sleep(0.1)
+    assert len(t_out) == 0  # the weight-1 request queued; it did not grab the unit
+    assert gate.free_units == 1  # the unit is held for the older weight-2 waiter
+    gate.release("tesseract", 1)  # free 2: the weight-2 waiter is granted
+    rt.join(timeout=5)
+    assert len(r_out) == 1 and r_out[0].ok is True
+    assert r_out[0].queued_ms >= 0
+    gate.release("tesseract", 1)  # free 1: the queued weight-1 waiter is granted
+    tt.join(timeout=5)
+    assert len(t_out) == 1 and t_out[0].ok is True
+    # remaining holders: 1 original tesseract (1) + rapidocr (2) + tt (1)
+    gate.release("rapidocr", 2)
+    gate.release("tesseract", 1)  # tt's granted unit
+    gate.release("tesseract", 1)  # the last original holder
+    assert gate.free_units == 4  # nothing leaked
+    assert gate.peak_used_units == 4
+
+
 # ----------------------------------------------------------------- tesseract (fake binary)
 
 
@@ -828,8 +930,76 @@ def test_tesseract_fake_binary_504_kills_process(tmp_path, monkeypatch):
     assert time.monotonic() - t0 < 10  # the sleep-30 process was killed, not awaited
 
 
-def test_missing_tesseract_is_unavailable(tmp_path):
+def test_missing_tesseract_is_unavailable(tmp_path, monkeypatch):
+    # no binary AND no tesserocr (the lazy import is blocked): unavailable,
+    # 503 on use, never a startup crash - in every environment
+    monkeypatch.setitem(sys.modules, "tesserocr", None)  # `import tesserocr` -> ImportError
     eng = TesseractEngine(binary=str(tmp_path / "definitely-missing"))
+    assert not eng.available
+    assert eng.engine_version == ""
+    with pytest.raises(EngineUnavailable):
+        eng.run(b"x", OcrOptions(), 1.0)
+
+
+def _tesserocr_ready() -> bool:
+    """Real-engine tests: tesserocr importable, no tesseract binary on PATH, and
+    an eng.traineddata under TESSDATA_PREFIX (set it on machines that have it)."""
+    import shutil
+
+    if shutil.which("tesseract") is not None:
+        return False  # the binary path is the engine there; the in-process one is not used
+    try:
+        import tesserocr  # type: ignore[import-untyped]  # noqa: F401
+    except ImportError:
+        return False
+    prefix = os.environ.get("TESSDATA_PREFIX") or os.environ.get("TESSDATA_PATH")
+    return bool(prefix) and (Path(prefix) / "eng.traineddata").is_file()
+
+
+_TESSEROCR_SAMPLE = Path(
+    "/home/anthony.martin.navarez/AI-231-ME4-ocr-o3/out/mmlongdoc/"
+    "ocr_pages_pngs/pdf/2023.acl-long.386-p001-150.png"
+)
+
+
+@pytest.mark.skipif(not _tesserocr_ready(), reason="tesserocr + eng.traineddata not available")
+def test_tesseract_tesserocr_in_process_mode():
+    # the binary-less fallback: PyTessBaseAPI + GetTSVText through the SAME
+    # parse_tsv_text grouping as the binary path (ticket 311b real-engine check)
+    from voice_agent.rag.ocr_protocol import ENGINE_VERSION_RE
+
+    eng = TesseractEngine()
+    assert eng.available
+    assert eng._mode == "tesserocr"
+    assert ENGINE_VERSION_RE.fullmatch(eng.engine_version)
+    assert eng.engine_version.startswith("tesseract-")
+    if not _TESSEROCR_SAMPLE.is_file():
+        pytest.skip("sample page not present")
+    out = eng.run(_TESSEROCR_SAMPLE.read_bytes(), OcrOptions(), deadline_s=60.0)
+    assert len(out.lines) == len(out.confidences) == len(out.boxes)
+    assert len(out.lines) > 0
+    assert all(0.0 <= c <= 1.0 for c in out.confidences)
+    assert "Fact-Checking" in " ".join(out.lines)  # the page's known title
+
+
+def test_tesseract_tesserocr_probe_failure_is_unavailable(monkeypatch):
+    # tesserocr importable but the API cannot initialize (no tessdata): the
+    # engine degrades to unavailable (503 on use), it must not crash startup
+    import types
+
+    fake = types.ModuleType("tesserocr")
+
+    class _Boom:
+        @staticmethod
+        def Version() -> str:
+            return "9.9.9"
+
+        def __init__(self, **_kwargs: object) -> None:
+            raise RuntimeError("no tessdata")
+
+    fake.PyTessBaseAPI = _Boom  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "tesserocr", fake)
+    eng = TesseractEngine(binary="/definitely-not-a-binary")
     assert not eng.available
     assert eng.engine_version == ""
     with pytest.raises(EngineUnavailable):
@@ -1023,3 +1193,100 @@ def test_options_reject_contract_cases():
         parse_options('{"dpi_hint": 601}')
     with pytest.raises(ProtocolError):
         parse_options('{"limit_type": "medium"}')
+
+
+# ----------------------------------------------------------------- stack wiring (up.sh)
+
+UP_SH = Path(__file__).resolve().parents[1] / "scripts" / "stack" / "up.sh"
+
+
+def _extract_start_ocr() -> str:
+    """The REAL start_ocr() body from up.sh (tested as written, not a copy)."""
+    match = re.search(r"^start_ocr\(\) \{.*?^\}", UP_SH.read_text(), re.M | re.S)
+    assert match, "start_ocr() not found in scripts/stack/up.sh"
+    return match.group(0)
+
+
+def _spy_start_ocr(tmp_path: Path, start_ocr: bool) -> list[str]:
+    """Run start_ocr with spy callees (bash via subprocess, no real services)."""
+    log = tmp_path / "calls"
+    script = "\n".join(
+        [
+            "set -u",
+            'LOG="$1"',
+            ': > "$LOG"',
+            'check_free() { printf "check_free %s\\n" "$*" >> "$LOG"; }',
+            'need_token() { printf "need_token\\n" >> "$LOG"; }',
+            'bg() { printf "bg %s\\n" "$*" >> "$LOG"; }',
+            'wait_for() { printf "wait_for %s\\n" "$*" >> "$LOG"; }',
+            "PORT_OCR=8797",
+            "LOGS=/nonexistent/logs",
+            "PIDS=/nonexistent/pids",
+            "LAPTOP_IP=127.0.0.1",
+            _extract_start_ocr(),
+            "start_ocr",
+            'rc=$?; printf "rc=%s\\n" "$rc" >> "$LOG"; exit "$rc"',
+        ]
+    )
+    env = {k: v for k, v in os.environ.items() if k != "START_OCR"}
+    if start_ocr:
+        env["START_OCR"] = "1"
+    r = subprocess.run(
+        ["bash", "-c", script, "x", str(log)], env=env, capture_output=True, text=True, timeout=30
+    )
+    assert r.returncode == 0, r.stderr
+    return log.read_text().splitlines()
+
+
+def test_up_start_ocr_noop_without_start_ocr(tmp_path):
+    # an optional service must never delay or abort the speech stack: with
+    # START_OCR unset, start_ocr is a no-op and check_free "$PORT_OCR" is skipped
+    lines = _spy_start_ocr(tmp_path, start_ocr=False)
+    assert lines == ["rc=0"], f"start_ocr called callees without START_OCR: {lines!r}"
+
+
+def test_up_start_ocr_checks_port_and_starts_service_when_enabled(tmp_path):
+    lines = _spy_start_ocr(tmp_path, start_ocr=True)
+    assert lines[0] == "check_free 8797"  # the port guard comes first
+    assert lines[1] == "need_token"
+    bg = next(line for line in lines if line.startswith("bg "))
+    assert "-m lan_ocr" in bg and "--host 127.0.0.1" in bg and "--port 8797" in bg
+    wait = next(line for line in lines if line.startswith("wait_for "))
+    assert "ocr server" in wait and "8797" in wait
+    assert lines[-1] == "rc=0"
+
+
+def test_up_dry_laptop_wires_ocr_only_when_start_ocr(tmp_path):
+    # full up.sh in DRY mode (laptop harness, no real services): the OCR start
+    # line appears only with START_OCR=1
+    (tmp_path / "pipeline").mkdir()
+    home = tmp_path / "home"
+    (home / ".config").mkdir(parents=True)
+    (home / ".config" / "lan_speech_token").write_text("dry-run-token")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "pi.env").write_text(
+        "CABLE_IF=enx1\nLAPTOP_IP=169.254.1.1\nPI_V4=169.254.7.7\nPI_USER=pi\n"
+        "PI_KEY=***\nPI_REPO=/home/pi/repo\nPI_AUDIO_DEVICE=CD002\n"
+    )
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "STACK_REPO": str(tmp_path),
+        "DRY": "1",
+        "HARNESS": "laptop",
+    }
+    off = subprocess.run(
+        ["bash", str(UP_SH), "laptop"], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert off.returncode == 0, off.stderr
+    assert "lan_ocr" not in off.stdout  # the stack is untouched by the optional service
+
+    on = subprocess.run(
+        ["bash", str(UP_SH), "laptop"],
+        env={**env, "START_OCR": "1"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert on.returncode == 0, on.stderr
+    assert "-m lan_ocr" in on.stdout and "--port 8797" in on.stdout
