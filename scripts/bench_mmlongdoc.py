@@ -1413,8 +1413,18 @@ async def cmd_run(args: argparse.Namespace) -> int:
     if now is None:
         print(f"--today must be a YYYY-MM-DD date (got {args.today!r})", file=sys.stderr)
         return 2
-    questions = load_questions(DEFAULT_QUESTIONS)
-    rows = [r for r in questions if r["split"] == args.split]
+    questions_path = Path(args.questions) if args.questions else DEFAULT_QUESTIONS
+    questions = load_questions(questions_path)
+    if args.questions:
+        # ticket 330: an explicit --questions file is run WHOLE (every row in it,
+        # split fields recorded but not filtered) — the default questions.jsonl
+        # path keeps the split-required behaviour, unchanged
+        rows = list(questions)
+    else:
+        if args.split is None:
+            print("--split (dev/test) is required unless --questions is given", file=sys.stderr)
+            return 2
+        rows = [r for r in questions if r["split"] == args.split]
     if args.limit is not None:
         rows = rows[: args.limit]
     if not rows:
@@ -1716,15 +1726,18 @@ def score_row(
 
 
 def join_run_with_questions(
-    run_rows: Sequence[Mapping[str, Any]], question_rows: Sequence[Mapping[str, Any]]
+    run_rows: Sequence[Mapping[str, Any]],
+    question_rows: Sequence[Mapping[str, Any]],
+    questions_path: Path | None = None,
 ) -> list[dict[str, Any]]:
     by_id = {str(r["id"]): r for r in question_rows}
     out: list[dict[str, Any]] = []
     for r in run_rows:
         meta = by_id.get(str(r["id"]))
         if meta is None:
+            where = questions_path if questions_path is not None else DEFAULT_QUESTIONS
             raise RuntimeError(
-                f"run row {r.get('id')!r} is not in {DEFAULT_QUESTIONS} - did the manifest change?"
+                f"run row {r.get('id')!r} is not in {where} - did the manifest change?"
             )
         flags = meta.get("flags") or {}
         out.append(
@@ -2105,8 +2118,9 @@ def cmd_score(args: argparse.Namespace) -> int:
     if not run_rows:
         print(f"no rows in {run_path}", file=sys.stderr)
         return 2
-    questions = load_questions(DEFAULT_QUESTIONS)
-    joined = join_run_with_questions(run_rows, questions)
+    questions_path = Path(args.questions) if args.questions else DEFAULT_QUESTIONS
+    questions = load_questions(questions_path)
+    joined = join_run_with_questions(run_rows, questions, questions_path)
     official = load_official()
     needs_relay = any(r["status"] == "accepted" and r.get("spoken") for r in joined)
     transport: Any | None = None
@@ -2431,7 +2445,21 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="answer the split's questions through ask_documents (docs-only; "
         "the default --lane-mode faithful adds production's catalog/file_has/fallback)",
     )
-    r.add_argument("--split", choices=("dev", "test"), required=True)
+    r.add_argument(
+        "--split",
+        choices=("dev", "test"),
+        default=None,
+        help="the split to answer (required unless --questions is given)",
+    )
+    r.add_argument(
+        "--questions",
+        default=None,
+        help=(
+            "ticket 330: explicit questions jsonl (default eval/mmlongdoc/questions.jsonl); "
+            "an explicit file is run WHOLE — every row in it, the split fields are "
+            "recorded but not used to filter"
+        ),
+    )
     r.add_argument("--limit", type=int, default=None, help="first N rows of the split (by id)")
     r.add_argument("--tag", required=True, help="run tag (out/mmlongdoc/run-<tag>.jsonl)")
     r.add_argument(
@@ -2503,6 +2531,14 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     c.add_argument("--tag", required=True)
     c.add_argument(
         "--run", default=None, help="explicit run jsonl (default out/mmlongdoc/run-<tag>.jsonl)"
+    )
+    c.add_argument(
+        "--questions",
+        default=None,
+        help=(
+            "ticket 330: explicit questions jsonl (default eval/mmlongdoc/questions.jsonl); "
+            "the run rows are joined against this file"
+        ),
     )
     c.add_argument(
         "--out", default=None, help="explicit score json (default out/mmlongdoc/score-<tag>.json)"
