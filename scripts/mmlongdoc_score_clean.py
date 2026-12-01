@@ -62,12 +62,19 @@ headline, so the two stay comparable.
 Unanswerable strata (diagnostic partition of the unanswerable rows, first
 match wins): ``zero_chunk_pdf`` (the gold document has no text in the corpus
 DB - any status, the credit is structural), ``clean_refusal`` (the model said
-not answerable: the real lane's status "none" is the model's own
-none/empty answer, an accepted row whose extraction is "Not answerable", or an
-explicit ``refused`` flag), ``timeout_or_error`` (status error/timeout or no
-answer line) and ``answered`` (the model gave an answer line - a genuine miss
-on an unanswerable row). The headline unanswerable accuracy is
-``clean_refusal`` only; the other strata are reported beside it.
+not answerable AFTER THE LANE ACTUALLY RAN: the real lane's status "none" is
+the model's own none/empty answer, an accepted row whose extraction is
+"Not answerable", or an explicit ``refused`` flag - with ``calls > 0`` and a
+gold document that has chunks, the zero-chunk docs being taken by
+``zero_chunk_pdf`` first), ``produced_nothing`` (ticket 321 item 3: the same
+refusal signals, but the lane produced nothing - ``calls == 0``: a
+broken/empty pipeline must not earn the 1.0 refusal credit; the old
+``clean_refusal`` did not separate "the model judged it unanswerable" from
+"retrieval or the pipeline produced nothing", so a dead lane scored 100% on
+unanswerables), ``timeout_or_error`` (status error/timeout or no answer line)
+and ``answered`` (the model gave an answer line - a genuine miss on an
+unanswerable row). The headline unanswerable accuracy is ``clean_refusal``
+only (refused after reading); the other strata are reported beside it.
 """
 
 from __future__ import annotations
@@ -107,7 +114,13 @@ _UNIT_WORD_RE = re.compile(
 _NUM_STRIP_CHARS = ("$", ",", "\u20b9", "\u00a2", "\u00a3", "\u20ac", "\u00a5")
 ARTICLES = ("the", "a", "an")
 OVERRIDE_ACTIONS = ("corrected_gold", "exclude", "disputed")
-UNANS_STRATA = ("clean_refusal", "zero_chunk_pdf", "timeout_or_error", "answered")
+UNANS_STRATA = (
+    "clean_refusal",
+    "produced_nothing",
+    "zero_chunk_pdf",
+    "timeout_or_error",
+    "answered",
+)
 
 
 def load_official() -> Any:
@@ -592,10 +605,34 @@ def is_refusal_text(value: Any) -> bool:
     return str(value or "").strip() == NOT_ANSWERABLE
 
 
+def _refusal_stratum(row: Mapping[str, Any]) -> str:
+    """Ticket 321 item 3: the refusal signals (status "none", an accepted row
+    whose extraction is "Not answerable", an explicit ``refused`` flag) split
+    by whether the lane actually ran: ``calls > 0`` -> ``clean_refusal``
+    (refused after reading - the gold document has chunks by construction
+    here: the zero-chunk docs were taken by ``zero_chunk_pdf`` first);
+    ``calls == 0`` -> ``produced_nothing`` (the lane produced nothing: a
+    broken/empty pipeline must not earn the 1.0 refusal credit - the old
+    ``clean_refusal`` did not separate this, so a dead lane scored 100% on
+    unanswerables). Rows that predate the ``calls`` field (legacy runs) stay
+    in ``clean_refusal``: every legacy lane made at least one model call per
+    question, so absence of the field is not evidence the lane did not run."""
+    calls = row.get("calls")
+    if calls is None:
+        return "clean_refusal"
+    try:
+        ran = int(calls) > 0
+    except (TypeError, ValueError):
+        ran = False
+    return "clean_refusal" if ran else "produced_nothing"
+
+
 def unanswerable_stratum(row: Mapping[str, Any], zero_chunk_docs: set[str]) -> str:
     """The unanswerable stratum of one row (first match wins; see the module
     docstring for the definitions and the precedence). ``zero_chunk_docs`` is
-    the set of gold documents with no text chunks in the corpus DB."""
+    the set of gold documents with no text chunks in the corpus DB. The
+    refusal strata need the run row's ``calls`` (the lane's model-call count;
+    absent on legacy runs - see ``_refusal_stratum``)."""
     doc = str(row.get("doc_id") or "")
     if doc and doc in zero_chunk_docs:
         return "zero_chunk_pdf"
@@ -603,9 +640,9 @@ def unanswerable_stratum(row: Mapping[str, Any], zero_chunk_docs: set[str]) -> s
     spoken = row.get("spoken")
     extracted = row.get("extracted")
     if row.get("refused") is True or status == "none":
-        return "clean_refusal"
+        return _refusal_stratum(row)
     if status == "accepted" and is_refusal_text(extracted):
-        return "clean_refusal"
+        return _refusal_stratum(row)
     if status in ("error", "timeout") or spoken is None:
         return "timeout_or_error"
     return "answered"

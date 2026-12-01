@@ -1673,6 +1673,9 @@ def join_run_with_questions(
                 "thinking": r.get("thinking"),
                 "refused": r.get("refused"),
                 "doc_scoped": r.get("doc_scoped"),
+                # ticket 321 item 3: the lane's model-call count - the
+                # clean_refusal / produced_nothing split needs it
+                "calls": r.get("calls"),
                 # ticket 290: the wholedoc narration fields (absent on other lanes
                 # and on rows that predate the ticket)
                 "t_answer_s": r.get("t_answer_s"),
@@ -1920,7 +1923,9 @@ def render_score_table(report: Mapping[str, Any]) -> str:
     if clean:
         strat = clean.get("unanswerable_strata") or {}
         lines.append(
-            "unanswerable strata (headline = clean_refusal only): "
+            "unanswerable strata (headline = clean_refusal = refused AFTER THE "
+            "LANE RAN, calls > 0; produced_nothing = the lane produced nothing, "
+            "calls == 0, NOT in the headline - ticket 321 item 3): "
             + " | ".join(f"{name} n={strat[name]['n']} acc={strat[name]['acc']}" for name in strat)
         )
         strict = clean["strict"]

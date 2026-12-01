@@ -917,6 +917,41 @@ def test_join_run_with_questions_raises_on_unknown_id() -> None:
         bm.join_run_with_questions([{"id": "q9999", "status": "none"}], questions)
 
 
+def test_join_run_with_questions_carries_calls_for_the_refusal_split() -> None:
+    # ticket 321 item 3: the score_clean clean_refusal / produced_nothing
+    # split reads the run row's `calls` (the lane's model-call count)
+    questions = [
+        {
+            "id": "q0000",
+            "doc_id": "d.pdf",
+            "question": "q0?",
+            "answer": "Not answerable",
+            "answer_format": "None",
+            "evidence_sources": ["Pure-text (Plain-text)"],
+            "split": "dev",
+            "flags": {
+                "out_of_scope_vision": False,
+                "stratum": "unanswerable",
+                "doc_type": "Brochure",
+            },
+        }
+    ]
+    joined = bm.join_run_with_questions(
+        [{"id": "q0000", "status": "none", "calls": 0, "question": "q0?"}], questions
+    )
+    assert joined[0]["calls"] == 0
+    joined = bm.join_run_with_questions(
+        [{"id": "q0000", "status": "none", "calls": 2, "question": "q0?"}], questions
+    )
+    assert joined[0]["calls"] == 2
+    # a legacy run row without the field stays None (the strata code keeps
+    # such rows in clean_refusal)
+    joined = bm.join_run_with_questions(
+        [{"id": "q0000", "status": "none", "question": "q0?"}], questions
+    )
+    assert joined[0]["calls"] is None
+
+
 def test_read_done_ids_ignores_torn_lines(tmp_path: Path) -> None:
     p = tmp_path / "run.jsonl"
     p.write_text('{"id": "q0000"}\n{"id": "q0001"}\n{"id": "q0002"', encoding="utf-8")

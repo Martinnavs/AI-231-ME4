@@ -420,6 +420,68 @@ def test_unanswerable_strata_counts_and_acc() -> None:
     assert sum(v["n"] for v in out.values()) == len(rows)
 
 
+# --- ticket 321 item 3: the refusal split by whether the lane actually ran -------
+def test_refusal_split_by_calls() -> None:
+    zero: set[str] = set()
+    # the lane actually ran (calls > 0): the refusal is the headline stratum
+    assert scc.unanswerable_stratum(_unans_row(calls=1), zero) == "clean_refusal"
+    assert scc.unanswerable_stratum(_unans_row(calls=3), zero) == "clean_refusal"
+    # the lane produced nothing (calls == 0): a broken/empty pipeline must not
+    # earn the 1.0 refusal credit
+    assert scc.unanswerable_stratum(_unans_row(calls=0), zero) == "produced_nothing"
+    # an accepted row whose extraction is the refusal text, but the lane never
+    # ran: produced nothing
+    assert (
+        scc.unanswerable_stratum(
+            _unans_row(
+                status="accepted", spoken="cannot find it", extracted="Not answerable", calls=0
+            ),
+            zero,
+        )
+        == "produced_nothing"
+    )
+    # and the same row WITH a model call: refused after reading
+    assert (
+        scc.unanswerable_stratum(
+            _unans_row(
+                status="accepted", spoken="cannot find it", extracted="Not answerable", calls=1
+            ),
+            zero,
+        )
+        == "clean_refusal"
+    )
+    # an explicit refusal flag with no calls
+    assert (
+        scc.unanswerable_stratum(
+            _unans_row(status="accepted", refused=True, spoken="x", extracted="10", calls=0), zero
+        )
+        == "produced_nothing"
+    )
+    # a zero-chunk document wins over the refusal split (structural credit)
+    assert (
+        scc.unanswerable_stratum(_unans_row(doc_id="deck.pdf", calls=0), {"deck.pdf"})
+        == "zero_chunk_pdf"
+    )
+    # legacy rows without a calls field stay in clean_refusal (every legacy
+    # lane made at least one model call per question)
+    assert scc.unanswerable_stratum(_unans_row(), zero) == "clean_refusal"
+    assert scc.unanswerable_stratum(_unans_row(status="none", calls=None), zero) == "clean_refusal"
+
+
+def test_strata_counts_include_produced_nothing() -> None:
+    rows = [
+        _unans_row(id="q1", calls=1, score=1.0),  # clean_refusal (headline)
+        _unans_row(id="q2", calls=0, score=1.0),  # produced_nothing (not headline)
+        _unans_row(id="q3", doc_id="deck.pdf", calls=0, score=1.0),  # zero_chunk_pdf
+    ]
+    out = scc.unanswerable_strata(rows, {"deck.pdf"})
+    assert out["clean_refusal"] == {"n": 1, "acc": 1.0, "ids": ["q1"]}
+    assert out["produced_nothing"] == {"n": 1, "acc": 1.0, "ids": ["q2"]}
+    assert out["zero_chunk_pdf"]["n"] == 1
+    # every row lands in exactly one stratum
+    assert sum(v["n"] for v in out.values()) == len(rows)
+
+
 # --- clean aggregates: the official denominators ------------------------------------
 def test_aggregate_keeps_the_official_denominators() -> None:
     rows = [
