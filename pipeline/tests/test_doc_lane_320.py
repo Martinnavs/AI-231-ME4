@@ -6,7 +6,9 @@ lane (PROCESS-CRITIQUE-NEON-2026-12-01, Part 3 and Part 4 item 2). Items covered
    the web, with a web_question) is resolved with the ``web`` callable exactly like the
    legacy lane (ask_documents.py): both halves spoken, a web failure falls back to the
    document half only, without a web callable the fall-through stands, and agent_server
-   passes ``web`` to ``read_documents`` the same way it does to ``ask_documents``.
+   passes ``web`` to ``read_documents`` the same way it does to ``ask_documents``;
+3. the wholedoc lane's ``budget_s`` is a wall-clock budget for the whole call: the time
+   already spent on retrieval is subtracted before the model call (fake clock).
 
 Offline: the model, the retrieval and the web are fakes; no relay, no Gemini, no web,
 no spend. The legacy lane (DOC_LANE="legacy") is untouched: its behaviour is asserted
@@ -25,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+import voice_pipeline.doc_reader as doc_reader_mod
 from voice_pipeline.ask_documents import DocResult
 from voice_pipeline.doc_reader import read_documents
 
@@ -438,3 +441,111 @@ async def test_wholedoc_none_miss_still_reaches_the_compound_path(
         None,
     )
     assert calls == ["compound"]
+
+
+# ---- item 3: the budget subtracts retrieval time (fake clock) --------------------
+
+
+class _FakeTime:
+    """A controllable monotonic clock: retrieval time is faked, never slept."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _spy_wait_for(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:
+    """Record the timeout each wait_for gets, then let the call run (the fakes return
+    at once; only the recorded timeout is asserted on)."""
+    timeouts: list[float | None] = []
+
+    async def spy_wait_for(coro: Any, timeout: float | None = None) -> Any:
+        timeouts.append(timeout)
+        return await coro
+
+    monkeypatch.setattr(doc_reader_mod.asyncio, "wait_for", spy_wait_for)  # type: ignore[arg-type]
+    return timeouts
+
+
+@pytest.mark.asyncio
+async def test_budget_subtracts_the_retrieval_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_time = _FakeTime()
+    monkeypatch.setattr(doc_reader_mod, "time", fake_time)
+    timeouts = _spy_wait_for(monkeypatch)
+
+    async def slow_ctx(q: str) -> list[dict[str, Any]]:
+        fake_time.advance(4.0)  # the retrieval eats 4 s of the turn's budget
+        return [dict(p) for p in _passages()]
+
+    r = await read_documents(
+        "What is the lodging per diem in New York City?",
+        context=slow_ctx,
+        request=_SpyRequest(_answer_reply()),
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+        budget_s=6.0,
+    )
+    assert r.status == "accepted"
+    assert len(timeouts) == 1
+    # the model call gets what is LEFT of the budget: 6.0 - 4.0, not the full 6.0
+    assert timeouts[0] is not None
+    assert timeouts[0] == pytest.approx(2.0, abs=0.05)
+
+
+@pytest.mark.asyncio
+async def test_budget_without_retrieval_delay_keeps_the_full_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the control: with an instant retrieval the model call still gets the full budget
+    fake_time = _FakeTime()
+    monkeypatch.setattr(doc_reader_mod, "time", fake_time)
+    timeouts = _spy_wait_for(monkeypatch)
+
+    r = await read_documents(
+        "What is the lodging per diem in New York City?",
+        context=_ctx(),
+        request=_SpyRequest(_answer_reply()),
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+        budget_s=6.0,
+    )
+    assert r.status == "accepted"
+    assert len(timeouts) == 1
+    assert timeouts[0] == pytest.approx(6.0, abs=0.05)
+
+
+@pytest.mark.asyncio
+async def test_retrieval_eating_the_whole_budget_is_a_timeout_without_model_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the retrieval consumed the whole turn budget before the model call could fit:
+    # an honest miss, and the model is never called
+    fake_time = _FakeTime()
+    monkeypatch.setattr(doc_reader_mod, "time", fake_time)
+    timeouts = _spy_wait_for(monkeypatch)
+
+    async def slow_ctx(q: str) -> list[dict[str, Any]]:
+        fake_time.advance(7.0)  # more than the whole 6 s budget
+        return [dict(p) for p in _passages()]
+
+    req = _SpyRequest(_answer_reply())
+    r = await read_documents(
+        "What is the lodging per diem in New York City?",
+        context=slow_ctx,
+        request=req,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+        budget_s=6.0,
+    )
+    assert r.status == "timeout"
+    assert r.calls == 0
+    assert req.call_count == 0
+    assert timeouts == []  # the model call never ran

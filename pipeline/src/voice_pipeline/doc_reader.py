@@ -25,6 +25,7 @@ import json
 import logging
 import math
 import re
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -426,6 +427,10 @@ async def read_documents(
     callable the ``DocResult("web")`` fall-through stands for the caller's own web
     fallback/miss path.
 
+    ``budget_s`` (ticket 320) is a wall-clock budget for the whole call: the time already
+    spent on retrieval/context building is subtracted before the model call (and before the
+    web lookup), so retrieval + model fit inside it instead of each getting the full budget.
+
     ``progress(kind, detail)`` (ticket 290, optional, sync or async) fires the narration
     step events of :mod:`doc_narration`: ``"file"`` once the retrieval has resolved (detail
     carries the file's rel_key - the honest <title> of the first line) and ``"compute"``
@@ -434,8 +439,8 @@ async def read_documents(
     has no second-file or verify LLM step (later tickets) - only what exists is emitted.
     A failing hook is swallowed (narration must never break the answer).
     """
-    remaining = budget_s
-    if remaining <= 0:
+    started = time.monotonic()
+    if budget_s <= 0:
         # the budget was exhausted before the call: an honest miss, no model call
         return DocResult("none", sources=[], calls=0)
 
@@ -452,6 +457,15 @@ async def read_documents(
     document = doc_text(passages)
     content = reader_content(question, document, now)
     thinking = READER_THINKING_CALC if calc_cue(question) else READER_THINKING
+    # ticket 320: subtract the time already spent on retrieval/context building, so the
+    # model call gets what is LEFT of the budget - retrieval + model together fit inside
+    # budget_s (before the fix the model call got the full budget on top of the retrieval
+    # time, so a slow retrieval pushed the turn past its wall-clock budget)
+    remaining = budget_s - (time.monotonic() - started)
+    if remaining <= 0:
+        # the retrieval consumed the whole turn budget before the model call could fit:
+        # an honest miss, no model call
+        return DocResult("timeout", sources=sources, calls=0)
     try:
         raw = await asyncio.wait_for(
             request(
