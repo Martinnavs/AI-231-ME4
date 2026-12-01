@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import logging
 import os
 import re
 import shutil
@@ -14,6 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from voice_agent.rag.images import IMAGE_RENDER_DPI, ImageRef
+from voice_agent.rag.ocr_client import OcrClient, OcrClientError
+
+_log = logging.getLogger("voice_agent.rag.ocr")
 
 # pypdfium2 and PIL ship no usable type stubs in this environment: the PDF
 # document / page / image objects below are duck-typed (only the documented
@@ -69,7 +73,10 @@ def _normalize_image(raw: bytes, *, max_long: int = 960) -> bytes:
         scale = max_long / longest
         img = img.resize((int(w * scale), int(h * scale)), Image.Resampling.LANCZOS)
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    # compress_level=1 (ticket 312 / S-2): pages are rendered for OCR, not for
+    # display; the default zlib level 6 wasted 150-500 ms/page of encode time
+    # on the Pi (review H, ocr.py:167 finding) with no quality benefit.
+    img.save(buf, format="PNG", compress_level=1)
     return buf.getvalue()
 
 
@@ -164,7 +171,7 @@ def extract_image_bytes(ref: ImageRef, raw_root: Path) -> bytes:
             if pil_img.mode != "RGB":
                 pil_img = pil_img.convert("RGB")
             png = io.BytesIO()
-            pil_img.save(png, format="PNG")
+            pil_img.save(png, format="PNG", compress_level=1)  # ticket 312 / S-2
             return png.getvalue()
         finally:
             _pdf_doc_release(str(pdf_path))
@@ -473,48 +480,291 @@ def _build_rapidocr_engine() -> bool:
 
 
 def engine_available() -> bool:
-    """True when RapidOCR (with its models) can be built or the tesseract binary exists."""
-    return _build_rapidocr_engine() or shutil.which("tesseract") is not None
+    """True when an OCR engine can serve, per the active ``OCR_BACKEND``.
+
+    ``local`` (default): RapidOCR (with models) or the tesseract binary —
+    unchanged behaviour. ``remote``: the OCR service answers an authenticated
+    ``GET /v1/health`` (no silent fallback in strict mode). ``auto``: the
+    remote service OR a local engine.
+    """
+    backend = _ocr_backend()
+    local_ok = _build_rapidocr_engine() or shutil.which("tesseract") is not None
+    if backend == "local":
+        return local_ok
+    remote_ok = get_ocr_client().health() is not None
+    if backend == "remote":
+        return remote_ok
+    return local_ok or remote_ok
 
 
-def run_tesseract(image_bytes: bytes) -> tuple[str, float] | None:
-    """Run Tesseract CLI on PNG bytes. Returns (text, confidence) or None."""
+# ------------------------------------------------------------------- backend
+# Ticket 312 / S-2: OCR_BACKEND=local|remote|auto (default local — unchanged
+# behaviour, no network). remote: the OCR service only, errors surface.
+# auto: the service while its circuit breaker is closed, else the local path,
+# decided per page in :func:`run_ocr`. S-4 does the ingest pipelining.
+
+OCR_BACKEND_ENV = "OCR_BACKEND"
+_BACKENDS = ("local", "remote", "auto")
+REMOTE_DEFAULT_ENGINE = "tesseract"  # pass 1 of the two-stage schedule (contract)
+
+_OCR_CLIENT: OcrClient | None = None
+_OCR_CLIENT_LOCK = threading.Lock()
+_PROVENANCE = threading.local()
+
+
+def _ocr_backend() -> str:
+    """The active OCR backend from ``$OCR_BACKEND``; unknown values fall back
+    to ``local`` (the safe default) with a warning."""
+    raw = os.environ.get(OCR_BACKEND_ENV, "").strip().lower()
+    if not raw:
+        return "local"
+    if raw not in _BACKENDS:
+        _log.warning("OCR_BACKEND=%r is not one of %s; using local", raw, list(_BACKENDS))
+        return "local"
+    return raw
+
+
+def get_ocr_client() -> OcrClient:
+    """The process-wide OCR client (lazy; base URL / token / cache from env)."""
+    global _OCR_CLIENT  # noqa: PLW0603
+    if _OCR_CLIENT is None:
+        with _OCR_CLIENT_LOCK:
+            if _OCR_CLIENT is None:
+                _OCR_CLIENT = OcrClient()
+    return _OCR_CLIENT
+
+
+def _record_provenance(
+    backend: str, engine: str, engine_version: str, image_sha256: str = ""
+) -> None:
+    """Remember who produced the current page's OCR (thread-local; picked up
+    by :func:`ocr_image` into ``OcrSession.ocr_meta`` — S-4 persists it)."""
+    _PROVENANCE.meta = {
+        "backend": backend,
+        "engine": engine,
+        "engine_version": engine_version,
+        "image_sha256": image_sha256,
+    }
+
+
+def _take_provenance() -> dict[str, str] | None:
+    meta = getattr(_PROVENANCE, "meta", None)
+    if meta is not None:
+        _PROVENANCE.meta = None
+    return meta
+
+
+# ------------------------------------------------------------- Tesseract TSV
+# Ticket 312 / S-2: the local runner now uses TSV output so its per-line
+# confidences sit on the SAME scale as the remote tesseract (the old hardcoded
+# ``conf = 0.9`` broke the < 0.90 escalation rule). TSV columns:
+#   level page_num block_num par_num line_num word_num left top width height conf text
+
+TESS_DPI_HINT = 200  # renders are IMAGE_RENDER_DPI (200) dpi; the remote default
+
+
+def _parse_tesseract_tsv(
+    tsv: str,
+) -> tuple[str, list[float], list[tuple[int, int, int, int]]] | None:
+    """Parse tesseract TSV stdout into (text, per-line confidences, per-line boxes).
+
+    Words are level-5 rows with a numeric conf >= 0 and non-empty text, grouped
+    by (block, par, line) in tesseract's own order. A line's confidence is the
+    mean of its word confidences / 100 (the remote service uses the identical
+    formula, contract 'Engine-specific text/confidence contract'); a line's box
+    is the union of its word boxes. Returns None when the output is not TSV at
+    all (wrong command or tesseract crashed); ("", [], []) for a real TSV with
+    no words (a blank page).
+    """
+    lines = tsv.splitlines()
+    if not lines or not lines[0].startswith("level\t"):
+        return None
+    groups: dict[tuple[int, int, int], list[tuple[int, int, int, int, float, str]]] = {}
+    for row in lines[1:]:
+        cols = row.split("\t")
+        if len(cols) < 12:
+            continue
+        try:
+            level = int(cols[0])
+            block = int(cols[2])
+            par = int(cols[3])
+            line = int(cols[4])
+            left = int(cols[6])
+            top = int(cols[7])
+            width = int(cols[8])
+            height = int(cols[9])
+            conf = float(cols[10])
+        except ValueError:
+            continue
+        text = cols[11].strip()
+        if level != 5 or conf < 0 or not text:
+            continue
+        groups.setdefault((block, par, line), []).append(
+            (left, top, left + width, top + height, conf, text)
+        )
+    if not groups:
+        return "", [], []
+    out_lines: list[str] = []
+    out_confs: list[float] = []
+    out_boxes: list[tuple[int, int, int, int]] = []
+    for words in groups.values():
+        out_lines.append(" ".join(word[5] for word in words))
+        out_confs.append(sum(word[4] for word in words) / len(words) / 100.0)
+        out_boxes.append(
+            (
+                min(word[0] for word in words),
+                min(word[1] for word in words),
+                max(word[2] for word in words),
+                max(word[3] for word in words),
+            )
+        )
+    return "\n".join(out_lines), out_confs, out_boxes
+
+
+_TESS_VERSION: str | None = None
+
+
+def _tesseract_version() -> str:
+    """The local tesseract version (best effort, fetched once; '' if unknown)."""
+    global _TESS_VERSION  # noqa: PLW0603
+    if _TESS_VERSION is None:
+        version = ""
+        try:
+            proc = subprocess.run(["tesseract", "--version"], capture_output=True, timeout=10)
+            m = re.search(
+                r"tesseract\s+(\d+\.\d+\.\d+)", proc.stderr.decode("utf-8", errors="replace")
+            )
+            if m:
+                version = m.group(1)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        _TESS_VERSION = version
+    return _TESS_VERSION or ""
+
+
+_RAPIDOCR_VERSION: str | None = None
+
+
+def _rapidocr_version() -> str:
+    """The installed rapidocr package version (best effort, fetched once)."""
+    global _RAPIDOCR_VERSION  # noqa: PLW0603
+    if _RAPIDOCR_VERSION is None:
+        version = ""
+        try:
+            from importlib import metadata as _md  # noqa: PLC0415
+
+            version = _md.version("rapidocr")
+        except Exception:
+            pass
+        _RAPIDOCR_VERSION = version
+    return _RAPIDOCR_VERSION or ""
+
+
+def run_tesseract_lines(
+    image_bytes: bytes,
+) -> tuple[str, list[float], list[tuple[int, int, int, int]]] | None:
+    """Run the Tesseract CLI in TSV mode.
+
+    Returns (text, per-line confidences, per-line boxes) with REAL per-line
+    confidences (mean word conf / 100), or None when tesseract is unavailable
+    or failed. Runs with ``OMP_THREAD_LIMIT=1`` (one tesseract process must not
+    spawn OpenMP threads that thrash the Pi, contract Concurrency section).
+    """
     if not shutil.which("tesseract"):
         return None
+    env = {**os.environ, "OMP_THREAD_LIMIT": "1"}
     try:
         proc = subprocess.run(
-            ["tesseract", "stdin", "stdout", "-l", "eng", "--oem", "1", "--psm", "3"],
+            [
+                "tesseract",
+                "stdin",
+                "stdout",
+                "-l",
+                "eng",
+                "--oem",
+                "1",
+                "--psm",
+                "3",
+                "--dpi",
+                str(TESS_DPI_HINT),
+                "tsv",
+            ],
             input=image_bytes,
             capture_output=True,
             timeout=OCR_TIMEOUT_S,
+            env=env,
         )
-        text = proc.stdout.decode("utf-8", errors="replace").strip()
-        # Tesseract doesn't give confidence via CLI easily; estimate from text quality
-        conf = 0.9 if text else 0.0
-        return text, conf
     except (subprocess.TimeoutExpired, OSError):
         return None
+    if proc.returncode != 0:
+        return None
+    return _parse_tesseract_tsv(proc.stdout.decode("utf-8", errors="replace"))
 
 
-def run_ocr(image_bytes: bytes, *, kind: str = "") -> tuple[str, float, list[float]]:
-    """Run OCR: RapidOCR primary, Tesseract fallback for empty text.
+def run_tesseract(image_bytes: bytes) -> tuple[str, float] | None:
+    """Run Tesseract CLI on PNG bytes. Returns (text, confidence) or None.
 
-    Returns (text, confidence, per_line_confidences). ``per_line_confidences``
-    has one entry per line of ``text`` (the engine's real confidences for
-    RapidOCR; the whole-image tesseract confidence repeated per line).
+    The confidence is the mean of the REAL per-line TSV confidences (the old
+    fake ``0.9`` is gone — ticket 312 / S-2).
     """
+    result = run_tesseract_lines(image_bytes)
+    if result is None:
+        return None
+    text, line_confs, _boxes = result
+    conf = sum(line_confs) / len(line_confs) if line_confs else 0.0
+    return text, conf
+
+
+def _run_ocr_local(image_bytes: bytes, *, kind: str = "") -> tuple[str, float, list[float]]:
+    """The original local path: RapidOCR primary, Tesseract (TSV) fallback."""
     lines_result = run_rapidocr_lines(image_bytes)
     if lines_result is not None:
         text, line_confs = lines_result
         if text.strip():
             conf = sum(line_confs) / len(line_confs) if line_confs else 0.0
+            _record_provenance("local", "rapidocr", _rapidocr_version())
             return text, conf, line_confs
-    result = run_tesseract(image_bytes)
-    if result is not None:
-        text, conf = result
-        n_lines = len(text.splitlines()) if text else 0
-        return text, conf, [conf] * n_lines
+    tess = run_tesseract_lines(image_bytes)
+    if tess is not None:
+        text, line_confs, _boxes = tess
+        conf = sum(line_confs) / len(line_confs) if line_confs else 0.0
+        _record_provenance("local", "tesseract", _tesseract_version())
+        return text, conf, line_confs
+    # Neither engine produced output: still record provenance so a stale
+    # thread-local entry from an earlier image can never be attributed here.
+    _record_provenance("local", "", "")
     return "", 0.0, []
+
+
+def run_ocr(
+    image_bytes: bytes, *, kind: str = "", remote_engine: str | None = None
+) -> tuple[str, float, list[float]]:
+    """Run OCR through the active backend. Returns (text, confidence, per_line_confidences).
+
+    ``local`` (default): RapidOCR primary, Tesseract TSV fallback — unchanged
+    behaviour. ``remote``: the OCR service only (via :func:`get_ocr_client`);
+    its errors surface. ``auto``: the service while its circuit breaker is
+    closed, else the local path — decided per page, per the contract.
+    ``per_line_confidences`` has one entry per line of ``text`` (the engine's
+    real confidences). The provenance of the result (backend, engine,
+    engine_version) is recorded thread-locally and picked up by
+    :func:`ocr_image` into ``OcrSession.ocr_meta``.
+    """
+    backend = _ocr_backend()
+    if backend in ("remote", "auto"):
+        try:
+            resp = get_ocr_client().recognize(
+                image_bytes, remote_engine or REMOTE_DEFAULT_ENGINE, None
+            )
+        except OcrClientError as exc:
+            if backend == "remote":
+                raise
+            _log.debug("ocr remote unavailable (%s); falling back to local", exc)
+        else:
+            text = "\n".join(resp.lines)
+            _record_provenance("remote", resp.engine, resp.engine_version, resp.image_sha256)
+            return text, resp.mean_confidence, list(resp.confidences)
+    return _run_ocr_local(image_bytes, kind=kind)
 
 
 def filter_lines(
@@ -589,6 +839,10 @@ class OcrSession:
     # (file, page, text) once per embedded image; with per-image crops the
     # remaining same-page twins are identical texts from different objects.
     seen_texts: set[tuple[str, int, str]] = field(default_factory=set)
+    # ref.sha256 -> OCR provenance {"backend", "engine", "engine_version",
+    # "image_sha256"} for images OCR'd this run (ticket 312 / S-2; S-4
+    # persists it as the chunk/image ocr_meta per the contract).
+    ocr_meta: dict[str, dict[str, str]] = field(default_factory=dict)
     read_count: int = 0
     skipped_count: int = 0
     unread_count: int = 0
@@ -639,6 +893,12 @@ def ocr_image(
     text, _mean_conf = result[0], result[1]
     line_confs: list[float] | None = result[2] if len(result) > 2 else None
     text, conf = filter_lines(text, line_confs=line_confs)
+    # Per-page OCR provenance (ticket 312 / S-2): which backend/engine produced
+    # this page. A test monkeypatched run_ocr records nothing — fine, S-4 only
+    # persists rows that exist.
+    meta = _take_provenance()
+    if meta is not None:
+        session.ocr_meta[h] = meta
 
     note = ""
     if text.strip():
