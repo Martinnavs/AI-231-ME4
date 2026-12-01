@@ -554,3 +554,43 @@ rotated synthetic pages (RapidOCR does not read 90°/180° text — O-4's
 rotation-retry scope); the table-row score is flat 0.24 across ALL configs
 (cells split onto separate lines — O-4's row-rebuild scope); scan-subset
 gold-string recall is 88% (154/174) and the gold subset 71% (25/35).
+
+## The ticket-331 compound gate, measured (2026-12-02)
+
+A free (offline, $0) measurement of the ticket-331 compound gate over the sealed
+rep40 set (hash-verified before reading) and the four pi-check stand-in combos: the
+real split path with Qwen (Qwen/Qwen3.8-27B) as the split model — the lane's own relay
+request (the sufficiency_eval JSON payload, the JSON-only suffix, the split's
+SPLIT_SCHEMA) — the document half in the real wholedoc lane (doc_reader.read_documents
+over DbIndex.doc_context) against ticket 330's stand-in corpus
+(out/baselines/standin/corpus.db, 370 ok files, used read-only), and the web half a fake
+that returns each row's stable web fact (the sealed rep40 web_fact field / the stand-in
+expected facts). Result: the gate fired on 8/8 rep40 combo rows and 3/3 compound stand-ins
+(dw-1, dw-2, dw-4; the doc-only dw-3 correctly fired nothing), with exactly one split call
+per fired turn and zero false triggers over all 16 web (6) and office (10) rows — no split
+call, no latency, on any of them. Both halves spoken: 3/8 of the rep40 combos (target ≥6)
+and 1/4 of the stand-ins (target ≥3): rep-004 ("As per Favrile_glass.txt: 1892. The Wright
+brothers' first powered flight was 17 December 1903."), rep-017 ("As per
+Maria_McAneny.docx: Scotland. Edinburgh is the capital of Scotland."), rep-019 ("As per
+New_Bedford_Museum_of_Glass.html: 1870. The Statue of Liberty was dedicated on 28 October
+1886.") and dw-1 ("As per depot_roster.xls: Survey. The web names the current prime
+minister of Japan."). The failing combos, plainly: rep-006 split correctly (doc_then_web)
+and the document lane produced the right answer ("166 years old", Alexander_Wade_House.html,
+calc 2026−1860), but ticket 281's L1B arithmetic guard vetoed it (calc_operand_absent — the
+current-year operand is not in the document; existing lane behaviour, out of ticket 331's
+scope — and the 247 join speaks the two halves' sentences, never the gold difference "29
+years"); rep-022, rep-023, rep-024 and rep-037 (the referential chains — the document's
+value feeds the web question: "…USS Lyon launched before or after the Pearl Harbor
+attack?", "…the fall of the Berlin Wall…", "…the Panchalimedu hill station…", "…Vujkovic
+won … in a certain city; which country is that city the capital of?") were judged kind
+"single" by the split model, which sees the question but not the corpus, so after the one
+paid split the turn fell through unchanged (existing behaviour); dw-4 ("What's Kenya's
+life expectancy and the name of its capital?") was likewise judged "single" by the split
+(stable across repeated calls); and dw-2 split correctly ("Which country in my population
+table has the smallest 2020 value?" → "What is the capital of {doc}?") but the document
+half timed out the 6 s document budget (a whole-table minimum), so the {doc} placeholder
+could not be filled and the compound answer stood down. In short: the ticket-331 gate is
+verified (0 false triggers, fires on every cued combo, one split per turn, no cost on
+pure single-lane rows), while the both-halves target is missed by pre-existing upstream
+behaviour — the split model's single verdicts on referential chains, the L1B
+calc-operand guard, and the document turn budget — none of which ticket 331's files touch.
