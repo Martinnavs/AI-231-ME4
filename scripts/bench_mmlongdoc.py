@@ -1033,6 +1033,8 @@ def record_from_result(
     answerer: str | None = None,
     budget_s: float | None = None,
     doc_scoped: bool = False,
+    thinking: str | None = None,
+    max_output_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Map a DocResult-shaped lane result onto the run record. The question is asked
     as is, against the whole corpus DB; ``file_matches_doc_id`` records whether the
@@ -1047,7 +1049,14 @@ def record_from_result(
     ``answerer`` (who answered the lane — the score header must say the real
     backend, not a hardcoded "local Qwen") and ``budget_s``. ``doc_scoped``
     (ticket 278, --doc-scoped) marks runs where retrieval was restricted to the
-    question's own document (the official single-PDF task)."""
+    question's own document (the official single-PDF task).
+
+    Ticket 320: the gemini run's request settings ride on the row too —
+    ``thinking`` (the factory-level thinking level, --thinking) and
+    ``max_output_tokens`` (--max-output-tokens), recorded for gemini backend
+    runs only (the Qwen relay ignores the thinking level and sets max_tokens
+    per call itself). A ``thinking`` the lane recorded on the result itself
+    (ticket 278) wins over the run-config value."""
     file_ = getattr(res, "file", None)
     cited = str(file_) if file_ else None
     doc_id = str(row.get("doc_id") or "")
@@ -1094,6 +1103,10 @@ def record_from_result(
         rec["answerer"] = str(ans)
     if budget_s is not None:
         rec["budget_s"] = budget_s
+    if thinking is not None and "thinking" not in rec:
+        rec["thinking"] = thinking
+    if max_output_tokens is not None:
+        rec["max_output_tokens"] = max_output_tokens
     return rec
 
 
@@ -1107,11 +1120,15 @@ async def run_questions(
     answerer: str | None = None,
     budget_s: float | None = None,
     doc_scoped: bool = False,
+    thinking: str | None = None,
+    max_output_tokens: int | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Answer the pending rows through ``ask(question, row)`` (the real lane),
     appending one JSON line per row. Resumable: ids already in ``out_path`` are
     skipped. Returns (new records, skipped count). ``answerer``/``budget_s``/
-    ``doc_scoped`` (ticket 278) are recorded on every run row."""
+    ``doc_scoped`` (ticket 278) are recorded on every run row;
+    ``thinking``/``max_output_tokens`` (ticket 320) are the gemini request's
+    settings, recorded on the rows of gemini backend runs."""
     done = read_done_ids(out_path)
     pending = [r for r in rows if str(r["id"]) not in done]
     skipped = len(rows) - len(pending)
@@ -1129,6 +1146,8 @@ async def run_questions(
                 answerer=answerer,
                 budget_s=budget_s,
                 doc_scoped=doc_scoped,
+                thinking=thinking,
+                max_output_tokens=max_output_tokens,
             )
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
             fh.flush()
@@ -1209,23 +1228,43 @@ class SpendCapError(RuntimeError):
     """The estimated Gemini spend passed the owner's cap; the run stops (resumable)."""
 
 
-async def make_gemini_request(cap_usd: float) -> Callable[..., Awaitable[str]]:
+async def make_gemini_request(
+    cap_usd: float,
+    thinking: str | None = None,
+    max_output_tokens: int | None = None,
+) -> Callable[..., Awaitable[str]]:
     """The production lane model (Gemini via `gemini_json_request`, key from ~/.secrets, never
     printed). Spend is estimated from character counts (4 per token) at conservative prices and
-    the run raises SpendCapError before a call that would pass `cap_usd`."""
+    the run raises SpendCapError before a call that would pass `cap_usd`.
+
+    ``thinking`` (a ThinkingLevel name) and ``max_output_tokens`` (ticket 320) are the
+    factory-level defaults, passed to gemini_json_request (whose signature has carried them
+    since ticket 280/S); the returned request also accepts per-call overrides - the wholedoc
+    reader passes its thinking level (LOW, MEDIUM on a calc cue) and
+    READER_MAX_OUTPUT_TOKENS (1500) per call, exactly as it does on the Qwen relay. A
+    per-call value of None falls back to the factory level."""
     from voice_pipeline.ask_documents import gemini_json_request
 
-    inner = await gemini_json_request()
+    inner = await gemini_json_request(thinking=thinking, max_output_tokens=max_output_tokens)
     spent = {"usd": 0.0, "calls": 0}
 
-    async def request(system: str, content: str, schema: Any = None) -> str:
+    async def request(
+        system: str,
+        content: str,
+        schema: Any = None,
+        *,
+        thinking: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> str:
         est_in = (len(system) + len(content)) / 4
         if spent["usd"] + est_in * GEMINI_USD_PER_M_IN / 1e6 > cap_usd:
             raise SpendCapError(f"estimated Gemini spend ${spent['usd']:.3f} at the ${cap_usd} cap")
-        reply = (
-            await inner(system, content, schema)
-            if schema is not None
-            else await inner(system, content)
+        reply = await inner(
+            system,
+            content,
+            schema,
+            thinking=thinking,
+            max_output_tokens=max_output_tokens,
         )
         spent["calls"] += 1
         spent["usd"] += (
@@ -1439,7 +1478,11 @@ async def cmd_run(args: argparse.Namespace) -> int:
 
     failures: list[str] = []
     if args.lane_backend == "gemini":
-        doc_request = await make_gemini_request(args.spend_cap_usd)
+        # ticket 320: the gemini request's thinking level and output cap (defaults match
+        # the wholedoc reader: low, 1500); the reader's per-call values override them
+        doc_request = await make_gemini_request(
+            args.spend_cap_usd, thinking=args.thinking, max_output_tokens=args.max_output_tokens
+        )
         from voice_pipeline.ask_documents import MODEL
 
         answerer = f"Gemini ({MODEL})"
@@ -1539,6 +1582,10 @@ async def cmd_run(args: argparse.Namespace) -> int:
             answerer=answerer,
             budget_s=args.budget_s,
             doc_scoped=args.doc_scoped,
+            # ticket 320: the gemini request's settings ride on the rows (the qwen
+            # backend ignores the thinking level and caps max_tokens per call)
+            thinking=args.thinking if args.lane_backend == "gemini" else None,
+            max_output_tokens=(args.max_output_tokens if args.lane_backend == "gemini" else None),
         )
     finally:
         index.close()
@@ -2281,6 +2328,23 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     r.add_argument(
         "--spend-cap-usd", type=float, default=0.30, help="stop a gemini run at this estimate"
+    )
+    r.add_argument(
+        "--thinking",
+        default="low",
+        help=(
+            "ticket 320: the gemini request's thinking level (low|medium|high|minimal), "
+            "default low to match the wholedoc reader"
+        ),
+    )
+    r.add_argument(
+        "--max-output-tokens",
+        type=int,
+        default=1500,
+        help=(
+            "ticket 320: the gemini request's output cap, default 1500 to match the "
+            "wholedoc reader's READER_MAX_OUTPUT_TOKENS"
+        ),
     )
     r.add_argument(
         "--doc-scoped",

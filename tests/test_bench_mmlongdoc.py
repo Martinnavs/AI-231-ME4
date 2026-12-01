@@ -1068,6 +1068,139 @@ def test_mcp_doc_context_tool_effective_cap_equals_dbindex_default(
     assert tool_params["whole_max_chars"].default == 550_000
 
 
+# ---- item 4 (ticket 320): the gemini request takes the reader's settings -----------
+#
+# make_gemini_request's request must accept and pass through thinking/max_output_tokens
+# the way make_doc_request_wholedoc already does - the wholedoc reader passes them per
+# call, and the old signature made a `--lane-backend gemini --lane-mode wholedoc` run
+# raise TypeError before the first row. Offline: the production gemini_json_request is a
+# stub; no Gemini call, no key, no spend.
+
+
+def _stub_gemini_module(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Record the factory and per-call args the bench passes to the production request.
+
+    The main venv cannot import voice_pipeline.ask_documents (the pipecat/mcp version
+    clash), so the stub module is injected into sys.modules: make_gemini_request's
+    ``from voice_pipeline.ask_documents import gemini_json_request`` picks it up."""
+    state: dict[str, Any] = {"factory": None, "calls": []}
+
+    async def fake_inner(system: str, content: str, schema: Any = None, **kwargs: Any) -> str:
+        state["calls"].append({"system": system, "content": content, "schema": schema, **kwargs})
+        return '{"status": "none"}'
+
+    async def fake_gemini_json_request(*args: Any, **kwargs: Any) -> Any:
+        state["factory"] = {"args": args, "kwargs": kwargs}
+        return fake_inner
+
+    stub = types.ModuleType("voice_pipeline.ask_documents")
+    stub.gemini_json_request = fake_gemini_json_request
+    monkeypatch.setitem(sys.modules, "voice_pipeline.ask_documents", stub)
+    return state
+
+
+async def test_gemini_request_forwards_the_factory_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _stub_gemini_module(monkeypatch)
+    request = await bm.make_gemini_request(10.0, thinking="low", max_output_tokens=1500)
+    # the factory-level defaults go to the production request (its signature has
+    # carried them since ticket 280/S)
+    assert state["factory"] is not None
+    assert state["factory"]["kwargs"] == {"thinking": "low", "max_output_tokens": 1500}
+    assert request is not None  # the request is what the lane would receive
+
+
+async def test_gemini_request_accepts_the_readers_per_call_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the wholedoc reader passes its thinking level (LOW, MEDIUM on a calc cue) and
+    # READER_MAX_OUTPUT_TOKENS (1500) per call - the gemini request must take them
+    state = _stub_gemini_module(monkeypatch)
+    request = await bm.make_gemini_request(10.0, thinking="low", max_output_tokens=1500)
+    await request(
+        "system",
+        "content",
+        {"type": "object"},
+        thinking="medium",
+        max_output_tokens=1234,
+    )
+    assert len(state["calls"]) == 1
+    assert state["calls"][0]["thinking"] == "medium"
+    assert state["calls"][0]["max_output_tokens"] == 1234
+    # without per-call values the production request's factory level applies
+    await request("system", "content", {"type": "object"})
+    assert state["calls"][1]["thinking"] is None
+    assert state["calls"][1]["max_output_tokens"] is None
+
+
+async def test_gemini_request_spend_cap_still_fires_before_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _stub_gemini_module(monkeypatch)
+    request = await bm.make_gemini_request(0.000001)  # a sub-microdollar cap
+    with pytest.raises(bm.SpendCapError):
+        await request("system", "x" * 4_000_000)
+    assert state["calls"] == []  # the cap stops the call before it happens
+
+
+def test_gemini_flags_default_to_the_readers_settings() -> None:
+    # --thinking/--max-output-tokens exist on the run command and default to the
+    # wholedoc reader's settings (low, 1500)
+    args = bm.parse_args(["run", "--split", "dev", "--tag", "t320"])
+    assert args.thinking == "low"
+    assert args.max_output_tokens == 1500
+    args = bm.parse_args(
+        [
+            "run",
+            "--split",
+            "dev",
+            "--tag",
+            "t320",
+            "--thinking",
+            "high",
+            "--max-output-tokens",
+            "999",
+        ]
+    )
+    assert args.thinking == "high"
+    assert args.max_output_tokens == 999
+
+
+def test_run_row_records_the_gemini_settings() -> None:
+    res = SimpleNamespace(status="none", spoken=None, file=None, quotes=[], calls=1, fallback=None)
+    rec = bm.record_from_result(
+        {"id": "q1", "doc_id": "d1", "split": "dev", "question": "q?"},
+        res,
+        1.0,
+        "faithful",
+        thinking="low",
+        max_output_tokens=1500,
+    )
+    assert rec["thinking"] == "low"
+    assert rec["max_output_tokens"] == 1500
+    # the settings are optional (the qwen backend passes None: nothing recorded)
+    rec2 = bm.record_from_result(
+        {"id": "q1", "doc_id": "d1", "split": "dev", "question": "q?"}, res, 1.0, "faithful"
+    )
+    assert "thinking" not in rec2
+    assert "max_output_tokens" not in rec2
+    # a thinking the lane recorded on the result itself (ticket 278) wins
+    res_laned = SimpleNamespace(
+        status="none", spoken=None, file=None, quotes=[], calls=1, fallback=None, thinking="high"
+    )
+    rec3 = bm.record_from_result(
+        {"id": "q1", "doc_id": "d1", "split": "dev", "question": "q?"},
+        res_laned,
+        1.0,
+        "faithful",
+        thinking="low",
+        max_output_tokens=1500,
+    )
+    assert rec3["thinking"] == "high"
+    assert rec3["max_output_tokens"] == 1500
+
+
 def test_answerer_summary_reports_the_true_backend() -> None:
     rows = [
         {
