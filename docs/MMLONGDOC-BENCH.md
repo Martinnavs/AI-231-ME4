@@ -554,3 +554,117 @@ rotated synthetic pages (RapidOCR does not read 90°/180° text — O-4's
 rotation-retry scope); the table-row score is flat 0.24 across ALL configs
 (cells split onto separate lines — O-4's row-rebuild scope); scan-subset
 gold-string recall is 88% (154/174) and the gold subset 71% (25/35).
+
+## Lane baselines on the sealed sets (ticket 330)
+
+`scripts/bench_baselines.py` measures the legacy document lane (the
+production-faithful `ask_documents`: the catalog, the whole-file `file_has`
+token check and the one fallback pass — exactly the `--lane-mode faithful`
+wiring) against the whole-document lane (`doc_reader.read_documents` over
+`DbIndex.doc_context` — exactly the `--lane-mode wholedoc` wiring), docs-only
+(no web, no supplement), with the local Qwen relay as the answerer
+(Qwen/Qwen3.8-27B, temperature 0, 60 s budget per question). The runner
+verifies BOTH sealed sha256 sums first and refuses to run on a mismatch. This
+ticket only MEASURES: no tuning on the sealed sets, no prompt edits, no lane
+changes.
+
+Sets and corpora (item 1; no OCR, the same `voice_agent.rag.ingest` as the
+bench):
+
+- rep40 (`eval/me4_rep40.jsonl`, sealed): the doc strata only — office 10,
+  sheet_math 5, html_md 5, unanswerable 6 (26 rows; the combo and web rows need
+  the agent server and are measured by ticket 331). Stand-in 387-file corpus
+  (`/tmp/zz240/rep40/corpus`) ingested into `out/baselines/standin/corpus.db`:
+  370/371 files ok (the one failure is the DELIBERATE `edge/corrupt.pdf`; 11
+  unsupported `.json`/`.odt`/`.eml` edge files are recorded), 12,945 chunks.
+- disjoint60 (`eval/mmlongdoc/disjoint60.jsonl`, sealed): 60 doc-disjoint rows
+  (50 in-scope answerable / 10 unanswerable / 0 out-of-scope vision); the 46
+  doc_ids' PDFs copied from `~/bench_data/mmlongdoc/documents/` and ingested
+  into `out/baselines/disjoint/corpus.db`: 46/46 ok, 6,522 chunks.
+
+Scoring: rep40 rows are judged with ONE Qwen call per spoken answer
+(temperature 0, JSON `right|wrong|abstain`) given question, gold, gold_alt and
+the grader notes — on the unanswerable rows an honest refusal is right and any
+answer is wrong — with a mechanical string check (normalised gold/gold_alt
+containment; numbers within a 1% tolerance) as the second signal; judge vs
+mechanical disagreements are reported. disjoint60 runs through
+`bench_mmlongdoc.py`'s new `--questions` flag and is scored with the vendored
+OFFICIAL rules plus score_clean (the fixed one; the official number stays the
+headline).
+
+Results (2026-12-02, local Qwen relay; seals `bce3ffa9…` / `1254d8cd…` verified
+before the run):
+
+rep40 — the doc strata (20 answerable + 6 unanswerable):
+
+| metric | legacy | wholedoc |
+| :--- | ---: | ---: |
+| answered-right (of 20) | 15 | 15 |
+| answered-wrong (confidently wrong) | 0 | 1 |
+| abstained on answerable | 5 | 4 |
+| unanswerable handled right (of 6) | 6 | 6 |
+| WAR = (wrong + answered unans) / rows | 0 | 0.0385 |
+| AnsAcc = right / answerable rows | 0.75 | 0.75 |
+| Utility = AnsAcc − 1.5·WAR (pts) | 75.0 | 69.2 |
+| accuracy over all 26 (Wilson 95%) | 0.8077 [0.621, 0.915] | 0.8077 [0.621, 0.915] |
+| mechanical check pass (of 20 answerable) | 13 | 14 |
+| mean calls / seconds per question | 1.538 / 4.365 | 1 / 2.104 |
+| tokens in / out | 326,159 / 3,785 | 99,070 / 2,247 |
+
+Paired difference (McNemar): b=1 (legacy right / wholedoc not), c=1 (wholedoc
+right / legacy not) — the lanes flip one row each way: rep-002 (legacy right
+"8.32", wholedoc abstained) and rep-034 (legacy abstained, wholedoc right
+"1.58 m"). Wholedoc's single confidently-wrong row is rep-027 (sheet_math: it
+states "2.68" from under5_mortality.xlsx; legacy abstained). Judge/mechanical
+disagreements: rep-025 and rep-033 (both judged right, the mechanical check
+missed).
+
+disjoint60 — the 60 doc-disjoint rows (official rules + score_clean):
+
+| metric | legacy | wholedoc |
+| :--- | ---: | ---: |
+| answered | 15 | 24 |
+| answered-right (official) | 9 | 13 |
+| answered-wrong (official) | 5 | 9 |
+| abstained on answerable | 35 | 26 |
+| unanswerable handled right (of 10) | 10 | 10 |
+| WAR (official) | 0.0833 | 0.15 |
+| AnsAcc (in-scope answerable, official) | 0.18 | 0.26 |
+| Utility (official, pts) | 5.5 | 3.5 |
+| WAR / Utility (clean, pts) | 0.0833 / 5.5 | 0.1333 / 8.0 |
+| accuracy over all 60 (Wilson 95%) | 0.3167 [0.213, 0.442] | 0.3833 [0.271, 0.510] |
+| AnsAcc Wilson 95% | [0.098, 0.308] | [0.159, 0.396] |
+| mean calls / seconds per question | 1.817 / 3.76 | 1 / 4.341 |
+| tokens in / out | 448,390 / 7,935 | 1,724,658 / 4,797 |
+
+Paired difference (McNemar): b=3, c=7, exact p=0.3438 — the direction favors
+wholedoc (it wins 7 rows legacy abstained on — q1012, q0109, q0680, q0105,
+q0223, q0190, q0656 — and legacy wins 3, incl. q0436 and q0088 where wholedoc
+lost points and q0001 where wholedoc answered the wrong group). Two
+caveats, said plainly: q0436 is a comma artifact — wholedoc says "71,980"
+(gold "71980"), which the official Int rule scores 0.0 but score_clean
+corrects to 1.0, so wholedoc's official WAR/Utility is inflated by it; and
+q0001 is the one row where wholedoc got something WRONG that legacy got right
+("Foreign born Latinos" vs "Latinos interviewed by cellphone").
+
+Plain verdict (the independent review's rule: if the whole-document lane does
+worse, say so plainly — it is not hidden in averages):
+
+- rep40 doc strata: a TIE on accuracy — both lanes 15/20 (0.75) and the paired
+  flips are one-for-one. Legacy wins WAR and Utility (0 / 75.0 vs 0.0385 /
+  69.2 pts) because wholedoc confidently got rep-027 wrong where legacy
+  abstained. Wholedoc is ~2× faster (2.1 s vs 4.4 s per question) and uses a
+  third of the input tokens (one call per question, no fallback pass).
+- disjoint60: wholedoc answers more (24 vs 15) and is more accurate on the
+  answerable rows (AnsAcc 0.26 vs 0.18; McNemar favors it, not significant at
+  p=0.34). Legacy has the LOWER wrong-answer rate (WAR 0.083 vs 0.15) and wins
+  the official Utility narrowly (5.5 vs 3.5 pts); with score_clean (the fixed
+  scorer) the Utility favors wholedoc (8.0 vs 5.5). So on this set the
+  whole-document lane is the better ANSWERER and the more reckless one — it
+  trades abstentions for confident wrong answers, and the official metric
+  charges that trade at 1.5×.
+- Unanswerable handling: no degradation in either lane (rep40 6/6, disjoint60
+  10/10 on both).
+- Full tables, both spoken answers for every differing row and the per-row
+  metrics: `out/baselines/BASELINES.md` and `out/baselines/baseline-<set>-<lane>.json`
+  (run artifacts, never committed).
