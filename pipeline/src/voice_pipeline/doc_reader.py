@@ -6,7 +6,10 @@ markers, an IDF-weighted page window for the big files), soft verification only
 (the cited file must be one of the corpus files; the quote is checked
 informationally and never vetoes the answer), and the SAME ``DocResult`` as
 ask_documents, so the agent_server miss path, the web fallback,
-``_docs_miss_turn`` and the sufficiency/supplement code need no change.
+``_docs_miss_turn`` and the sufficiency/supplement code need no change. A
+partial answer (the document gives one part, the rest needs the web) resolves
+its web half inline when given a ``web`` callable (ticket 320, exactly like the
+legacy lane) and falls through as ``DocResult("web")`` otherwise.
 
 The legacy lane (DOC_LANE="legacy") is untouched: this module is only imported
 by the wholedoc branch of ``agent_server._ask_docs``.
@@ -16,11 +19,13 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import inspect
 import json
 import logging
 import math
 import re
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -390,6 +395,7 @@ async def read_documents(
     *,
     context: Callable[[str], Awaitable[list[dict[str, Any]]]],
     request: Callable[..., Awaitable[str]],
+    web: Callable[[str], Awaitable[str | None]] | None = None,
     file_names: Sequence[str] = (),
     card: Callable[[str], Mapping[str, Any] | None] | None = None,
     now: datetime,
@@ -409,6 +415,22 @@ async def read_documents(
     miss is ``DocResult("none", ...)`` so the web fallback and ``_docs_miss_turn`` work
     unchanged; a partial answer is ``DocResult("web", ...)`` with the web question.
 
+    ``web(question)`` (ticket 320, optional) resolves the partial answer the way the legacy
+    lane does (ask_documents.py): when the reader reply is ``status "web"`` (the document
+    gives one part, the rest needs the web) and a ``web`` callable is given, the web half
+    is looked up here - ``web(web_question)`` under the same remaining budget - appended to
+    the spoken document part, and the result is ``DocResult("accepted", ..., web_text=...)``
+    (a failed lookup returns the document half plus the honest "couldn't confirm the rest"
+    hedge, still ``accepted`` with the ``web_question`` carried). agent_server passes its
+    web lookup exactly as it does to ``ask_documents``; the agent's ``_maybe_supplement``
+    then sees the lane already ran the web and does not look up twice. Without a ``web``
+    callable the ``DocResult("web")`` fall-through stands for the caller's own web
+    fallback/miss path.
+
+    ``budget_s`` (ticket 320) is a wall-clock budget for the whole call: the time already
+    spent on retrieval/context building is subtracted before the model call (and before the
+    web lookup), so retrieval + model fit inside it instead of each getting the full budget.
+
     ``progress(kind, detail)`` (ticket 290, optional, sync or async) fires the narration
     step events of :mod:`doc_narration`: ``"file"`` once the retrieval has resolved (detail
     carries the file's rel_key - the honest <title> of the first line) and ``"compute"``
@@ -417,8 +439,8 @@ async def read_documents(
     has no second-file or verify LLM step (later tickets) - only what exists is emitted.
     A failing hook is swallowed (narration must never break the answer).
     """
-    remaining = budget_s
-    if remaining <= 0:
+    started = time.monotonic()
+    if budget_s <= 0:
         # the budget was exhausted before the call: an honest miss, no model call
         return DocResult("none", sources=[], calls=0)
 
@@ -435,6 +457,15 @@ async def read_documents(
     document = doc_text(passages)
     content = reader_content(question, document, now)
     thinking = READER_THINKING_CALC if calc_cue(question) else READER_THINKING
+    # ticket 320: subtract the time already spent on retrieval/context building, so the
+    # model call gets what is LEFT of the budget - retrieval + model together fit inside
+    # budget_s (before the fix the model call got the full budget on top of the retrieval
+    # time, so a slow retrieval pushed the turn past its wall-clock budget)
+    remaining = budget_s - (time.monotonic() - started)
+    if remaining <= 0:
+        # the retrieval consumed the whole turn budget before the model call could fit:
+        # an honest miss, no model call
+        return DocResult("timeout", sources=sources, calls=0)
     try:
         raw = await asyncio.wait_for(
             request(
@@ -467,21 +498,85 @@ async def read_documents(
     web_q = str(reply.get("web_question") or "").strip() or None
 
     if status == "web":
-        # one part from the document, the rest for the web: the web question carries the
-        # fall-through, the document part rides along for the logs
+        # one part from the document, the rest for the web (ticket 320). With a web
+        # callable the web half is resolved here, exactly like the legacy lane
+        # (ask_documents.py): web(web_q) under the same remaining budget, the reply
+        # appended to the spoken document part, a failure falling back to the document
+        # half with the honest hedge. The result is "accepted" (web_text on success,
+        # web_question carried either way) so the agent's _maybe_supplement sees the lane
+        # already ran the web and does not look up twice. Without a web callable the
+        # fall-through DocResult("web") stands for the caller's own web fallback/miss
+        # path (the document part rides along for the logs).
         if not web_q:
             return DocResult("none", sources=sources, calls=1)
         if file_ and not _file_known(file_, file_names):
             return DocResult("none", sources=sources, calls=1)
+        if web is None:
+            return DocResult(
+                "web",
+                answer=answer or None,
+                file=file_ or None,
+                quotes=[quote] if quote else [],
+                web_question=web_q,
+                calc=calc_expr,
+                sources=sources,
+                calls=1,
+                cited_pages=pages,
+                quote_found=_quote_found(quote, document),
+                quote_files=[file_] if file_ else [],
+            )
+        # the same fields the accepted path resolves (the citation lead, the source's
+        # period label, the card's date range) - so the spoken combination and the
+        # sufficiency fields match the legacy lane's web branch
+        spoken = format_citation(answer, quote or "", {"file": file_}, list(file_names))
+        card_ = card(file_) if card is not None else None
+        year = source_year(
+            str((card_ or {}).get("date_max") or ""), file_, str((card_ or {}).get("title") or "")
+        )
+        card_min = (card_ or {}).get("date_min")
+        card_max = (card_ or {}).get("date_max")
+        date_min = str(card_min) if isinstance(card_min, str) and card_min else None
+        date_max = str(card_max) if isinstance(card_max, str) and card_max else None
+        if has_temporal_cue(question) and year:
+            head, _, tail = spoken.partition(": ")
+            spoken = f"{head} ({year}): {tail}"
+        web_text = None
+        with contextlib.suppress(TimeoutError, Exception):
+            web_text = await asyncio.wait_for(web(web_q), timeout=remaining)
+        if web_text:
+            spoken = f"{spoken}. {web_text}".strip() if answer.strip() else web_text
+            return DocResult(
+                "accepted",
+                spoken=spoken,
+                answer=answer,
+                file=file_,
+                quotes=[quote] if quote else [],
+                web_question=web_q,
+                web_text=web_text,
+                calc=calc_expr,
+                sources=sources,
+                calls=1,
+                source_year=year,
+                date_min=date_min,
+                date_max=date_max,
+                cited_pages=pages,
+                quote_found=_quote_found(quote, document),
+                quote_files=[file_] if file_ else [],
+            )
+        spoken += " I couldn't confirm the rest on the web."
         return DocResult(
-            "web",
-            answer=answer or None,
-            file=file_ or None,
+            "accepted",
+            spoken=spoken,
+            answer=answer,
+            file=file_,
             quotes=[quote] if quote else [],
             web_question=web_q,
             calc=calc_expr,
             sources=sources,
             calls=1,
+            source_year=year,
+            date_min=date_min,
+            date_max=date_max,
             cited_pages=pages,
             quote_found=_quote_found(quote, document),
             quote_files=[file_] if file_ else [],

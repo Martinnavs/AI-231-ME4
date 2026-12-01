@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+import types
 import urllib.error
 from datetime import datetime
 from pathlib import Path
@@ -827,3 +828,110 @@ def test_report_and_table_carry_the_selection() -> None:
     )
     assert bare["selection"] is None
     assert "set=" not in se.render_table(bare)
+
+
+# --- ticket 320: the --doc-lane flag (legacy default, wholedoc measurable) ---
+
+
+def test_doc_lane_flag_defaults_to_legacy() -> None:
+    args = se.parse_args([])
+    assert args.doc_lane == "legacy"
+    assert se.parse_args(["--doc-lane", "wholedoc"]).doc_lane == "wholedoc"
+    with pytest.raises(SystemExit):
+        se.parse_args(["--doc-lane", "nope"])
+
+
+async def test_doc_request_takes_the_whole_reader_settings() -> None:
+    # the wholedoc reader passes thinking + max_output_tokens per call: the relay
+    # ignores the thinking level (always enable_thinking: False) and lifts the
+    # payload's cap; a legacy call (no kwargs) keeps the payload byte-identical
+    tokens = se.TokenCounter()
+    failures: list[str] = []
+    fake = FakeTransport([qwen_reply("d1"), qwen_reply("d2")])
+    doc_request, _ = se.make_requests(fake, "fake/model", tokens, failures)
+    await doc_request(DOC_SYSTEM, "u", {"type": "object"}, thinking="low", max_output_tokens=1500)
+    assert fake.payloads[0]["max_tokens"] == 1500
+    assert fake.payloads[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    await doc_request(DOC_SYSTEM, "u")
+    assert fake.payloads[1] == se.relay_payload("fake/model", DOC_SYSTEM + se.JSON_ONLY_SUFFIX, "u")
+
+
+async def test_wholedoc_lane_fn_calls_the_reader_with_run_rows_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # run_row calls the lane with a fixed keyword set; the wholedoc adapter passes the
+    # reader's own contract (the fake mirrors read_documents' signature, so an
+    # allow_fallback forward would TypeError) and hands over the file cards
+    calls: list[dict[str, Any]] = []
+
+    async def fake_read_documents(
+        question: str,
+        *,
+        context: Any,
+        request: Any,
+        web: Any = None,
+        file_names: Any = (),
+        card: Any = None,
+        now: Any = None,
+        budget_s: float = 0.0,
+        whole_max_chars: int = 550_000,
+        progress: Any = None,
+    ) -> FakeDoc:
+        calls.append(
+            {
+                "question": question,
+                "context": context,
+                "request": request,
+                "file_names": file_names,
+                "card": card,
+                "now": now,
+                "budget_s": budget_s,
+            }
+        )
+        return FakeDoc("accepted", spoken="the answer")
+
+    stub = types.ModuleType("voice_pipeline.doc_reader")
+    stub.read_documents = fake_read_documents
+    monkeypatch.setitem(sys.modules, "voice_pipeline.doc_reader", stub)
+
+    cards = {"a/one.txt": {"date_max": "2024-07-01"}}
+    fn = se.make_wholedoc_fn(cards)
+    context = object()
+    request = object()
+    now = datetime(2026, 11, 27, 12, 0, tzinfo=ZoneInfo("Asia/Manila"))
+    result = await fn(
+        "What's the rate?",
+        context=context,
+        request=request,
+        file_names=["a/one.txt"],
+        budget_s=60.0,
+        allow_fallback=True,
+        now=now,
+    )
+    assert result.status == "accepted" and result.spoken == "the answer"
+    assert len(calls) == 1
+    c = calls[0]
+    assert c["question"] == "What's the rate?"
+    assert c["context"] is context and c["request"] is request
+    assert c["file_names"] == ["a/one.txt"]
+    assert c["budget_s"] == 60.0 and c["now"] is now
+    assert c["card"]("a/one.txt") == {"date_max": "2024-07-01"}
+    assert c["card"]("missing.txt") is None
+
+
+def test_build_report_records_the_doc_lane() -> None:
+    r1 = [_rec("r1", "k_a", True, "stale", True)]
+    kwargs = dict(
+        mode="lane",
+        today="2026-11-27",
+        model="fake/model",
+        db=Path("d"),
+        jsonl_path=Path("a.jsonl"),
+        repeat=1,
+        rounds=[r1],
+        round_tokens=[se.TokenCounter()],
+        judge_result=None,
+    )
+    # the default is legacy (existing runs are labelled correctly)
+    assert se.build_report(**kwargs)["doc_lane"] == "legacy"
+    assert se.build_report(doc_lane="wholedoc", **kwargs)["doc_lane"] == "wholedoc"

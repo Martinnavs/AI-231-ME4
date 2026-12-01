@@ -22,6 +22,7 @@ import argparse
 import contextlib
 import hashlib
 import importlib.util
+import inspect
 import io
 import json
 import sys
@@ -1243,6 +1244,189 @@ def test_join_run_with_questions_carries_the_run_row_fields() -> None:
     assert joined[0]["answerer"] == "local Qwen relay (M)"
     assert joined[0]["refused"] is True
     assert joined[0]["doc_scoped"] is True
+
+
+# ---- item 1 (ticket 320): the MCP doc_context tool's cap is the DbIndex default ---
+#
+# The live agent_server reaches the whole-file retrieval through the MCP doc_context
+# tool; the bench reaches it through DbIndex.doc_context directly. The tool's defaults
+# must be the DbIndex defaults (one source of truth) - the old 450_000 hardcode in
+# mcp_servers/docs.py silently overrode ticket 281's 550_000 in production, so the
+# bench was not "reproducing exactly what agent_server does".
+
+
+def test_mcp_doc_context_tool_defaults_track_dbindex() -> None:
+    from voice_agent.mcp_servers import docs as docs_mod
+    from voice_agent.rag.dbindex import DbIndex
+
+    db_params = inspect.signature(DbIndex.doc_context).parameters
+    # the known value is pinned too: the 550k ticket 281 fitted to the 10-Ks
+    assert db_params["whole_max_chars"].default == 550_000
+    for name in ("n_files", "whole_max_chars", "max_pages_big"):
+        assert docs_mod._DOC_CONTEXT_DEFAULTS[name] == db_params[name].default
+
+
+def test_mcp_doc_context_tool_effective_cap_equals_dbindex_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # end to end: build the real server (the DbIndex is a no-init stand-in - the test
+    # inspects the registered tool's signature, it never queries the DB) and check the
+    # tool's effective defaults against the DbIndex signature fresh-read here
+    from voice_agent.mcp_servers import docs as docs_mod
+    from voice_agent.rag.dbindex import DbIndex
+
+    class _NoInitDbIndex(DbIndex):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass  # signature only; never touch the filesystem
+
+        def close(self) -> None:
+            pass  # nothing was opened
+
+    monkeypatch.setattr(docs_mod, "DbIndex", _NoInitDbIndex)
+    server = docs_mod.build_server(corpus=tmp_path / "corpus", db=tmp_path / "corpus.db")
+    tools = {t.name: t for t in server._tool_manager.list_tools()}
+    tool_params = inspect.signature(tools["doc_context"].fn).parameters
+    db_params = inspect.signature(DbIndex.doc_context).parameters
+    for name in ("n_files", "whole_max_chars", "max_pages_big"):
+        assert tool_params[name].default == db_params[name].default, (
+            f"the doc_context tool's {name} default must be DbIndex.doc_context's "
+            f"(one source of truth), got {tool_params[name].default!r} "
+            f"vs {db_params[name].default!r}"
+        )
+    assert tool_params["whole_max_chars"].default == 550_000
+
+
+# ---- item 4 (ticket 320): the gemini request takes the reader's settings -----------
+#
+# make_gemini_request's request must accept and pass through thinking/max_output_tokens
+# the way make_doc_request_wholedoc already does - the wholedoc reader passes them per
+# call, and the old signature made a `--lane-backend gemini --lane-mode wholedoc` run
+# raise TypeError before the first row. Offline: the production gemini_json_request is a
+# stub; no Gemini call, no key, no spend.
+
+
+def _stub_gemini_module(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Record the factory and per-call args the bench passes to the production request.
+
+    The main venv cannot import voice_pipeline.ask_documents (the pipecat/mcp version
+    clash), so the stub module is injected into sys.modules: make_gemini_request's
+    ``from voice_pipeline.ask_documents import gemini_json_request`` picks it up."""
+    state: dict[str, Any] = {"factory": None, "calls": []}
+
+    async def fake_inner(system: str, content: str, schema: Any = None, **kwargs: Any) -> str:
+        state["calls"].append({"system": system, "content": content, "schema": schema, **kwargs})
+        return '{"status": "none"}'
+
+    async def fake_gemini_json_request(*args: Any, **kwargs: Any) -> Any:
+        state["factory"] = {"args": args, "kwargs": kwargs}
+        return fake_inner
+
+    stub = types.ModuleType("voice_pipeline.ask_documents")
+    stub.gemini_json_request = fake_gemini_json_request
+    monkeypatch.setitem(sys.modules, "voice_pipeline.ask_documents", stub)
+    return state
+
+
+async def test_gemini_request_forwards_the_factory_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _stub_gemini_module(monkeypatch)
+    request = await bm.make_gemini_request(10.0, thinking="low", max_output_tokens=1500)
+    # the factory-level defaults go to the production request (its signature has
+    # carried them since ticket 280/S)
+    assert state["factory"] is not None
+    assert state["factory"]["kwargs"] == {"thinking": "low", "max_output_tokens": 1500}
+    assert request is not None  # the request is what the lane would receive
+
+
+async def test_gemini_request_accepts_the_readers_per_call_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the wholedoc reader passes its thinking level (LOW, MEDIUM on a calc cue) and
+    # READER_MAX_OUTPUT_TOKENS (1500) per call - the gemini request must take them
+    state = _stub_gemini_module(monkeypatch)
+    request = await bm.make_gemini_request(10.0, thinking="low", max_output_tokens=1500)
+    await request(
+        "system",
+        "content",
+        {"type": "object"},
+        thinking="medium",
+        max_output_tokens=1234,
+    )
+    assert len(state["calls"]) == 1
+    assert state["calls"][0]["thinking"] == "medium"
+    assert state["calls"][0]["max_output_tokens"] == 1234
+    # without per-call values the production request's factory level applies
+    await request("system", "content", {"type": "object"})
+    assert state["calls"][1]["thinking"] is None
+    assert state["calls"][1]["max_output_tokens"] is None
+
+
+async def test_gemini_request_spend_cap_still_fires_before_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _stub_gemini_module(monkeypatch)
+    request = await bm.make_gemini_request(0.000001)  # a sub-microdollar cap
+    with pytest.raises(bm.SpendCapError):
+        await request("system", "x" * 4_000_000)
+    assert state["calls"] == []  # the cap stops the call before it happens
+
+
+def test_gemini_flags_default_to_the_readers_settings() -> None:
+    # --thinking/--max-output-tokens exist on the run command and default to the
+    # wholedoc reader's settings (low, 1500)
+    args = bm.parse_args(["run", "--split", "dev", "--tag", "t320"])
+    assert args.thinking == "low"
+    assert args.max_output_tokens == 1500
+    args = bm.parse_args(
+        [
+            "run",
+            "--split",
+            "dev",
+            "--tag",
+            "t320",
+            "--thinking",
+            "high",
+            "--max-output-tokens",
+            "999",
+        ]
+    )
+    assert args.thinking == "high"
+    assert args.max_output_tokens == 999
+
+
+def test_run_row_records_the_gemini_settings() -> None:
+    res = SimpleNamespace(status="none", spoken=None, file=None, quotes=[], calls=1, fallback=None)
+    rec = bm.record_from_result(
+        {"id": "q1", "doc_id": "d1", "split": "dev", "question": "q?"},
+        res,
+        1.0,
+        "faithful",
+        thinking="low",
+        max_output_tokens=1500,
+    )
+    assert rec["thinking"] == "low"
+    assert rec["max_output_tokens"] == 1500
+    # the settings are optional (the qwen backend passes None: nothing recorded)
+    rec2 = bm.record_from_result(
+        {"id": "q1", "doc_id": "d1", "split": "dev", "question": "q?"}, res, 1.0, "faithful"
+    )
+    assert "thinking" not in rec2
+    assert "max_output_tokens" not in rec2
+    # a thinking the lane recorded on the result itself (ticket 278) wins
+    res_laned = SimpleNamespace(
+        status="none", spoken=None, file=None, quotes=[], calls=1, fallback=None, thinking="high"
+    )
+    rec3 = bm.record_from_result(
+        {"id": "q1", "doc_id": "d1", "split": "dev", "question": "q?"},
+        res_laned,
+        1.0,
+        "faithful",
+        thinking="low",
+        max_output_tokens=1500,
+    )
+    assert rec3["thinking"] == "high"
+    assert rec3["max_output_tokens"] == 1500
 
 
 def test_answerer_summary_reports_the_true_backend() -> None:

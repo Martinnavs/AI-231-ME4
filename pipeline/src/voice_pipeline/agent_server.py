@@ -912,8 +912,12 @@ class AgentServer:
             # ticket 280 (wholedoc T3): the whole-file single-call reader. Its context is
             # the doc_context MCP tool (DbIndex.doc_context: whole files with page markers,
             # the IDF-weighted page window for the big files); the soft verification and
-            # the fall-through ("none"/"web") are the reader's, so the miss path below and
-            # the web fallback work unchanged. The legacy closures above stay the lane's.
+            # the fall-through ("none") are the reader's, so the miss path below works
+            # unchanged. ticket 320: the web lookup goes to the reader exactly as it does
+            # to ask_documents - a status "web" reply (document gives one part, the rest
+            # needs the web) is resolved inline, so the result is "accepted" with the web
+            # half appended (no more silently discarded document half, no second lookup).
+            # The legacy closures above stay the lane's.
             async def _doc_ctx(q: str) -> list[dict[str, Any]]:
                 raw = await self.call_tool("doc_context", {"query": q})
                 return passages_with_meta(raw)
@@ -933,6 +937,7 @@ class AgentServer:
                     said,
                     context=_doc_ctx,
                     request=self.doc_json_request,
+                    web=_web,
                     file_names=doc_route.cached_files(self),
                     card=self.file_card,
                     now=now,
@@ -951,6 +956,7 @@ class AgentServer:
                     said,
                     context=_doc_ctx,
                     request=self.doc_json_request,
+                    web=_web,
                     file_names=doc_route.cached_files(self),
                     card=self.file_card,
                     now=now,

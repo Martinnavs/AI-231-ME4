@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import inspect
 import os
 import sys
 import threading
@@ -37,6 +38,15 @@ INDEX_ERROR_TEXT = "last index refresh failed"
 _WAIT_SLICE_S = 0.01
 _SHORT_WAIT_S = 1.0
 _SWITCH_INTERVAL_S = 0.0005  # a pure-Python parse otherwise holds the GIL 5 ms at a time
+# The doc_context tool's retrieval caps (ticket 320): the tool's defaults are
+# DbIndex.doc_context's own defaults, read from the signature at import. One source
+# of truth - a cap raised in dbindex (ticket 281: 450k -> 550k, fitting the biggest
+# MMLongBench 10-Ks) reaches the live MCP tool instead of a stale hardcode (the old
+# 450_000 here silently overrode the 550k default in production).
+_DOC_CONTEXT_DEFAULTS: dict[str, int] = {
+    name: inspect.signature(DbIndex.doc_context).parameters[name].default
+    for name in ("n_files", "whole_max_chars", "max_pages_big")
+}
 
 
 def _env_float(name: str, default: float, lo: float, hi: float) -> float:
@@ -240,9 +250,9 @@ def build_server(
     @server.tool(description=DOC_CONTEXT_DESCRIPTION)
     async def doc_context(
         query: str,
-        n_files: int = 1,
-        whole_max_chars: int = 450_000,
-        max_pages_big: int = 20,
+        n_files: int = _DOC_CONTEXT_DEFAULTS["n_files"],
+        whole_max_chars: int = _DOC_CONTEXT_DEFAULTS["whole_max_chars"],
+        max_pages_big: int = _DOC_CONTEXT_DEFAULTS["max_pages_big"],
     ) -> list[dict[str, Any]]:
         # the whole-file context of DbIndex.doc_context (ticket 279, T2) behind the same
         # tool boundary as file_context (ticket 280, T3): the same query argument plus the

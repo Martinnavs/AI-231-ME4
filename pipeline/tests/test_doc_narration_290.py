@@ -432,13 +432,15 @@ async def test_flag_off_ask_docs_is_unchanged(tmp_path: Path, monkeypatch: Any) 
     said: list[str] = []
 
     result = await server._ask_docs("What does my per diem file say?", "", NOW, _say(said))
-    # byte-for-byte the pre-ticket call: the same positional arg, the same kwargs,
-    # no progress hook, no Narrator
+    # the pre-ticket 290 call, plus the web lookup (ticket 320: a status "web" reply is
+    # resolved inline, exactly like the legacy lane) - the same positional arg, the same
+    # kwargs otherwise, no progress hook, no Narrator
     assert result.status == "none"
     assert seen["args"] == ("What does my per diem file say?",)
     assert set(seen["kwargs"]) == {
         "context",
         "request",
+        "web",
         "file_names",
         "card",
         "now",
