@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import importlib.util
+import inspect
 import io
 import json
 import sys
@@ -1015,6 +1016,56 @@ def test_join_run_with_questions_carries_the_run_row_fields() -> None:
     assert joined[0]["answerer"] == "local Qwen relay (M)"
     assert joined[0]["refused"] is True
     assert joined[0]["doc_scoped"] is True
+
+
+# ---- item 1 (ticket 320): the MCP doc_context tool's cap is the DbIndex default ---
+#
+# The live agent_server reaches the whole-file retrieval through the MCP doc_context
+# tool; the bench reaches it through DbIndex.doc_context directly. The tool's defaults
+# must be the DbIndex defaults (one source of truth) - the old 450_000 hardcode in
+# mcp_servers/docs.py silently overrode ticket 281's 550_000 in production, so the
+# bench was not "reproducing exactly what agent_server does".
+
+
+def test_mcp_doc_context_tool_defaults_track_dbindex() -> None:
+    from voice_agent.mcp_servers import docs as docs_mod
+    from voice_agent.rag.dbindex import DbIndex
+
+    db_params = inspect.signature(DbIndex.doc_context).parameters
+    # the known value is pinned too: the 550k ticket 281 fitted to the 10-Ks
+    assert db_params["whole_max_chars"].default == 550_000
+    for name in ("n_files", "whole_max_chars", "max_pages_big"):
+        assert docs_mod._DOC_CONTEXT_DEFAULTS[name] == db_params[name].default
+
+
+def test_mcp_doc_context_tool_effective_cap_equals_dbindex_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # end to end: build the real server (the DbIndex is a no-init stand-in - the test
+    # inspects the registered tool's signature, it never queries the DB) and check the
+    # tool's effective defaults against the DbIndex signature fresh-read here
+    from voice_agent.mcp_servers import docs as docs_mod
+    from voice_agent.rag.dbindex import DbIndex
+
+    class _NoInitDbIndex(DbIndex):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass  # signature only; never touch the filesystem
+
+        def close(self) -> None:
+            pass  # nothing was opened
+
+    monkeypatch.setattr(docs_mod, "DbIndex", _NoInitDbIndex)
+    server = docs_mod.build_server(corpus=tmp_path / "corpus", db=tmp_path / "corpus.db")
+    tools = {t.name: t for t in server._tool_manager.list_tools()}
+    tool_params = inspect.signature(tools["doc_context"].fn).parameters
+    db_params = inspect.signature(DbIndex.doc_context).parameters
+    for name in ("n_files", "whole_max_chars", "max_pages_big"):
+        assert tool_params[name].default == db_params[name].default, (
+            f"the doc_context tool's {name} default must be DbIndex.doc_context's "
+            f"(one source of truth), got {tool_params[name].default!r} "
+            f"vs {db_params[name].default!r}"
+        )
+    assert tool_params["whole_max_chars"].default == 550_000
 
 
 def test_answerer_summary_reports_the_true_backend() -> None:
