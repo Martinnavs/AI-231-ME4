@@ -179,24 +179,26 @@ def non_document_intent(text: str) -> bool:
     return bool(_NON_DOC_INTENT.search(text or ""))
 
 
+_DOC_WORDS = frozenset(
+    [
+        "document",
+        "file",
+        "datasheet",
+        "spreadsheet",
+        "syllabus",
+        "handbook",
+        "guide",
+        "table",
+        "sheet",
+        "calendar",
+    ]
+)
+
+
 def document_cue(text: str, file_names: Sequence[str]) -> bool:
     """True when an action-phrased text still concerns a document."""
-    doc_words = frozenset(
-        [
-            "document",
-            "file",
-            "datasheet",
-            "spreadsheet",
-            "syllabus",
-            "handbook",
-            "guide",
-            "table",
-            "sheet",
-            "calendar",
-        ]
-    )
     tokens = re.findall(r"[a-z]{4,}", text.lower())
-    if any(w in doc_words for w in tokens):
+    if any(w in _DOC_WORDS for w in tokens):
         return True
     stems = set()
     for fn in file_names:
@@ -230,6 +232,46 @@ def names_documents(text: str, file_names: Sequence[str] = ()) -> bool:
         or _MISS_DOC_PHRASE.search(text) is not None
         or refers_to_documents(text, file_names)
     )
+
+
+# a possessive/definite document phrase that may name a catalog file loosely ("my
+# briefing notes" for briefing_notes_2031.md): the document noun, up to two words of
+# file stem between the determiner and the noun
+_LOOSE_FILE_REF = re.compile(
+    r"\b(?:my|the|our|these|those)\s+(?:(?:[a-z0-9']+[\s-])?){0,2}"
+    r"(?:documents?|docs|notes|files?|sheets?|tables?|logs?|lists?|records?)\b",
+    re.IGNORECASE,
+)
+_LOOSE_STOP = frozenset({"my", "the", "our", "these", "those"})
+
+
+def names_documents_explicit(text: str, file_names: Sequence[str] = ()) -> bool:
+    """True when the utterance explicitly names the user's documents or a file from the
+    loaded catalog: a document word (document, file, table, sheet, ...), an explicit
+    document phrase ("my documents", "my files", "the file", "the pdf", "in my notes",
+    "according to the ..."), or a catalog file named in it (refers_to_documents),
+    including the loose file-stem form ("my briefing notes" for briefing_notes_2031.md).
+    Deliberately narrower than names_documents: the corpus-stem match there
+    (document_cue) keys on words the corpus happens to file, and the compound split gate
+    (ticket 331) must not pay for a split on a pure single-lane question that merely
+    mentions such an entity."""
+    if not text or not text.strip():
+        return False
+    if any(w in _DOC_WORDS for w in re.findall(r"[a-z]{4,}", text.lower())):
+        return True
+    if _MISS_DOC_PHRASE.search(text) is not None or refers_to_documents(text, file_names):
+        return True
+    m = _LOOSE_FILE_REF.search(text)
+    if m is None:
+        return False
+    words = {w for w in re.findall(r"[a-z0-9']+", m.group(0).lower()) if w not in _LOOSE_STOP}
+    stem_words = {
+        piece.lower()
+        for fn in file_names
+        for piece in re.split(r"[/_.\-]", Path(fn).stem)
+        if len(piece) >= 4
+    }
+    return bool(words & stem_words)
 
 
 def _resolve_name(file_path: str, all_files: Sequence[str]) -> str:
