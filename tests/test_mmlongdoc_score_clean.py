@@ -142,26 +142,56 @@ def test_unit_scale_marker_on_one_side_only() -> None:
     assert score == 0.0
 
 
-def test_percent_is_scale_aware_like_the_unit_words() -> None:
-    # % behaves like the unit words: the marked side is scaled before the
-    # comparison, so "5%" == 0.05 (the official percent-candidate match is
-    # kept) while "5%" != "5" (the official counts those equal via the raw
-    # match: the clean score tightens by design and may sit below the
-    # official on such rows; the official headline is untouched)
+def test_percent_restores_the_official_semantics_ticket_321b() -> None:
+    # ticket 321b (the orchestrator's 40-row hand grading): the percent sign
+    # must NOT make a numerically equal pair unequal - the official
+    # include_percentage semantics are restored exactly, so "3%" == "3" ==
+    # "0.03" (the item-1 fix scored "5%" vs "5" 0.0, below the official 1.0,
+    # and regressed q0277/q0366/q1039)
+    score, _ = _clean("5%", "5", "Float")
+    assert score == 1.0
+    score, _ = _clean("5", "5%", "Float")
+    assert score == 1.0
     score, _ = _clean("5%", "0.05", "Float")
     assert score == 1.0
     score, _ = _clean("0.05", "5%", "Float")
     assert score == 1.0
+    score, _ = _clean("5%", "5%", "Float")
+    assert score == 1.0
     score, _ = _clean("50%", "0.5", "Float")
     assert score == 1.0
-    score, _ = _clean("5%", "5", "Float")
-    assert score == 0.0
-    score, _ = _clean("5", "5%", "Float")
-    assert score == 0.0
-    # a unit word on one side and a % on the other is a different scale
+    # and the percent rows score exactly the official value
+    for gold, pred in [("5%", "5"), ("5%", "0.05"), ("50%", "0.5"), ("5%", "50")]:
+        assert _clean(gold, pred, "Float")[0] == _official(gold, pred, "Float")
+    # percent and scale words are different families: a unit word on one
+    # side and a % on the other is never equal
     score, _ = _clean("5 million", "5%", "Float")
     assert score == 0.0
     score, _ = _clean("5%", "5 million", "Float")
+    assert score == 0.0
+
+
+def test_ticket_321b_percent_regression_rows() -> None:
+    # the exact rows the hand grading found regressed: gold "X%", the
+    # spoken/extracted answer "X" (a percentage-point answer), official 1.0
+    # - the fixed clean must agree (and an identical pair always scores 1.0)
+    for qid, gold, pred in [
+        ("q0366", "2.4%", "2.4"),
+        ("q1039", "30.3%", "30.3"),
+        ("q0277", "3%", "3"),
+    ]:
+        assert _official(gold, pred, "Float") == 1.0, qid
+        score, rules = _clean(gold, pred, "Float")
+        assert score == 1.0, (qid, gold, pred, score, rules)
+        # the ticket's "identical strings" case: the spoken answer as-is
+        assert _clean(gold, gold, "Float")[0] == 1.0, qid
+        assert _clean(pred, pred, "Float")[0] == 1.0, qid
+    # the ticket's negatives: percent and scale-word errors stay refused
+    score, _ = _clean("41 billion", "41 million", "Float")
+    assert score == 0.0
+    score, _ = _clean("5 million", "0.05", "Float")
+    assert score == 0.0
+    score, _ = _clean("5%", "50", "Float")
     assert score == 0.0
 
 
@@ -192,6 +222,88 @@ def test_float_list_rule_is_scale_aware() -> None:
     # plain elements keep the tolerance behavior (q0642 itself)
     score, _ = _clean(["64.3"], ["64.4"], "List")
     assert score == 1.0
+
+
+# --- ticket 321b: identical answers always match; human-label agreement ---------
+def _dev_run_2a_rows() -> list[dict[str, Any]] | None:
+    """The stored rows of the dev-reader-2a run (the local, gitignored run
+    artifact; the ticket-321 re-scored copy carries a .t321 suffix)."""
+    for name in ("score-dev-reader-2a.t321.json", "score-dev-reader-2a.json"):
+        p = REPO / "out" / "mmlongdoc" / name
+        if p.is_file():
+            return json.loads(p.read_text(encoding="utf-8"))["rows"]
+    return None
+
+
+def test_identical_answers_always_match_over_the_dev_gold_corpus() -> None:
+    # ticket 321b property: for any string s, score_clean(s, s) == 1.0 -
+    # an identical answer must always match - over every gold value of the
+    # stored dev-reader-2a rows, scored in the row's own answer format
+    rows = _dev_run_2a_rows()
+    if rows is None:
+        pytest.skip("out/mmlongdoc/score-dev-reader-2a*.json absent (local run artifact)")
+    bad: list[tuple[str, str, str, float]] = []
+    for r in rows:
+        s = r.get("gold")
+        fmt = str(r.get("answer_format") or "Str")
+        score, _ = scc.clean_score(OFFICIAL, s, s, fmt)
+        if score != 1.0:
+            bad.append((str(r.get("id")), str(s), fmt, score))
+    assert not bad, bad
+
+
+def test_clean_agreement_with_human_labels_at_least_official() -> None:
+    # ticket 321b: on the 38 hand-graded rows of the 40-row sheet (tag
+    # dev-reader-2a, tests/fixtures/grade40_human_labels.json), the clean
+    # agreement with the orchestrator's labels must be at least the official
+    # agreement. Measured baseline: official 36/38 (kappa 0.89); the
+    # item-1-fixed clean had regressed to 34/38 (kappa 0.78) - the three
+    # percent rows q0277/q0366/q1039 plus the list row q1060.
+    labels_doc = json.loads(
+        (REPO / "tests" / "fixtures" / "grade40_human_labels.json").read_text(encoding="utf-8")
+    )
+    rows = _dev_run_2a_rows()
+    if rows is None:
+        pytest.skip("out/mmlongdoc/score-dev-reader-2a*.json absent (local run artifact)")
+    by_id = {str(r.get("id")): r for r in rows}
+    missing = [
+        qid
+        for qid, lab in labels_doc["labels"].items()
+        if lab is not None and qid not in by_id
+    ]
+    assert not missing, missing
+    overrides = scc.load_gold_overrides()
+    n = agree_official = agree_clean = 0
+    official_disagree: list[str] = []
+    clean_disagree: list[str] = []
+    for qid, label in labels_doc["labels"].items():
+        if label is None:  # excluded as disputed: never graded
+            continue
+        r = by_id[qid]
+        official = float(r.get("score") or 0.0)
+        rec = scc.score_clean_row(
+            qid,
+            r["gold"],
+            r["extracted"],
+            str(r.get("answer_format") or "Str"),
+            overrides=overrides,
+            official=OFFICIAL,
+        )
+        clean = rec["score_clean"]
+        clean_b = 1 if (clean is not None and float(clean) >= 0.5) else 0
+        official_b = 1 if official >= 0.5 else 0
+        n += 1
+        agree_official += int(official_b == label)
+        agree_clean += int(clean_b == label)
+        if official_b != label:
+            official_disagree.append(qid)
+        if clean_b != label:
+            clean_disagree.append(qid)
+    assert n == 38, n
+    # the orchestrator's measured baseline: the official agrees on 36/38
+    assert agree_official == 36, (agree_official, n, official_disagree)
+    assert agree_clean >= agree_official, (agree_clean, agree_official, clean_disagree)
+    assert agree_clean >= 36, (agree_clean, clean_disagree)
 
 
 # --- rule 2: acronym in parentheses (q0996) ----------------------------------------

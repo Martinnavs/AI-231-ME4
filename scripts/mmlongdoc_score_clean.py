@@ -12,21 +12,24 @@ Rules (each named after the row that motivated it, Reconvene E section 2):
 
 1. ``unit_comma_strip`` (q1022) - Int/Float answers are normalized before
    numeric comparison: currency symbols and thousands separators are
-   stripped, and the trailing scale marker (a unit word
-   thousand/million/billion/trillion/crore/lakh/lac or a %) is compared
-   SCALE-AWARE (ticket 321, critique A6 / flaw 5 - the old strip-without-
-   scaling let a 1000x error pass): a unit word on both sides requires the
-   SAME unit (``41 billion`` != ``41 million``, ``5 lakh`` != ``5 crore``);
-   a marker on exactly one side credits only when the numbers agree AFTER
-   SCALING the marked side (``$41,190 million`` = 4.119e10 must NOT match
-   41190, while ``5 million`` == ``5000000``, ``5%`` == ``0.05`` and
-   ``5%`` != ``5``); a unit word on one side and a % on the other is never
-   equal. Plain numbers (no marker) keep the official comparison exactly.
-   The official percent-candidate semantics tighten by design on the
-   ``X%`` vs ``X`` rows: the clean score may sit BELOW the official there;
-   the official headline is reported first and is never touched.
-   (The official ``get_clean_string`` strips neither commas nor "million" -
-   its ``rstrip("million")`` lines are no-ops.)
+   stripped, and the trailing unit word (thousand/million/billion/
+   trillion/crore/lakh/lac) is compared SCALE-AWARE (ticket 321, critique
+   A6 / flaw 5 - the old strip-without-scaling let a 1000x error pass):
+   a unit word on both sides requires the SAME unit (``41 billion`` !=
+   ``41 million``, ``5 lakh`` != ``5 crore``); a unit word on exactly one
+   side credits only when the numbers agree AFTER SCALING the marked side
+   (``$41,190 million`` = 4.119e10 must NOT match 41190, while
+   ``5 million`` == ``5000000``); a unit word on one side and a % on the
+   other is never equal. A trailing % ALONE is NOT a scale marker for this
+   rule (ticket 321b: the orchestrator's 40-row hand grading found the item-
+   1 fix scoring ``X%`` vs ``X`` 0.0 where the official scores 1.0 - q0277,
+   q0366, q1039): percent rows take the plain official path, so the official
+   percent semantics are restored exactly (``3%`` == ``3`` == ``0.03``,
+   ``5%`` != ``50``) and an identical pair always scores 1.0. Plain numbers
+   (no marker) keep the official comparison exactly; the official headline
+   is reported first and is never touched. (The official
+   ``get_clean_string`` strips neither commas nor "million" - its
+   ``rstrip("million")`` lines are no-ops.)
 2. ``acronym_parens`` (q0996) - a Str answer is also compared against the
    content of its parentheticals, so "NTIC" matches
    "Nottingham Trent International College (NTIC)". The base (paren-stripped)
@@ -200,35 +203,35 @@ def _numbers_agree(official: Any, a: float, b: float) -> bool:
 
 
 def numeric_match(official: Any, gold: Any, pred: Any) -> bool:
-    """Rule 1 (ticket 321 item 1): the scale-aware numeric comparison.
+    """Rule 1 (ticket 321 item 1, corrected by ticket 321b): the scale-aware
+    numeric comparison.
 
-    When NEITHER side carries a scale marker (a unit word or a %), it is
-    exactly the official comparison (rel_tol 0.01, incl. the official
-    percent-candidate semantics), so plain rows score as before. With a
-    scale marker:
+    A unit word (thousand/million/billion/trillion/crore/lakh/lac) on at
+    least one side:
 
     - a unit word on both sides: the SAME unit and the numbers agree
       (``41 billion`` != ``41 million``, ``5 lakh`` != ``5 crore``);
-    - a % on both sides: the numbers agree;
-    - a unit word OR a % on exactly one side: the numbers must agree
-      AFTER SCALING the marked side (the ticket's rule: the scale is
+    - a unit word on exactly one side: the numbers must agree AFTER
+      SCALING the marked side (the ticket's rule: the scale is
       explicit on one side, so ``$41,190 million`` = 4.119e10 != 41190,
-      while ``5 million`` == ``5000000``, ``5%`` == ``0.05`` and
-      ``5%`` != ``5``);
+      while ``5 million`` == ``5000000``);
     - a unit word on one side and a % on the other: never equal.
 
-    The official percent-candidate semantics tighten by design on the
-    ``X%`` vs ``X`` rows (the clean score may sit below the official on
-    such rows: ``5%`` vs ``5``): the official headline is reported first
-    and is never touched."""
+    No unit word on either side (plain numbers, or a trailing % on one or
+    both sides): EXACTLY the official comparison (rel_tol 0.01, incl. the
+    official percent-candidate semantics - ticket 321b: the percent sign
+    must NOT make a numerically equal pair unequal, ``3%`` == ``3`` ==
+    ``0.03``, ``5%`` != ``50``; the item-1 "scale the % side by 0.01"
+    branch scored the official-1.0 rows q0277/q0366/q1039 0.0 and was
+    removed). Percent and scale words are different families: only unit
+    words are scaled; the official headline is reported first and is never
+    touched."""
     ga = parse_scaled_number(gold)
     pa = parse_scaled_number(pred)
     if ga is None or pa is None:
         return False
     an, au, ap = ga
     bn, bu, bp = pa
-    if au is None and bu is None and not ap and not bp:
-        return bool(official.is_float_equal(an, bn, include_percentage=True, is_close=True))
     if au is not None and bu is not None:
         if ap != bp:
             return False
@@ -241,13 +244,7 @@ def numeric_match(official: Any, gold: Any, pred: Any) -> bool:
         if bu is not None and au is None:
             return _numbers_agree(official, an, bn * UNIT_MULTIPLIERS[bu])
         return False
-    if ap and bp:
-        return _numbers_agree(official, an, bn)
-    if ap or bp:
-        if ap:
-            return _numbers_agree(official, an * 0.01, bn)
-        return _numbers_agree(official, an, bn * 0.01)
-    return False
+    return bool(official.is_float_equal(an, bn, include_percentage=True, is_close=True))
 
 
 def norm_text(value: Any) -> str:
@@ -468,13 +465,15 @@ def clean_score(official: Any, gold: Any, pred: Any, fmt: str) -> tuple[float, l
             if g != str(gold or "").strip() or p != str(pred or "").strip():
                 rules.append("unit_comma_strip")
             ga, pa = parse_scaled_number(gold), parse_scaled_number(pred)
-            if (
-                ga is not None
-                and pa is not None
-                and (ga[1] is not None or ga[2] or pa[1] is not None or pa[2])
+            if ga is not None and pa is not None and (
+                ga[1] is not None or pa[1] is not None
             ):
-                # a scale marker (unit word / %) on at least one side: the
-                # scale-aware comparison (ticket 321 item 1)
+                # a unit word (scale marker) on at least one side: the
+                # scale-aware comparison (ticket 321 item 1). A trailing %
+                # ALONE is NOT routed here (ticket 321b): percent rows fall
+                # through to the plain official path below, so the official
+                # percent semantics are restored exactly ("3%" == "3" ==
+                # "0.03") and an identical pair always scores 1.0
                 return float(numeric_match(official, gold, pred)), rules
             if fmt == "Int":
                 try:
