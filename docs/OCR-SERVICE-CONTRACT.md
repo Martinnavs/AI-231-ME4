@@ -5,7 +5,7 @@ priority order, which engine(s) to call, the merge, chunking, the database, the 
 external model API (the same way it calls an LLM).
 
 ## Endpoints (HTTP/1.1, JSON; LAN only)
-- `GET /v1/health` -> `{"ok": true, "service": "ocr", "version": "1", "engines": {"tesseract": {"version": "5.5.4", "slots": 4}, "rapidocr": {"version": "3.10.0", "model": "PP-OCRv6_small", "slots": 2}}, "queue": {"tesseract": 0, "rapidocr": 0}, "cores": 8, "uptime_s": 12.3}`. No auth needed for `ok` only? NO: auth required on every endpoint (see Auth).
+- `GET /v1/health` -> `{"ok": true, "service": "ocr", "version": "1", "engines": {"tesseract": {"version": "5.5.4", "slots": 4}, "rapidocr": {"version": "3.10.0", "model": "PP-OCRv6_small", "slots": 2}}, "queue": {"tesseract": 0, "rapidocr": 0}, "cores": 8, "uptime_s": 12.3}`. Auth is required on every endpoint, including this one (see Auth).
 - `POST /v1/ocr` multipart/form-data: `image` (PNG or JPEG bytes, max 12 MB, max 6000 px on the long side), `engine` (`tesseract` | `rapidocr`), optional `options` JSON string:
   `{"dpi_hint": 200, "psm": 3, "limit_side_len": 960, "limit_type": "max", "lang": "eng", "return_boxes": false}`.
   Response `200`: `{"engine": "tesseract", "engine_version": "5.5.4", "lines": ["..."], "confidences": [0.93, ...], "mean_confidence": 0.91, "image_sha256": "...", "ms": 1432, "queued_ms": 12, "width": 1654, "height": 2339}` (`lines` and `confidences` have the same length; confidences in 0..1; tesseract's per-line mean word confidence / 100).
