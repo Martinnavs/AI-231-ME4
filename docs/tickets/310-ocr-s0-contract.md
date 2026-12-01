@@ -1,0 +1,20 @@
+# Ticket 310 (OCR service S-0): lock the contract: amended spec, shared stdlib schema module, recorded fixtures
+
+Worktree: /home/anthony.martin.navarez/AI-231-ME4-ocr-s0 (branch exp/ocr-s0, from exp/wholedoc-lane). Free: offline only, no Gemini/web/paid call, no test split. Commit explicit paths only. NEVER use git stash, git checkout -- ., git reset --hard or git clean. ENV: do NOT use `uv run`; run tests as `cd <worktree> && PYTHONPATH=$PWD/src:$PWD/pipeline/src /home/anthony.martin.navarez/AI-231-ME4/.venv/bin/python -m pytest -q <files>`, ruff as `/home/anthony.martin.navarez/AI-231-ME4/.venv/bin/python -m ruff check|format --check <files>`. Other tickets run in other worktrees at the same time: touch ONLY the files named here. Run long jobs in the background and wait for them before the final message; commit nothing half-working; if you run out of time say exactly what remains. Do not push.
+This is the PRODUCER ticket: the server (S-1) and the Pi client (S-2) are written against what you commit here. Read first: docs/OCR-SERVICE-CONTRACT.md (the draft),
+docs/research/OCR-SERVICE-REVIEW-NEON-2026-12-01.md (neon's AMEND verdict; sections 2 and 6.1 and the S-0 row of the ticket table), src/lan_speech/protocol.py (the pattern to mirror: a stdlib-only shared module),
+docs/LAPTOP-SPEECH.md and the lan_speech server/auth code (token, binding, constant-time compare).
+## Do
+1. Amend docs/OCR-SERVICE-CONTRACT.md to v1.1 with neon's required changes: reuse the existing LAN token (`~/.config/lan_speech_token` / `$LAN_SPEECH_TOKEN`, mode 0600 check, `hmac.compare_digest`), port `PORT_OCR=8797`;
+   `POST /v1/ocr` 200 also returns `boxes` (one [x0,y0,x1,y1] list per line, pixel coordinates) so the Pi can rebuild table rows; a composite `engine_version` (engine version + model/tessdata content hash) in BOTH `/v1/health` and `/v1/ocr`;
+   health reports `physical_cores` and `logical_cpus` (not a bare `cores`); one unified error JSON `{"error": "<code>", "detail": "<text>", "retry_after_s": <number|null>}`; a `lang` allowlist (default `eng`) and an `options` allowlist with
+   validation; `max_pixels` = 25,000,000 and a Content-Length pre-read cap; a weighted 4-core semaphore (tesseract weight 1 with OMP_THREAD_LIMIT=1, rapidocr weight 2 in a killable 2-process pool), `max_queued=8` giving an immediate 429 (`max_queue_wait_s` 15);
+   the cache key is the sha256 of the RENDERED PNG bytes plus engine, composite engine_version and the options hash. Keep the 'Pi owns all logic' and fallback rules. Delete obsolete wording.
+2. `src/voice_agent/rag/ocr_protocol.py` (new, PURE STDLIB, mypy --strict clean, importable in both the pi-rag and laptop venvs): frozen dataclasses `OcrOptions`, `OcrResponse`, `HealthResponse`, `EngineHealth`, `ErrorResponse`; constants (`PROTOCOL_VERSION`, `PORT_OCR`, `MAX_IMAGE_BYTES`, `MAX_SIDE_PX`, `MAX_PIXELS`, `ENGINES`, `LANG_ALLOWLIST`); `options_hash()`; `parse_*`/`to_json` validators that reject unknown keys, wrong types and out-of-range values and raise `ProtocolError`.
+3. `tests/fixtures/ocr_service_v1/*.json`: one canonical recorded response per case: health_ok, ocr_tess_ok, ocr_rapid_boxes_ok, err_400, err_401, err_413, err_422, err_429, err_503, err_504 (shaped exactly by the contract).
+4. `tests/test_ocr_protocol_310.py`: every fixture parses and round-trips; unknown keys/wrong types/lengths mismatch (lines vs confidences vs boxes) are rejected; options_hash is stable and order-independent; confidences within 0..1; the module imports with ONLY the stdlib (assert by importing in a subprocess with a restricted sys.modules check or by scanning its imports).
+5. Run the new test and ruff (check and format --check) and mypy --strict on the module if mypy is in the venv. Commit "OCR S-0: contract v1.1, shared ocr_protocol module, recorded fixtures".
+## Files
+docs/OCR-SERVICE-CONTRACT.md, src/voice_agent/rag/ocr_protocol.py, tests/fixtures/ocr_service_v1/*.json, tests/test_ocr_protocol_310.py. Nothing else.
+## Final message
+What changed, tests and lint results, any place where neon's spec and the repo's existing lan_speech pattern disagreed and what you chose.
