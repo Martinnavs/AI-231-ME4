@@ -273,6 +273,66 @@ def rep40_rows(jsonl: Path) -> list[dict[str, Any]]:
     return out
 
 
+# --- item 3: the sealed sets stay sealed (explicit ids / seeded subset) ---------------
+#: The fixed seed salt for the disjoint60 subset (the repo's seeded-sampling
+#: convention: a stable per-id sha256 order, the ticket 334 salt).
+DISJOINT_SUBSET_SEED = "baselines-334-disjoint"
+
+
+def _seeded_subset(rows: Sequence[Mapping[str, Any]], n: int, salt: str) -> list[dict[str, Any]]:
+    """A seeded, stable N-row subset (per-id sha256 order; the same rows on
+    every call, on every machine)."""
+    if n <= 0:
+        raise ValueError(f"--seed-subset must be a positive integer (got {n})")
+    if n >= len(rows):
+        return [dict(r) for r in rows]
+    keyed = sorted(rows, key=lambda r: hashlib.sha256(f"{salt}:{r['id']}".encode()).hexdigest())
+    return [dict(r) for r in keyed[:n]]
+
+
+def select_rows(
+    set_name: str,
+    rows: Sequence[Mapping[str, Any]],
+    rows_file: str | Path | None = None,
+    seed_subset: int | None = None,
+) -> list[dict[str, Any]]:
+    """Ticket 334 item 3: narrow the SEALED rows without adding new row
+    selection. ``rows_file`` keeps only the listed ids (a text file, one id per
+    line; rows keep the sealed set's file order; an id missing from the sealed
+    set REFUSES). ``seed_subset`` takes a seeded N-row subset (the disjoint60
+    set only). The caller verifies the sealed sha256 FIRST (the existing
+    check) - the sealed bytes, not this selection, are what is sealed."""
+    out = [dict(r) for r in rows]
+    if rows_file is not None:
+        wanted = [
+            line.strip()
+            for line in Path(rows_file).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        if not wanted:
+            raise RuntimeError(f"--rows-file {rows_file} lists no ids")
+        known = {str(r["id"]) for r in out}
+        unknown = [w for w in wanted if w not in known]
+        if unknown:
+            raise RuntimeError(
+                f"--rows-file {rows_file} lists {len(unknown)} id(s) not in the sealed "
+                f"{set_name} rows: {unknown[:5]}{' ...' if len(unknown) > 5 else ''}"
+            )
+        keep = set(wanted)
+        out = [r for r in out if str(r["id"]) in keep]
+        if len(wanted) != len(set(wanted)):
+            raise RuntimeError(f"--rows-file {rows_file} lists duplicate ids")
+    if seed_subset is not None:
+        if set_name != SET_DISJOINT:
+            raise RuntimeError(
+                f"--seed-subset is for the {SET_DISJOINT} set (got --set {set_name})"
+            )
+        out = _seeded_subset(out, seed_subset, DISJOINT_SUBSET_SEED)
+    if not out:
+        raise RuntimeError("row selection is empty (check --rows-file / --seed-subset)")
+    return out
+
+
 # --- item 1: the corpus DBs ---------------------------------------------------------
 def _run_ingest_cli(folder: Path, db: Path, force: bool) -> dict[str, Any]:
     """``python -m voice_agent.rag.ingest <folder> --out DB`` (no OCR; the same
@@ -597,6 +657,8 @@ async def run_lane(
     today: str = DEFAULT_TODAY,
     backend: str = "qwen",
     max_usd: float | None = None,
+    rows_file: str | Path | None = None,
+    seed_subset: int | None = None,
     out_dir: Path = OUT_DIR,
     corpus: tuple[Path, Path] | None = None,
     ledger_path: Path | None = None,
@@ -607,7 +669,8 @@ async def run_lane(
     ``qwen`` (the default, unchanged) answers through the local relay;
     ``gemini`` (wholedoc lane only) answers through the spend-capped gemini
     request of item 1 (``max_usd`` is the hard cap; the ledger at
-    ``ledger_path`` carries over between invocations). Returns
+    ``ledger_path`` carries over between invocations). ``rows_file`` /
+    ``seed_subset`` (item 3) narrow the SEALED rows (verified first). Returns
     (new rows, skipped)."""
     bench = load_bench()
     se = load_se()
@@ -635,6 +698,8 @@ async def run_lane(
                 if not str(r.get(key) or "").strip():
                     raise RuntimeError(f"{jsonl}: row {r.get('id')!r} missing {key!r}")
         db, raw_root = corpus or corpus_db_for(SET_DISJOINT)
+    # item 3: narrow the SEALED rows (the sha256 above was verified FIRST)
+    rows = select_rows(set_name, rows, rows_file=rows_file, seed_subset=seed_subset)
     # the legacy lane IS the production-faithful wiring (catalog + file_has +
     # the one fallback pass); the wholedoc lane is the single-call reader
     lane_mode = "faithful" if lane == "legacy" else "wholedoc"
@@ -1850,6 +1915,8 @@ async def _run(args: argparse.Namespace) -> int:
         args.model,
         backend=args.backend,
         max_usd=args.max_usd,
+        rows_file=args.rows_file,
+        seed_subset=args.seed_subset,
     )
     if args.set == SET_REP40:
         await cmd_judge(args.set, args.lane, args.base_url, args.model)
@@ -1892,6 +1959,21 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=None,
         help="gemini backend ONLY (required, hard cap, no default): the spend "
         "cap the append-only ledger enforces (carries over between invocations)",
+    )
+    p.add_argument(
+        "--rows-file",
+        default=None,
+        help="text file of row ids (one per line): run ONLY the sealed set's "
+        "rows with these ids (the sealed sha256 is verified first; an id not in "
+        "the sealed set refuses)",
+    )
+    p.add_argument(
+        "--seed-subset",
+        type=int,
+        default=None,
+        help="disjoint60 ONLY: run a seeded N-row subset of the sealed rows "
+        "(fixed ticket-334 seed, stable across runs; the sealed sha256 is "
+        "verified first)",
     )
     p = sub.add_parser("judge", help="rep40: one Qwen judge call per spoken answer")
     p.add_argument("--lane", choices=("legacy", "wholedoc"), required=True)
@@ -1939,6 +2021,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                         file=sys.stderr,
                     )
                     return 2
+            if args.seed_subset is not None and args.set != SET_DISJOINT:
+                print(
+                    f"error: --seed-subset is for the {SET_DISJOINT} set (got --set {args.set})",
+                    file=sys.stderr,
+                )
+                return 2
             return asyncio.run(_run(args))
         if args.cmd == "judge":
             return asyncio.run(cmd_judge(SET_REP40, args.lane, args.base_url, args.model))
