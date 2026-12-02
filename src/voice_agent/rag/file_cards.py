@@ -221,8 +221,12 @@ def extract_title_from_chunks(chunks: Sequence[Chunk], rel_key: str) -> str:
     """The first meaningful heading/line of a document's first pages
     (ticket 339, defect 2), shared by the ingest-time card title and the
     v2 routing title channel (see ``DbIndex._v2_file_title``). Skips page
-    markers and ``[OCR]`` tags, repeated generated headers, URLs, and
-    known cover-page boilerplate; falls back to ``rel_key``."""
+    markers and ``[OCR]`` tags, generated ``file > p. N`` page headers,
+    URLs, and known cover-page boilerplate; a bare filename header (the
+    text/md parser convention) is kept, so text-file card titles are
+    exactly what they were before this fix while PDFs (whose header is the
+    generated page marker) get their first meaningful page-1 line. Falls
+    back to ``rel_key``."""
     if not chunks:
         return rel_key
     candidates: list[str] = []
@@ -239,12 +243,6 @@ def extract_title_from_chunks(chunks: Sequence[Chunk], rel_key: str) -> str:
         s = _clean_title_line(line)
         if s is None or not _title_line_ok(s, structural=is_structural):
             return True
-        if is_structural:
-            # a header/section that is just the filename (e.g. the md parser's
-            # "netflix.md" header) is an artifact, not a heading
-            base = rel_key.rsplit("/", 1)[-1].casefold()
-            if s.casefold() in (rel_key.casefold(), base):
-                return True
         key = s.casefold()
         if key in seen:
             return True

@@ -949,10 +949,13 @@ The three switches:
   boilerplate (UNITED STATES / SEC / WASHINGTON D.C. / MARK ONE / "annual
   report pursuant to ..."), with parser-provided section headings trusted
   as-is; short raw titles are joined with up to 3 following lines, capped
-  at 140 chars, falling back to the filename. Under the `title` switch the
-  title's tokens additionally join the filename-token channel of the
-  ranking (computed from the chunks, so pre-fix DBs behave identically to
-  freshly built ones).
+  at 140 chars, falling back to the filename. A bare filename header (the
+  text/md parser convention) is kept as the title, so only PDF card titles
+  (the actual defect) change and the pre-existing `enumerate_files`
+  identity filter is unaffected. Under the `title` switch the title's
+  tokens additionally join the filename-token channel of the ranking
+  (computed from the chunks, so pre-fix DBs behave identically to freshly
+  built ones).
 
 Dev results (n=82, one row = one question; the 10 never-in-top-10 rows are
 unchanged by every configuration):

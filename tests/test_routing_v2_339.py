@@ -407,15 +407,16 @@ def _file_titles(db: Path) -> dict[str, str]:
 
 
 class TestTitleChannel:
-    def test_title_tokens_join_filename_channel(self, text_db: dict[str, Path]) -> None:
+    def test_title_tokens_join_filename_channel(self, paged_db: dict[str, Path]) -> None:
         """Positive (exact): with the title switch, each file gains exactly
         the IDF sum of the query terms that are in its page-1 title but not
         already in its filename tokens; files whose title has no query term
         are unchanged."""
-        off = DbIndex(text_db["db"], raw_root=text_db["src"])
-        on = DbIndex(text_db["db"], raw_root=text_db["src"], route_v2="title")
-        q = "netflix streaming service"
-        titles = _file_titles(text_db["db"])
+        pytest.importorskip("pypdf", reason="PDF ingest needs pypdf (project .venv has it)")
+        off = DbIndex(paged_db["db"], raw_root=paged_db["src"])
+        on = DbIndex(paged_db["db"], raw_root=paged_db["src"], route_v2="title")
+        q = "quantum entanglement protocol"
+        titles = _file_titles(paged_db["db"])
         with off._lock:
             fr_off = off._file_ranking(q)
         assert fr_off is not None
@@ -433,8 +434,8 @@ class TestTitleChannel:
                 if t in set(tokenize(titles[rk])) and t not in set(tokenize(rk))
             )
             assert on_scores[rk] == pytest.approx(s_off + extra)
-        # and the netflix file's own title does add weight for this query
-        assert on_scores["netflix.md"] > off_scores["netflix.md"]
+        # the 1-page file's title is all three query terms -> real bonus
+        assert on_scores["short.pdf"] > off_scores["short.pdf"]
         off.close()
         on.close()
 

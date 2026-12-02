@@ -73,6 +73,16 @@ needs generated file cards or embeddings, both explicitly out of scope.
    titles joined (<=3 lines, cap 140), filename fallback. Under the switch,
    the title tokens join the filename-token channel (computed from the
    chunks, so pre-fix DBs behave identically to freshly built ones).
+   Scope note found by the test suite: the card title also feeds the
+   pre-existing `enumerate_files` identity filter, so a bare filename header
+   (the text/md parser convention) is kept as the title — text-file card
+   titles are byte-identical to the pre-fix behaviour and only PDF titles
+   (whose header was the generated page marker, the actual defect) change.
+   The first version of the fix also used the first body line for text
+   files, which made `tests/rag/test_dbindex.py::
+   test_enumerate_identity_vs_mention` fail (a memo whose first line
+   mentions the query word became an "identity" match); fixed as above and
+   re-verified green.
 3. **fuzzy** (dbindex.py `fuzzy_candidates` + `_v2_fuzzy_terms`): lazy
    one-time in-memory vocabulary (tokenized chunk text + headers, with
    length buckets and per-term char bitmasks; fts5vocab is unusable in this
@@ -143,17 +153,23 @@ queried with OOV words)
   "activision", known/short/far-unknown never rewritten, 0.7 x IDF discount,
   flag-off no rescue), harness --route plumbing (recorded in the run JSON,
   unknown switch rejected with rc 2).
-- Tail (project .venv, which has pypdf): `tests/test_routing_v2_339.py
+- Tail (project .venv, which has pypdf): new file alone 33 passed;
+  `tests/rag/test_dbindex.py tests/test_routing_v2_339.py
   tests/rag/test_file_cards.py tests/test_eval_routing_338.py -q` ->
-  56 passed; new file alone 33 passed.
+  104 passed (includes the enumerate_files identity-vs-mention regression
+  test).
 - NOTE on the gate venv: /home/anthony.martin.navarez/AI-231-ME4-qwen/
   pipeline/.venv/bin/python does NOT have pypdf (pre-existing, verified by
   direct import and by the 338 PDF fixture test failing there the same way
-  before this ticket's changes). The 4 PDF-fixture tests in the new file are
+  before this ticket's changes). The 5 PDF-fixture tests in the new file are
   therefore guarded with pytest.importorskip("pypdf") so the ticket-venv
-  selection stays green (29 passed, 4 skipped there); they run and pass for
+  selection stays green (28 passed, 5 skipped there); they run and pass for
   real under the project .venv. Free work had no network, so the venv could
   not be updated.
+- Full gate: `pytest tests -q -k "dbindex or rag or routing"` (project
+  .venv, PYTHONPATH=$PWD/src:$PWD/pipeline/src): **1023 passed, 4 skipped,
+  3 xfailed, 0 failed in 19m25s** (the 4 skips are pre-existing, present
+  in the 338-era run too).
 - ruff format --check + ruff check: clean on dbindex.py, file_cards.py,
   eval_routing.py, test_routing_v2_339.py.
 
