@@ -808,3 +808,66 @@ input tokens over rep40 (2,352 avg/row) and 480,344 over the disjoint subset
 projected est_usd at the worst-case output bound (1500 tokens/call):
 $0.1158 + $0.2191 = **$0.3349** — inside the owner-approved $0.50 cap. The
 paid run is the orchestrator's, not this ticket's.
+
+## Haiku 5.5 via OpenRouter, and the Gemini fallback runs (2026-12-02)
+
+Why: the Gemini API returned `402 RESOURCE_EXHAUSTED` ("prepayment credits are
+depleted"), so the approved paid Gemini run could not execute (no spend). Every
+paid run below went through OpenRouter (`~/.secrets/openrouter/api-key.txt`, never
+printed). Spend is the key's own usage counter: $3.16 -> $5.88, about $2.7 for
+the whole session's runs; the ledger (`out/spend_ledger.csv`) uses the
+conservative Gemini-class prices and over-states it, and its total CARRIES OVER
+between runs (set `--max-usd` to the existing total plus the run's budget).
+
+Harness changes (all additive, the default `--backend qwen` is unchanged):
+- `scripts/bench_baselines.py run --backend openrouter [--or-model ID]
+  [--or-effort low|medium|high] --max-usd N` - the tuned wholedoc lane
+  (`doc_reader.read_documents`), spend-capped like the gemini backend; reasoning is
+  on (`reasoning.effort`), `max_tokens` = the reader cap + 3000 reasoning room.
+- `scripts/bench_mmlongdoc_wholedoc.py --backend openrouter --model ID` - the
+  ticket 278 experimental lane (plain prompt, top-1 file), same rows as the
+  existing Gemini run; a tolerant JSON reader (`loads_first`) because models
+  without schema enforcement append text after the object.
+- `scripts/bench_haiku_web.py` - the compound (doc + web) path with the real web:
+  Haiku for the split and the document half, OpenRouter's web-search plugin for
+  the web half; judged against the row's gold by one free Qwen call. Dev/stand-in
+  sets only (the sealed combo run is used up).
+
+Results (same rows, same scorer; Gemini 3.1 Flash-Lite = the production model):
+
+| set / lane | answerer | answerable right | wrong | refused | unanswerable answered |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| rep40 doc rows (20+6), tuned | Haiku 5.5 medium | 16 of 20 | 0 | 4 | 0 of 6 |
+| rep40 doc rows (20+6), tuned | Qwen (earlier) | 15 of 20 | 1 | 4 | 0 of 6 |
+| disjoint60 (50+10), tuned | Haiku 5.5 medium | 18 of 50 | 10 | 22 | 3 of 10 |
+| disjoint60 (50+10), tuned | Qwen | 15 of 50 | 9 | 26 | 0 of 10 |
+| disjoint60 20-row subset, tuned | Gemini 3.1 Lite via OpenRouter (low) | 6 of 16 | 3 | 7 | - |
+| disjoint60 20-row subset, tuned | Haiku 5.5 medium | 7 of 16 | 2 | 7 | - |
+| dev 100 rows, plain prompt (73 answerable) | Gemini 3.1 Lite (low) | 29 | 26 | 18 | - |
+| dev 100 rows, plain prompt (73 answerable) | Haiku 5.5 medium | 18 | 23 | 32 | - |
+| dev first 30 rows, plain prompt (21 answerable) | Gemini 3.5 Lite via OpenRouter | 2 | 6 | 13 | - |
+| dev first 30 rows, plain prompt (21 answerable) | Gemini 3.1 Lite | 5 | 8 | 8 | - |
+
+Reading:
+- Plain prompt, dev 100: Gemini 3.1 is clearly better (14 vs 3 rows only one
+  model gets right, McNemar exact p about 0.013). Haiku refuses far more often.
+- Tuned lane, disjoint60: Haiku 0.347 vs Qwen 0.291 official accuracy (5 vs 2
+  rows only one gets, p about 0.45, NOT significant) but its wrong-answer rate is
+  0.20 vs 0.15 and it answers 3 of 10 unanswerable questions (Qwen 0). Utility
+  (AnsAcc - 1.5 x WAR) 4.7 vs 11.1. Haiku fails the promotion gates
+  (WAR_clean <= 12%, unanswerable answered <= 1/10); Qwen fails the WAR gate too.
+- Tuned lane, 20-row subset: Haiku is not worse than Gemini 3.1 (7 vs 6 right,
+  1 row only Haiku, 0 only Gemini) - too small to separate them.
+- Gemini 3.5 Flash-Lite (30 rows): faster (median 1.95 s vs 3.05 s) but less
+  accurate than 3.1 (2 vs 5 right, p about 0.37 - not significant); stay on 3.1.
+- Compound path with real web (15 dev rows, Haiku + the OpenRouter web plugin):
+  13 right, 1 partial, 1 wrong. On 11 of 15 rows the 2 s split call timed out
+  (Haiku with reasoning is too slow for it), so the lane answered alone; the two
+  non-right rows are compare-with-arithmetic questions where the difference was
+  never computed; several answers leak "no search was needed" phrasing.
+
+Not measured: real Gemini on the tuned lane at full size (needs the credits back,
+about $0.70 for disjoint60); Haiku at other effort levels; hydrogen on the
+document lane (only an 11-row trial exists); the sealed rep40 web and combo rows.
+The disjoint60 and rep40 sealed sets were each run ONCE per model with no tuning
+afterwards; do not re-tune on them.

@@ -623,6 +623,95 @@ async def make_gemini_doc_request(cap_usd: float, ledger: Any) -> tuple[dict[str
     return guard, request
 
 
+OPENROUTER_MODEL = "anthropic/claude-haiku-5.5"
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+#: reasoning tokens bill as output and count against max_tokens, so the reply
+#: bound is the reader's cap plus this reasoning allowance.
+OPENROUTER_REASONING_ALLOWANCE = 3000
+
+
+def read_openrouter_key() -> str:
+    """The OpenRouter key from ~/.secrets (never printed)."""
+    return (Path.home() / ".secrets" / "openrouter" / "api-key.txt").read_text().strip()
+
+
+async def make_openrouter_doc_request(
+    cap_usd: float, ledger: Any, model: str, effort: str
+) -> tuple[dict[str, Any], Any]:
+    """The openrouter backend's document request: same guard/ledger contract as
+    ``make_gemini_doc_request`` (refuse before a call that would pass the cap,
+    record real usage after), but one chat-completions POST with reasoning on.
+    The ledger prices stay the conservative Gemini-class ones (above OpenRouter's
+    list price for Haiku), so the cap is only ever over-protective."""
+    import urllib.request
+
+    from voice_pipeline.doc_reader import READER_MAX_OUTPUT_TOKENS
+
+    bench = load_bench()
+    se = load_se()
+    key = read_openrouter_key()
+    guard: dict[str, Any] = {"refused": False, "in": 0, "out": 0, "calls": 0}
+
+    def _post(payload: dict[str, Any]) -> dict[str, Any]:
+        last: Exception | None = None
+        for attempt in range(3):
+            req = urllib.request.Request(
+                OPENROUTER_URL,
+                data=json.dumps(payload).encode(),
+                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=180) as resp:
+                    return json.load(resp)
+            except Exception as exc:  # noqa: BLE001 - retried, then re-raised
+                last = exc
+                time.sleep(2 * (attempt + 1))
+        assert last is not None
+        raise last
+
+    async def request(
+        system: str,
+        content: str,
+        schema: Any = None,
+        *,
+        thinking: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> str:
+        est_in = (len(system) + len(content)) / 4
+        if not ledger.fits(est_in, cap_usd):
+            guard["refused"] = True
+            raise bench.SpendCapError(
+                f"estimated spend ${ledger.total_usd():.4f} at the ${cap_usd} cap"
+            )
+        cap = max_output_tokens if max_output_tokens is not None else READER_MAX_OUTPUT_TOKENS
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system + se.JSON_ONLY_SUFFIX},
+                {"role": "user", "content": content},
+            ],
+            "max_tokens": cap + OPENROUTER_REASONING_ALLOWANCE,
+            "reasoning": {"effort": effort},
+            "response_format": {"type": "json_object"},
+        }
+        data = await asyncio.to_thread(_post, payload)
+        usage = data.get("usage") or {}
+        p_tok = int(usage.get("prompt_tokens") or est_in)
+        c_tok = int(usage.get("completion_tokens") or 0)
+        guard["in"] += p_tok
+        guard["out"] += c_tok
+        guard["calls"] += 1
+        ledger.record(p_tok, c_tok)  # completion_tokens includes the reasoning tokens
+        choices = data.get("choices") or []
+        message = choices[0].get("message") if choices else None
+        text = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(text, str):
+            raise RuntimeError(f"openrouter returned no message content: {str(data)[:200]}")
+        return text
+
+    return guard, request
+
+
 def make_cap_aware_ask(base_ask: Any, guard: dict[str, Any], cap_usd: float) -> Any:
     """Wrap the lane's ask for the gemini backend: when the spend cap REFUSED
     this row's call, raise CapReachedError so the runner stops cleanly
@@ -662,6 +751,8 @@ async def run_lane(
     out_dir: Path = OUT_DIR,
     corpus: tuple[Path, Path] | None = None,
     ledger_path: Path | None = None,
+    or_model: str = OPENROUTER_MODEL,
+    or_effort: str = "medium",
 ) -> tuple[int, int]:
     """Answer a set's rows through the REAL lane (docs-only), same wiring as
     bench_mmlongdoc's run: faithful = production's catalog/file_has/fallback;
@@ -676,11 +767,12 @@ async def run_lane(
     se = load_se()
     if lane not in ("legacy", "wholedoc"):
         raise ValueError(f"unknown lane {lane!r}")
-    if backend == "gemini":
+    paid = backend in ("gemini", "openrouter")
+    if paid:
         if lane != "wholedoc":
             raise RuntimeError(
-                "--backend gemini runs the wholedoc lane only "
-                "(the legacy lane on Gemini is out of scope)"
+                "--backend gemini/openrouter runs the wholedoc lane only "
+                "(the legacy lane on a paid model is out of scope)"
             )
         if max_usd is None:
             raise RuntimeError(
@@ -754,6 +846,17 @@ async def run_lane(
         )
         guard, doc_request = await make_gemini_doc_request(max_usd, ledger)
         usage = None
+    elif backend == "openrouter":
+        assert max_usd is not None
+        answerer = f"OpenRouter ({or_model}, reasoning={or_effort})"
+        ledger = load_spend_ledger().SpendLedger(
+            ledger_path if ledger_path is not None else REPO_ROOT / "out" / "spend_ledger.csv",
+            tag=f"baselines-{set_name}-{lane}-or",
+            backend="openrouter",
+            model=or_model,
+        )
+        guard, doc_request = await make_openrouter_doc_request(max_usd, ledger, or_model, or_effort)
+        usage = None
     else:
         answerer = f"local Qwen relay ({model})"
         ledger = None
@@ -767,7 +870,7 @@ async def run_lane(
             doc_request = bench.make_doc_request(usage, model, se, _failures())
 
     if lane == "wholedoc":
-        if backend == "gemini":
+        if paid:
             # the bench's wholedoc base_ask, with the per-row token attribution
             # off the ledger guard (the gemini request is the only model call
             # the wholedoc reader makes per question)
@@ -830,8 +933,8 @@ async def run_lane(
             budget_s=budget_s,
         )
 
-    if backend == "gemini":
-        assert guard is not None and max_usd is not None  # gemini branch above
+    if paid:
+        assert guard is not None and max_usd is not None  # paid branch above
         ask = make_cap_aware_ask(base_ask, guard, max_usd)
     else:
         assert usage is not None  # the qwen branch above
@@ -887,8 +990,8 @@ async def run_lane(
             # the gemini request's settings ride on the rows (ticket 320
             # convention; the Qwen backend ignores the thinking level and caps
             # max_tokens per call itself)
-            thinking="low" if backend == "gemini" else None,
-            max_output_tokens=(READER_MAX_OUTPUT_TOKENS if backend == "gemini" else None),
+            thinking="low" if paid else None,
+            max_output_tokens=(READER_MAX_OUTPUT_TOKENS if paid else None),
         )
     except CapReachedError as exc:
         assert ledger is not None  # only the gemini backend raises this
@@ -1919,6 +2022,8 @@ async def _run(args: argparse.Namespace) -> int:
         args.model,
         backend=args.backend,
         max_usd=args.max_usd,
+        or_model=args.or_model,
+        or_effort=args.or_effort,
         rows_file=args.rows_file,
         seed_subset=args.seed_subset,
     )
@@ -1952,10 +2057,17 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument(
         "--backend",
-        choices=("qwen", "gemini"),
+        choices=("qwen", "gemini", "openrouter"),
         default="qwen",
         help="qwen: the local relay (the default, unchanged); gemini: PAID, "
         "wholedoc lane only, capped by --max-usd (ticket 334)",
+    )
+    p.add_argument("--or-model", default=OPENROUTER_MODEL, help="openrouter backend model id")
+    p.add_argument(
+        "--or-effort",
+        choices=("low", "medium", "high"),
+        default="medium",
+        help="openrouter backend reasoning effort",
     )
     p.add_argument(
         "--max-usd",
@@ -2010,7 +2122,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.cmd == "prepare":
             return cmd_prepare(args)
         if args.cmd == "run":
-            if args.backend == "gemini":
+            if args.backend in ("gemini", "openrouter"):
                 if args.max_usd is None:
                     print(
                         "error: --max-usd is required when --backend gemini "

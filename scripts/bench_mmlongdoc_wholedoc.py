@@ -223,6 +223,14 @@ async def scratch_answer(llm: Any, question: str, ctx: str, rounds: int) -> tupl
     return answer, pad, calls
 
 
+def loads_first(raw: str) -> Any:
+    """The first JSON value in a model reply (a model without schema enforcement may add text
+    after the object)."""
+    text = raw.strip()
+    start = min((i for i in (text.find("{"), text.find("[")) if i >= 0), default=0)
+    return json.JSONDecoder().raw_decode(text[start:])[0]
+
+
 def make_llm(
     args: argparse.Namespace, transport: Any, se: Any, bench: Any, spent: dict, row_usage: dict
 ) -> Any:
@@ -230,6 +238,64 @@ def make_llm(
     Every call also accumulates into the shared `spent` (run totals, the spend
     cap) and `row_usage` (per-row tokens_in/tokens_out, reset by the caller
     before each row)."""
+    if args.backend == "openrouter":
+        import urllib.request
+
+        key = (Path.home() / ".secrets" / "openrouter" / "api-key.txt").read_text().strip()
+        model_id = args.model or "anthropic/claude-haiku-5.5"
+        effort = "low" if args.thinking == "minimal" else args.thinking
+
+        def post(payload: dict) -> dict:
+            last: Exception | None = None
+            for attempt in range(3):
+                req = urllib.request.Request(
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    data=json.dumps(payload).encode(),
+                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=240) as resp:
+                        return json.load(resp)
+                except Exception as exc:  # noqa: BLE001 - retried then re-raised
+                    last = exc
+                    time.sleep(3 * (attempt + 1))
+            assert last is not None
+            raise last
+
+        async def openrouter(system: str, content: str, schema: dict) -> str:
+            est_in = (len(system) + len(content)) / 4
+            if spent["usd"] + est_in * args.usd_per_m_in / 1e6 > args.spend_cap_usd:
+                raise SpendCapError(f"estimated spend ${spent['usd']:.3f} at the cap")
+            data = await asyncio.to_thread(
+                post,
+                {
+                    "model": model_id,
+                    "messages": [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": content},
+                    ],
+                    # reasoning tokens count against max_tokens: the Gemini run's 3000 plus room
+                    "max_tokens": 3000 + 4000,
+                    "reasoning": {"effort": effort},
+                    "response_format": {"type": "json_object"},
+                },
+            )
+            u = data.get("usage") or {}
+            in_tok = int(u.get("prompt_tokens") or est_in)
+            out_tok = int(u.get("completion_tokens") or 0)
+            think = int((u.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0)
+            spent["in"] += in_tok
+            spent["out"] += out_tok
+            spent["think"] += think
+            spent["usd"] = (
+                spent["in"] * args.usd_per_m_in + spent["out"] * args.usd_per_m_out
+            ) / 1e6
+            row_usage["in"] += in_tok
+            row_usage["out"] += out_tok
+            return str(data["choices"][0]["message"]["content"] or "")
+
+        return openrouter
+
     if args.backend == "gemini":
         from google import genai
         from google.genai import types
@@ -304,7 +370,7 @@ async def main() -> int:
         ),
     )
     ap.add_argument("--scratchpad-rounds", type=int, default=0)
-    ap.add_argument("--backend", choices=("qwen", "gemini"), default="qwen")
+    ap.add_argument("--backend", choices=("qwen", "gemini", "openrouter"), default="qwen")
     ap.add_argument("--model", default=None, help="gemini model id (default: production MODEL)")
     ap.add_argument("--thinking", choices=("minimal", "low", "medium", "high"), default="minimal")
     ap.add_argument("--usd-per-m-in", type=float, default=0.30)
@@ -325,7 +391,12 @@ async def main() -> int:
     llm = make_llm(args, transport, se, bench, spent, row_usage)
     # ticket 278 (T1): the run row records who answered (the score header must
     # say the real backend, not a hardcoded "local Qwen")
-    if args.backend == "gemini":
+    if args.backend == "openrouter":
+        answerer = (
+            f"OpenRouter ({args.model or 'anthropic/claude-haiku-5.5'}, reasoning={args.thinking})"
+        )
+        thinking = args.thinking
+    elif args.backend == "gemini":
         answerer = f"Gemini ({args.model or 'production MODEL'}, thinking={args.thinking})"
         thinking = args.thinking
     else:
@@ -375,7 +446,7 @@ async def main() -> int:
                             previews.append(f"{k}. {Path(sfile).name}: {head}")
                         content = f"Question: {q}\n\nFiles:\n" + "\n".join(previews)
                         try:
-                            pick = json.loads(await llm(PICK_SYSTEM, content, PICK_SCHEMA)).get(
+                            pick = loads_first(await llm(PICK_SYSTEM, content, PICK_SCHEMA)).get(
                                 "file"
                             )
                         except SpendCapError:
@@ -405,7 +476,7 @@ async def main() -> int:
                 elif ctx:
                     try:
                         raw = await llm(SYSTEM, f"Question: {q}\n\nDocument:\n{ctx}", ANSWER_SCHEMA)
-                        answer = str(json.loads(raw).get("answer", "")).strip()
+                        answer = str(loads_first(raw).get("answer", "")).strip()
                     except SpendCapError:
                         raise
                     except Exception as exc:  # noqa: BLE001
@@ -449,9 +520,9 @@ async def main() -> int:
                 f"{rec['seconds']}s est_usd={spent['usd']:.3f}",
                 file=sys.stderr,
             )
-    if args.backend == "gemini":
+    if args.backend in ("gemini", "openrouter"):
         print(
-            f"gemini model={args.model or 'prod'} thinking={args.thinking} "
+            f"{args.backend} model={args.model or 'prod'} thinking={args.thinking} "
             f"in={spent['in']} out={spent['out']} thinking_tokens={spent['think']} "
             f"est_usd=${spent['usd']:.3f} stopped_at_cap={stopped}",
             file=sys.stderr,
