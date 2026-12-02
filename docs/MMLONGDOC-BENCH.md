@@ -768,3 +768,43 @@ The seal (sha256 `bce3ffa9262af21b2acd7f5328343805651d92f5660083d61a4d1262677222
 | rep-037 | doc_then_web | “In which city did the Yugoslav boxer Vujkovic win a world silver medal?” | “Which country is {doc} the capital of?” | accepted | “As per Dragan_Vujkovi.html: Belgrade. Belgrade is the capital of Serbia. https://www.cia.gov/the-world-factbook/countries/serbia/” | ✓ | 2.998 |
 
 The ticket 332 fixes land on the sealed set: rep-006 (the L1B calc guard) now speaks “As per Alexander_Wade_House.html: 166 years old. Eiffel Tower completed 1889 (opened 31 March 1889)…” — ticket 331's run had that document half vetoed by calc_operand_absent — and rep-023 and rep-037 (the referential chains) fire and speak both halves (ticket 331: both judged `single`). Still failing, both plain split misclassifications of the same class as dev's dc-001/dc-012: rep-022 (“Was the ship that became USS Lyon launched before or after the attack on Pearl Harbor?” — the model resolves the Lyon from general knowledge) and rep-024 (“What's the capital of the Indian state where the Panchalimedu hill station is?” — word-for-word the dev dc-012 question, same verdict); both fell through with no compound answer (the existing single-lane answer path stands).
+
+## A spend-capped Gemini backend for the baseline harness (ticket 334)
+
+`scripts/bench_baselines.py run` gains `--backend qwen|gemini` (default qwen,
+behaviour unchanged) and `--max-usd FLOAT` (REQUIRED when the backend is
+gemini: a hard cap, no default; `--backend gemini` runs the wholedoc lane
+only — the legacy lane on Gemini is out of scope). The gemini backend answers
+through the PRODUCTION request builder (`ask_documents.gemini_json_request`,
+model `ask_documents.MODEL`) wired exactly the way ticket 320 item 4 wired
+the bench's gemini request — that code is REUSED (`bench_mmlongdoc.make_gemini_request`),
+not forked: factory defaults thinking LOW and `max_output_tokens=1500`, the
+wholedoc reader overriding thinking per call (MEDIUM on a calc cue) exactly
+as on the Qwen relay. Spend is controlled by an APPEND-ONLY ledger
+(`scripts/spend_ledger.py`, `out/spend_ledger.csv`, one line per paid call:
+timestamp, tag, backend, model, prompt/output tokens, est_usd at UNVERIFIED
+conservative prices of $0.30/1M in and $2.50/1M out — an estimate for the
+cap, not a billing report): before each call the runner estimates the input
+(chars/4, the ticket 320 formula) and REFUSES the call when the ledger total
+plus the estimate would pass `--max-usd` — the ledger's total carries over
+between invocations, so the cap bounds the benchmark's TOTAL spend; after
+each call the usage is appended; on the cap the runner stops cleanly
+('stopped at cap', partial results written, the run file resumes as before,
+skipping done ids), and a looping response is bounded by
+`max_output_tokens`. The gemini path reads no relay key and no environment
+key — the only key is the one the production builder itself reads, never
+printed. The sealed sets stay sealed: no new row selection — `--rows-file PATH`
+(ids, one per line; unknown ids refuse) and `--seed-subset N` (disjoint60
+only, a fixed ticket-334 seed, stable across runs) narrow the sealed rows,
+with the sha256 verified first. All of this is verified OFFLINE with fake
+clients (`tests/test_bench_baselines_334.py`: cap refusal and carry-over,
+est_usd arithmetic, the append-only ledger, thinking LOW/MEDIUM selection,
+`max_output_tokens` passed, resumability, CLI validation, nothing from
+environment keys in any artifact). The FAKE-client dry run over the real
+planned rows (26 rep40 doc strata + the seeded 20-row disjoint60 subset,
+real corpus DBs, real reader, canned abstain replies — no spend): 61,142
+input tokens over rep40 (2,352 avg/row) and 480,344 over the disjoint subset
+(24,017 avg/row), all at thinking LOW (no calc cue in these 46 questions);
+projected est_usd at the worst-case output bound (1500 tokens/call):
+$0.1158 + $0.2191 = **$0.3349** — inside the owner-approved $0.50 cap. The
+paid run is the orchestrator's, not this ticket's.

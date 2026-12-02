@@ -28,6 +28,22 @@ mismatch. This ticket only MEASURES: no tuning on the sealed sets, no prompt
 edits, no changes to the lanes. Free: the local Qwen relay only (no Gemini, no
 web, no paid call of any kind).
 
+Ticket 334: a spend-capped GEMINI backend for the wholedoc lane (the legacy
+lane on Gemini is out of scope). ``run --backend gemini`` (``--max-usd``
+REQUIRED, hard cap, no default) answers through the production request
+builder (``ask_documents.gemini_json_request``, model
+``ask_documents.MODEL``), wired the way ticket 320 item 4 wired the bench's
+gemini request (``bench.make_gemini_request``): thinking LOW by default,
+MEDIUM when the question has a calc cue (the wholedoc reader's per-call
+values), ``max_output_tokens=1500``. The spend is tracked in the append-only
+ledger ``out/spend_ledger.csv`` (``scripts/spend_ledger.py``, UNVERIFIED
+conservative prices): before each call the runner estimates the input
+(chars/4) and REFUSES the call when the ledger total plus the estimate would
+pass the cap (the ledger carries over between invocations); after each call
+the usage is appended. On the cap it stops cleanly, writes the partial
+results and says 'stopped at cap'. Resumable as before (ids already in the
+run file are skipped).
+
 Corpus DBs (item 1; no OCR, the same ``voice_agent.rag.ingest`` the bench uses):
   * stand-in corpus: the extracted 387-file folder /tmp/zz240/rep40/corpus
     (if it is gone, /tmp/standin/standin_c2.zip is unzipped to
@@ -139,6 +155,14 @@ class RunAbortedError(RuntimeError):
     """The relay is failing en masse; stop loudly (the run file is resumable)."""
 
 
+class CapReachedError(RuntimeError):
+    """The spend cap refused a call (the ledger total plus the input estimate
+    would pass --max-usd); the runner stops cleanly with the partial results
+    written (the run file is resumable). The wholedoc reader swallows request
+    exceptions into a status-'error' result by design, so this is raised by
+    the ask wrapper from the guard's refusal, NOT by the lane."""
+
+
 # --- module loading (the sibling scripts/ files, not a package) ----------------
 def _load_module(name: str, filename: str) -> Any:
     module = sys.modules.get(name)
@@ -170,6 +194,11 @@ def load_se() -> Any:
 def load_judge_eval() -> Any:
     """scripts/judge_eval.py: read_key (JUDGE_API_KEY or ~/.secrets/api_key.txt)."""
     return _load_module("judge_eval_330", "judge_eval.py")
+
+
+def load_spend_ledger() -> Any:
+    """scripts/spend_ledger.py: the append-only spend ledger (ticket 334)."""
+    return _load_module("spend_ledger_334", "spend_ledger.py")
 
 
 def read_key() -> str:
@@ -241,6 +270,66 @@ def rep40_rows(jsonl: Path) -> list[dict[str, Any]]:
             f"expected the 26 doc-strata rows of {jsonl} (office/sheet_math/html_md/"
             f"unanswerable), found {len(out)}"
         )
+    return out
+
+
+# --- item 3: the sealed sets stay sealed (explicit ids / seeded subset) ---------------
+#: The fixed seed salt for the disjoint60 subset (the repo's seeded-sampling
+#: convention: a stable per-id sha256 order, the ticket 334 salt).
+DISJOINT_SUBSET_SEED = "baselines-334-disjoint"
+
+
+def _seeded_subset(rows: Sequence[Mapping[str, Any]], n: int, salt: str) -> list[dict[str, Any]]:
+    """A seeded, stable N-row subset (per-id sha256 order; the same rows on
+    every call, on every machine)."""
+    if n <= 0:
+        raise ValueError(f"--seed-subset must be a positive integer (got {n})")
+    if n >= len(rows):
+        return [dict(r) for r in rows]
+    keyed = sorted(rows, key=lambda r: hashlib.sha256(f"{salt}:{r['id']}".encode()).hexdigest())
+    return [dict(r) for r in keyed[:n]]
+
+
+def select_rows(
+    set_name: str,
+    rows: Sequence[Mapping[str, Any]],
+    rows_file: str | Path | None = None,
+    seed_subset: int | None = None,
+) -> list[dict[str, Any]]:
+    """Ticket 334 item 3: narrow the SEALED rows without adding new row
+    selection. ``rows_file`` keeps only the listed ids (a text file, one id per
+    line; rows keep the sealed set's file order; an id missing from the sealed
+    set REFUSES). ``seed_subset`` takes a seeded N-row subset (the disjoint60
+    set only). The caller verifies the sealed sha256 FIRST (the existing
+    check) - the sealed bytes, not this selection, are what is sealed."""
+    out = [dict(r) for r in rows]
+    if rows_file is not None:
+        wanted = [
+            line.strip()
+            for line in Path(rows_file).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        if not wanted:
+            raise RuntimeError(f"--rows-file {rows_file} lists no ids")
+        known = {str(r["id"]) for r in out}
+        unknown = [w for w in wanted if w not in known]
+        if unknown:
+            raise RuntimeError(
+                f"--rows-file {rows_file} lists {len(unknown)} id(s) not in the sealed "
+                f"{set_name} rows: {unknown[:5]}{' ...' if len(unknown) > 5 else ''}"
+            )
+        keep = set(wanted)
+        out = [r for r in out if str(r["id"]) in keep]
+        if len(wanted) != len(set(wanted)):
+            raise RuntimeError(f"--rows-file {rows_file} lists duplicate ids")
+    if seed_subset is not None:
+        if set_name != SET_DISJOINT:
+            raise RuntimeError(
+                f"--seed-subset is for the {SET_DISJOINT} set (got --set {set_name})"
+            )
+        out = _seeded_subset(out, seed_subset, DISJOINT_SUBSET_SEED)
+    if not out:
+        raise RuntimeError("row selection is empty (check --rows-file / --seed-subset)")
     return out
 
 
@@ -473,6 +562,92 @@ def make_row_ask(base_ask: Any, usage: UsageTransport) -> Any:
     return ask
 
 
+async def make_gemini_doc_request(cap_usd: float, ledger: Any) -> tuple[dict[str, Any], Any]:
+    """Ticket 334 item 1: the gemini backend's document request - the ticket
+    320 item 4 wiring, REUSED (``bench.make_gemini_request`` over the
+    production ``ask_documents.gemini_json_request``; the model is
+    ``ask_documents.MODEL``), with the factory defaults the wholedoc reader
+    passes: thinking LOW, ``max_output_tokens=1500`` (the reader overrides
+    thinking per call - MEDIUM on a calc cue - exactly as it does on the Qwen
+    relay).
+
+    The request is wrapped by the spend-ledger guard (item 2): before each
+    call the input is estimated (chars/4, the ticket 320 formula) and the call
+    is REFUSED when the ledger total plus the estimate would pass ``cap_usd``
+    (a hard cap; the ledger carries over between invocations). After each call
+    the usage is appended to the ledger. A refusal sets ``guard['refused']``
+    so the row's ask wrapper can turn it into the clean stop. Returns
+    (guard, request)."""
+    from voice_pipeline.doc_reader import READER_MAX_OUTPUT_TOKENS
+
+    bench = load_bench()
+    doc_request = await bench.make_gemini_request(
+        cap_usd, thinking="low", max_output_tokens=READER_MAX_OUTPUT_TOKENS
+    )
+    guard: dict[str, Any] = {"refused": False, "in": 0, "out": 0, "calls": 0}
+
+    async def request(
+        system: str,
+        content: str,
+        schema: Any = None,
+        *,
+        thinking: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> str:
+        est_in = (len(system) + len(content)) / 4
+        if not ledger.fits(est_in, cap_usd):
+            guard["refused"] = True
+            raise bench.SpendCapError(
+                f"estimated spend ${ledger.total_usd():.4f} at the ${cap_usd} cap"
+            )
+        try:
+            reply = await doc_request(
+                system, content, schema, thinking=thinking, max_output_tokens=max_output_tokens
+            )
+        except bench.SpendCapError:
+            # the ticket 320 wiring's own in-run cap check fired (same cap,
+            # same chars/4 estimate): the ledger check is the binding one,
+            # this is only its boundary case - treat it as a refusal
+            guard["refused"] = True
+            raise
+        # the production builder returns text only (the usage metadata, incl.
+        # the thinking tokens, is not exposed); chars/4 is the ticket 320
+        # usage estimate, and the reply is bounded by max_output_tokens, so a
+        # looping response cannot push the estimate past the bound
+        guard["in"] += int(est_in)
+        guard["out"] += int(len(reply) / 4)
+        guard["calls"] += 1
+        ledger.record(int(est_in), int(len(reply) / 4))
+        return reply
+
+    return guard, request
+
+
+def make_cap_aware_ask(base_ask: Any, guard: dict[str, Any], cap_usd: float) -> Any:
+    """Wrap the lane's ask for the gemini backend: when the spend cap REFUSED
+    this row's call, raise CapReachedError so the runner stops cleanly
+    ('stopped at cap', partial results written) instead of stamping the rest
+    of the run with status-'error' rows (the wholedoc reader swallows request
+    exceptions into an 'error' result by design, and the refusal itself makes
+    NO model call - so nothing is spent and nothing is recorded for the row)."""
+
+    async def ask(question: str, row: Any) -> Any:
+        try:
+            res = await base_ask(question, row)
+        except BaseException:
+            guard["refused"] = False
+            raise
+        if guard["refused"]:
+            guard["refused"] = False
+            raise CapReachedError(
+                f"the ${cap_usd} cap refused the call for row {str(row.get('id'))!r} "
+                "(no model call was made)"
+            )
+        return res
+
+    return ask
+
+
 async def run_lane(
     set_name: str,
     lane: str,
@@ -480,18 +655,41 @@ async def run_lane(
     model: str,
     budget_s: float = DOC_BUDGET_S,
     today: str = DEFAULT_TODAY,
+    backend: str = "qwen",
+    max_usd: float | None = None,
+    rows_file: str | Path | None = None,
+    seed_subset: int | None = None,
+    out_dir: Path = OUT_DIR,
+    corpus: tuple[Path, Path] | None = None,
+    ledger_path: Path | None = None,
 ) -> tuple[int, int]:
     """Answer a set's rows through the REAL lane (docs-only), same wiring as
     bench_mmlongdoc's run: faithful = production's catalog/file_has/fallback;
-    wholedoc = the whole-file single-call reader. Returns (new rows, skipped)."""
+    wholedoc = the whole-file single-call reader. ``backend`` (ticket 334):
+    ``qwen`` (the default, unchanged) answers through the local relay;
+    ``gemini`` (wholedoc lane only) answers through the spend-capped gemini
+    request of item 1 (``max_usd`` is the hard cap; the ledger at
+    ``ledger_path`` carries over between invocations). ``rows_file`` /
+    ``seed_subset`` (item 3) narrow the SEALED rows (verified first). Returns
+    (new rows, skipped)."""
     bench = load_bench()
     se = load_se()
     if lane not in ("legacy", "wholedoc"):
         raise ValueError(f"unknown lane {lane!r}")
+    if backend == "gemini":
+        if lane != "wholedoc":
+            raise RuntimeError(
+                "--backend gemini runs the wholedoc lane only "
+                "(the legacy lane on Gemini is out of scope)"
+            )
+        if max_usd is None:
+            raise RuntimeError(
+                "--max-usd is required when --backend gemini (the cap is hard, no default)"
+            )
     if set_name == SET_REP40:
         jsonl = verify_sealed(SET_REP40)
         rows = rep40_rows(jsonl)
-        db, raw_root = corpus_db_for(SET_REP40)
+        db, raw_root = corpus or corpus_db_for(SET_REP40)
     else:
         jsonl = verify_sealed(SET_DISJOINT)
         rows = load_jsonl_rows(jsonl)
@@ -499,7 +697,9 @@ async def run_lane(
             for key in ("id", "doc_id", "question", "split"):
                 if not str(r.get(key) or "").strip():
                     raise RuntimeError(f"{jsonl}: row {r.get('id')!r} missing {key!r}")
-        db, raw_root = corpus_db_for(SET_DISJOINT)
+        db, raw_root = corpus or corpus_db_for(SET_DISJOINT)
+    # item 3: narrow the SEALED rows (the sha256 above was verified FIRST)
+    rows = select_rows(set_name, rows, rows_file=rows_file, seed_subset=seed_subset)
     # the legacy lane IS the production-faithful wiring (catalog + file_has +
     # the one fallback pass); the wholedoc lane is the single-call reader
     lane_mode = "faithful" if lane == "legacy" else "wholedoc"
@@ -510,7 +710,7 @@ async def run_lane(
         raise RuntimeError(f"--today must be a YYYY-MM-DD date (got {today!r})")
     from voice_pipeline.ask_documents import ask_documents
     from voice_pipeline.doc_answer import passages_with_meta
-    from voice_pipeline.doc_reader import read_documents
+    from voice_pipeline.doc_reader import READER_MAX_OUTPUT_TOKENS, read_documents
 
     from voice_agent.rag.dbindex import DbIndex
 
@@ -537,36 +737,85 @@ async def run_lane(
             await asyncio.to_thread(index.file_context, question[:DOCS_QUERY_MAX_CHARS])
         )
 
-    usage = UsageTransport(se.Relay(base_url, read_key(), model))
-    print("relay preflight (one tiny free call)...", file=sys.stderr)
-    bench.relay_preflight(usage, model)
-    if lane == "wholedoc":
-        doc_request = bench.make_doc_request_wholedoc(usage, model, se, _failures())
+    if backend == "gemini":
+        # the spend-capped gemini request (item 1 wiring, item 2 ledger guard);
+        # the model is ask_documents.MODEL. No relay, no relay key, no preflight:
+        # the ONLY key this path reads is the one gemini_json_request itself
+        # reads (the production builder), never printed.
+        assert max_usd is not None  # validated at the top of run_lane
+        from voice_pipeline.ask_documents import MODEL
+
+        answerer = f"Gemini ({MODEL})"
+        ledger = load_spend_ledger().SpendLedger(
+            ledger_path if ledger_path is not None else REPO_ROOT / "out" / "spend_ledger.csv",
+            tag=f"baselines-{set_name}-{lane}",
+            backend="gemini",
+            model=MODEL,
+        )
+        guard, doc_request = await make_gemini_doc_request(max_usd, ledger)
+        usage = None
     else:
-        doc_request = bench.make_doc_request(usage, model, se, _failures())
+        answerer = f"local Qwen relay ({model})"
+        ledger = None
+        guard = None
+        usage = UsageTransport(se.Relay(base_url, read_key(), model))
+        print("relay preflight (one tiny free call)...", file=sys.stderr)
+        bench.relay_preflight(usage, model)
+        if lane == "wholedoc":
+            doc_request = bench.make_doc_request_wholedoc(usage, model, se, _failures())
+        else:
+            doc_request = bench.make_doc_request(usage, model, se, _failures())
 
     if lane == "wholedoc":
-        # the bench's wholedoc base_ask, verbatim (the narration step events are
-        # recorded on the result; record_from_result replays them)
-        async def base_ask(question: str, row: Any) -> Any:
-            events: list[tuple[float, str]] = []
-            t0 = time.perf_counter()
+        if backend == "gemini":
+            # the bench's wholedoc base_ask, with the per-row token attribution
+            # off the ledger guard (the gemini request is the only model call
+            # the wholedoc reader makes per question)
+            async def base_ask(question: str, row: Any) -> Any:
+                assert guard is not None  # set in the gemini branch above
+                events: list[tuple[float, str]] = []
+                t0 = time.perf_counter()
 
-            def _progress(kind: str, detail: dict[str, Any]) -> None:
-                events.append((round(time.perf_counter() - t0, 3), kind))
+                def _progress(kind: str, detail: dict[str, Any]) -> None:
+                    events.append((round(time.perf_counter() - t0, 3), kind))
 
-            res = await read_documents(
-                question,
-                context=base_context,
-                request=doc_request,
-                file_names=file_names,
-                card=lambda k: cards.get(str(k)),
-                now=now,
-                budget_s=budget_s,
-                progress=_progress,
-            )
-            res.narration_events = events  # type: ignore[attr-defined]
-            return res
+                in0, out0 = guard["in"], guard["out"]
+                res = await read_documents(
+                    question,
+                    context=base_context,
+                    request=doc_request,
+                    file_names=file_names,
+                    card=lambda k: cards.get(str(k)),
+                    now=now,
+                    budget_s=budget_s,
+                    progress=_progress,
+                )
+                res.tokens_in = guard["in"] - in0  # type: ignore[attr-defined]
+                res.tokens_out = guard["out"] - out0  # type: ignore[attr-defined]
+                res.narration_events = events  # type: ignore[attr-defined]
+                return res
+        else:
+            # the bench's wholedoc base_ask, verbatim (the narration step events are
+            # recorded on the result; record_from_result replays them)
+            async def base_ask(question: str, row: Any) -> Any:
+                events: list[tuple[float, str]] = []
+                t0 = time.perf_counter()
+
+                def _progress(kind: str, detail: dict[str, Any]) -> None:
+                    events.append((round(time.perf_counter() - t0, 3), kind))
+
+                res = await read_documents(
+                    question,
+                    context=base_context,
+                    request=doc_request,
+                    file_names=file_names,
+                    card=lambda k: cards.get(str(k)),
+                    now=now,
+                    budget_s=budget_s,
+                    progress=_progress,
+                )
+                res.narration_events = events  # type: ignore[attr-defined]
+                return res
     else:
         base_ask = bench.make_lane_ask(
             ask_documents,
@@ -581,13 +830,18 @@ async def run_lane(
             budget_s=budget_s,
         )
 
-    ask = make_row_ask(base_ask, usage)
-    out_path = OUT_DIR / f"run-{set_name}-{lane}.jsonl"
+    if backend == "gemini":
+        assert guard is not None and max_usd is not None  # gemini branch above
+        ask = make_cap_aware_ask(base_ask, guard, max_usd)
+    else:
+        assert usage is not None  # the qwen branch above
+        ask = make_row_ask(base_ask, usage)
+    out_path = out_dir / f"run-{set_name}-{lane}.jsonl"
     done = bench.read_done_ids(out_path)
     pending = [r for r in rows if str(r["id"]) not in done]
     print(
         f"running {len(pending)} questions (set={set_name}, lane={lane}, "
-        f"answerer=local Qwen relay ({model})) -> {out_path} ({len(done)} already done)",
+        f"answerer={answerer}) -> {out_path} ({len(done)} already done)",
         file=sys.stderr,
     )
     if not pending:
@@ -595,10 +849,16 @@ async def run_lane(
         return 0, len(rows)
     consecutive_errors = 0
     progress = {"done": 0}
+    # the rows recorded THIS pass (on_row sees each one as run_questions writes
+    # it) - so a clean cap-stop still returns them (the exception interrupts the
+    # return-value assignment, but the run file already holds the partial rows)
+    new: list[dict[str, Any]] = []
+    skipped = 0
 
     def on_row(rec: dict[str, Any]) -> None:
         nonlocal consecutive_errors
         progress["done"] += 1
+        new.append(rec)
         if rec["status"] == "error":
             consecutive_errors += 1
         else:
@@ -622,15 +882,37 @@ async def run_lane(
             out_path,
             on_row=on_row,
             lane_mode="legacy" if lane == "legacy" else "wholedoc",
-            answerer=f"local Qwen relay ({model})",
+            answerer=answerer,
             budget_s=budget_s,
+            # the gemini request's settings ride on the rows (ticket 320
+            # convention; the Qwen backend ignores the thinking level and caps
+            # max_tokens per call itself)
+            thinking="low" if backend == "gemini" else None,
+            max_output_tokens=(READER_MAX_OUTPUT_TOKENS if backend == "gemini" else None),
+        )
+    except CapReachedError as exc:
+        assert ledger is not None  # only the gemini backend raises this
+        total = ledger.total_usd()
+        print(
+            f"stopped at cap: {exc}; the ledger carries ${total:.4f} of the "
+            f"${max_usd} cap ({len(new)} rows answered this pass, {skipped} skipped; "
+            "partial results written, the run file is resumable)",
+            file=sys.stderr,
         )
     finally:
         index.close()
-    print(
-        f"done: {len(new)} new + {skipped} skipped in {time.perf_counter() - t0:.0f}s "
-        f"(relay calls {usage.calls}, tokens in/out {usage.prompt}/{usage.completion})"
-    )
+    if usage is None:
+        assert guard is not None and ledger is not None  # the gemini branch
+        print(
+            f"done: {len(new)} new + {skipped} skipped in {time.perf_counter() - t0:.0f}s "
+            f"(gemini calls {guard['calls']}, ledger ${ledger.total_usd():.4f} "
+            f"of the ${max_usd} cap)"
+        )
+    else:
+        print(
+            f"done: {len(new)} new + {skipped} skipped in {time.perf_counter() - t0:.0f}s "
+            f"(relay calls {usage.calls}, tokens in/out {usage.prompt}/{usage.completion})"
+        )
     return len(new), skipped
 
 
@@ -1630,7 +1912,16 @@ def _disjoint_metrics_from_score(lane: str, seal: str) -> dict[str, Any]:
 
 # --- CLI ---------------------------------------------------------------------------------
 async def _run(args: argparse.Namespace) -> int:
-    n, skipped = await run_lane(args.set, args.lane, args.base_url, args.model)
+    n, skipped = await run_lane(
+        args.set,
+        args.lane,
+        args.base_url,
+        args.model,
+        backend=args.backend,
+        max_usd=args.max_usd,
+        rows_file=args.rows_file,
+        seed_subset=args.seed_subset,
+    )
     if args.set == SET_REP40:
         await cmd_judge(args.set, args.lane, args.base_url, args.model)
     else:
@@ -1659,6 +1950,35 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument("--lane", choices=("legacy", "wholedoc"), required=True)
     p.add_argument("--base-url", default=DEFAULT_BASE_URL)
     p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument(
+        "--backend",
+        choices=("qwen", "gemini"),
+        default="qwen",
+        help="qwen: the local relay (the default, unchanged); gemini: PAID, "
+        "wholedoc lane only, capped by --max-usd (ticket 334)",
+    )
+    p.add_argument(
+        "--max-usd",
+        type=float,
+        default=None,
+        help="gemini backend ONLY (required, hard cap, no default): the spend "
+        "cap the append-only ledger enforces (carries over between invocations)",
+    )
+    p.add_argument(
+        "--rows-file",
+        default=None,
+        help="text file of row ids (one per line): run ONLY the sealed set's "
+        "rows with these ids (the sealed sha256 is verified first; an id not in "
+        "the sealed set refuses)",
+    )
+    p.add_argument(
+        "--seed-subset",
+        type=int,
+        default=None,
+        help="disjoint60 ONLY: run a seeded N-row subset of the sealed rows "
+        "(fixed ticket-334 seed, stable across runs; the sealed sha256 is "
+        "verified first)",
+    )
     p = sub.add_parser("judge", help="rep40: one Qwen judge call per spoken answer")
     p.add_argument("--lane", choices=("legacy", "wholedoc"), required=True)
     p.add_argument("--base-url", default=DEFAULT_BASE_URL)
@@ -1690,6 +2010,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.cmd == "prepare":
             return cmd_prepare(args)
         if args.cmd == "run":
+            if args.backend == "gemini":
+                if args.max_usd is None:
+                    print(
+                        "error: --max-usd is required when --backend gemini "
+                        "(the cap is hard, no default)",
+                        file=sys.stderr,
+                    )
+                    return 2
+                if args.lane != "wholedoc":
+                    print(
+                        "error: --backend gemini runs the wholedoc lane only "
+                        "(the legacy lane on Gemini is out of scope)",
+                        file=sys.stderr,
+                    )
+                    return 2
+            if args.seed_subset is not None and args.set != SET_DISJOINT:
+                print(
+                    f"error: --seed-subset is for the {SET_DISJOINT} set (got --set {args.set})",
+                    file=sys.stderr,
+                )
+                return 2
             return asyncio.run(_run(args))
         if args.cmd == "judge":
             return asyncio.run(cmd_judge(SET_REP40, args.lane, args.base_url, args.model))
