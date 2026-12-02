@@ -849,10 +849,16 @@ async def run_lane(
         return 0, len(rows)
     consecutive_errors = 0
     progress = {"done": 0}
+    # the rows recorded THIS pass (on_row sees each one as run_questions writes
+    # it) - so a clean cap-stop still returns them (the exception interrupts the
+    # return-value assignment, but the run file already holds the partial rows)
+    new: list[dict[str, Any]] = []
+    skipped = 0
 
     def on_row(rec: dict[str, Any]) -> None:
         nonlocal consecutive_errors
         progress["done"] += 1
+        new.append(rec)
         if rec["status"] == "error":
             consecutive_errors += 1
         else:
@@ -868,8 +874,6 @@ async def run_lane(
             file=sys.stderr,
         )
 
-    new: list[dict[str, Any]] = []
-    skipped = 0
     t0 = time.perf_counter()
     try:
         new, skipped = await bench.run_questions(
