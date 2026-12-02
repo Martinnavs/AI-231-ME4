@@ -871,3 +871,88 @@ about $0.70 for disjoint60); Haiku at other effort levels; hydrogen on the
 document lane (only an 11-row trial exists); the sealed rep40 web and combo rows.
 The disjoint60 and rep40 sealed sets were each run ONCE per model with no tuning
 afterwards; do not re-tune on them.
+
+## Shadow-scorer rules for wrapped values (ticket 340)
+
+Ticket 337 (pattern 4) found right answers the measurement scores as wrong:
+the extractor wraps a correct single value in a one-element list (`['3']` -
+the official `int(float("['3']"))` raises and scores 0.0), or the extraction
+carries harmless formatting the official List/Str branches cannot parse.
+Ticket 340 adds three shadow rules to `score_clean`
+(`scripts/mmlongdoc_score_clean.py`); the vendored official rules and the
+official headline are untouched (the sha256 test still pins the file):
+
+- `unwrap_singleton_list` (Haiku q0141/q0382) - for Int/Float/Str answers,
+  a one-element list extraction (`"['3']"`, `"[3]"`, `'["Blue"]'`) uses the
+  element. Multi-element lists are NOT unwrapped; a List gold keeps today's
+  behaviour (the List branch never fires this rule).
+- `list_item_prefix_strip` (Haiku q0832) - a leading "Unit N:" label on a
+  LIST item is stripped and the list re-scored; the stripped score wins only
+  when it beats the un-stripped one, so a wrong item never earns credit
+  through the prefix.
+- `conjunct_split` (q0375) - a gold that is an n-item list against a
+  PROSE-joined extraction ("5.3% and 5.2%") is split on " and " / ";" and
+  scored through the normal list pipeline, but only when the split yields
+  exactly n non-empty parts (any other count keeps the official 0.0). Each
+  part still has to match its gold item.
+
+The audit (`scripts/audit_scored_wrong.py`, read-only over every
+`out/mmlongdoc/score-*.json`) re-verifies the stored official scores from
+the stored extractions (31 runs, 0 mismatches) and lists the rows whose
+SPOKEN answer contains the gold value but score 0.5-or-better neither
+metric. After these rules, 25 such rows are credited by `score_clean` (the
+list wraps, q0832, q0375, plus the pre-existing `unit_comma_strip` /
+`acronym_parens` rows) and 22 remain scored wrong - none of them a scorer
+artifact: q1032/q0639 are extractor bugs (the extractor said "Not
+answerable" although the spoken line has the value - the shadow scorer only
+sees the extracted answer), q0143/q0591/q0676 are genuine over-answers
+(superset lists - a subset-credit rule would turn wrong answers right),
+q0370 in dev-reader-2a is two names against a one-name gold (human label 0),
+and q0634 is a disputed vision gold (needs a gold override in `eval/`, out
+of scope). See `out/mmlongdoc/audit-scored-wrong-340.md`.
+
+Re-scoring every stored dev run with the new rules, reusing the stored
+extractions (no extractor call - the ticket-321 approach): the official is
+identical on all 31 runs (0 mismatches, 0 regressions). Strict clean
+(normalisation only, in-scope answerable rows; "before" recomputed with the
+pre-340 module so the delta isolates ticket 340 - a few stored runs predate
+the ticket-321 scale fix, so the STORED clean fields differ from "before" on
+q1022-type rows):
+
+| run | strict before -> after | clean before -> after | flips |
+| :--- | :--- | :--- | ---: |
+| score-dev-haiku-or-med | 0.2644 -> 0.3413 | 0.2793 -> 0.3562 | 8 |
+| score-dev-hermesfull | 0.4492 -> 0.4556 | 0.4853 -> 0.4917 | 1 |
+| score-dev-oracle | 0.3980 -> 0.4004 | 0.4113 -> 0.4136 | 1 |
+| score-dev-vision-336 | 0.3398 -> 0.3520 | 0.3409 -> 0.3530 | 1 |
+| score-dev-wholedoc-full | 0.2852 -> 0.2876 | 0.2984 -> 0.3008 | 1 |
+| score-dev-wholedoc-top3 | 0.2852 -> 0.2876 | 0.2863 -> 0.2886 | 1 |
+| score-dev-wholedoc | 0.3492 -> 0.3556 | 0.3853 -> 0.3917 | 1 |
+| the other 24 runs | unchanged (identical to 4dp) | unchanged (identical to 4dp) | 0 |
+
+Flipped rows, each one line: Haiku q0141 `['3']`, q0382 `['2']`, q1043
+`['9.67']`, q1026 `['496']` (496 is inside the official's own 1% Float
+tolerance of gold 495.00 - the same semantics the official would apply to a
+plain `496`), q1022 `['41,190']` (unwrap + comma strip), q0370
+`['Mr. S.V. Shanbhag']` and q0507 `['Little Rock']` (partial ANLS on the raw
+list string becomes 1.0 on the exact element) - all via
+`unwrap_singleton_list`; Haiku q0832 via `list_item_prefix_strip` (the
+"Unit 1:"/"Unit 2:" labels, 0.843 -> 1.0); q0370 in
+score-dev-hermesfull / oracle / wholedoc-full / wholedoc-top3 / wholedoc via
+`unwrap_singleton_list` (the extractor wrapped the single exact-gold name in
+a one-element list, 0.8095 -> 1.0 - the dev-reader-2a q0370 with the
+TWO-name answer, human-labelled wrong, is untouched); and vision-336 q0375
+via `conjunct_split` ("5.3% and 5.2%" against the two-item gold, 0.0 ->
+1.0).
+
+Human-label gate (the 40-row sheet, tag dev-reader-2a,
+`tests/fixtures/grade40_human_labels.json`): none of the new rules touches a
+labelled row, so agreement is unchanged from ticket 321b - official 36/38
+(kappa 0.887), score_clean 37/38 (kappa 0.9426, i.e. 0.943 to three
+decimals) - above the official, meeting the ticket's gate (>= 37 of 38,
+kappa not lower than 0.943). The committed tests
+(`tests/test_score_clean_340.py`, offline) pin each rule's positive and
+negative cases (the negatives are plausible wrong answers that must stay
+0.0 / at the official value), the List-gold behaviour, the
+`score_clean(s, s) == 1.0` property over every gold of every stored dev run
+(2,146 rows), and the human-label gate.
