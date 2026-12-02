@@ -50,16 +50,20 @@ SYSTEM = (
     "both the user's own documents and the web. It is compound when it (1) needs a fact "
     "from the user's documents as an ingredient of a web question, (2) asks two "
     "independent questions, one answerable from the user's documents and one from the "
-    "web, or (3) quotes a fact the user's documents give and asks whether it is still "
-    "right or has changed. Reply with JSON only, an object with exactly the keys kind, "
-    "doc_question and web_question. kind is 'single' (both questions null) when one "
-    "source alone can answer; 'doc_then_web' when the web question needs the document's "
-    "answer, in which case web_question holds the literal placeholder {doc} exactly "
-    "where that answer goes; 'doc_and_web' when the two halves are independent; "
-    "'doc_vs_web' when the user quotes a document fact and asks whether it is still "
-    "true, in which case web_question is the current-facts question. doc_question is a "
-    "standalone question answerable from the user's documents alone, keeping the "
-    "user's reference to their file, notes or table. Examples: "
+    "web, (3) compares a document figure or fact to a public fact (for example 'how much "
+    "older/bigger/earlier than ...', 'before or after ...', 'bigger than ...'), or (4) "
+    "quotes a fact the user's documents give and asks whether it is still right or has "
+    "changed. A comparison between a document figure and a public fact is never "
+    "'single': classify it as 'doc_then_web' or 'doc_and_web'. Reply with JSON only, an "
+    "object with exactly the keys kind, doc_question and web_question. kind is 'single' "
+    "(both questions null) when one source alone can answer; 'doc_then_web' when the web "
+    "half needs a document value (including referential chains), in which case "
+    "web_question holds the literal placeholder {doc} exactly where the document answer "
+    "goes; 'doc_and_web' when the two halves are independent; 'doc_vs_web' when the user "
+    "quotes a document fact and asks whether it is still true, in which case "
+    "web_question is the current-facts question. doc_question is a standalone question "
+    "answerable from the user's documents alone, keeping the user's reference to their "
+    "file, notes or table. Examples: "
     "'Who runs the Zorblat bureau, and how deep is the Quenth river now?' -> "
     '{"kind": "doc_and_web", "doc_question": "Who runs the Zorblat bureau, per my file?", '
     '"web_question": "How deep is the Quenth river now?"} '
@@ -69,7 +73,21 @@ SYSTEM = (
     "'The water level my field log gives for the Quenth river, is that still right?' -> "
     '{"kind": "doc_vs_web", "doc_question": "What water level does my field log give for '
     'the Quenth river?", "web_question": "What is the current water level of the Quenth '
-    'river?"}'
+    'river?"} '
+    "'Did the Kestrel Annex open before or after the Suez Canal?' -> "
+    '{"kind": "doc_and_web", "doc_question": "When did the Kestrel Annex open?", '
+    '"web_question": "When did the Suez Canal open?"} '
+    "'The Kestrel Annex inspection was held in a certain city; which country is that city "
+    "in?' -> "
+    '{"kind": "doc_then_web", "doc_question": "Which city was the Kestrel Annex '
+    'inspection held in?", "web_question": "Which country is {doc} in?"} '
+    "'Is the plant in my budget bigger than the Eiffel Tower is tall?' -> "
+    '{"kind": "doc_and_web", "doc_question": "How tall is the plant in my budget?", '
+    '"web_question": "How tall is the Eiffel Tower?"} '
+    "'What time does the Kestrel Annex canteen close?' -> "
+    '{"kind": "single", "doc_question": null, "web_question": null} '
+    "'How tall is the Eiffel Tower?' -> "
+    '{"kind": "single", "doc_question": null, "web_question": null}'
 )
 
 _KINDS = frozenset({"single", "doc_then_web", "doc_and_web", "doc_vs_web"})
