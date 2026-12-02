@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from voice_agent.rag import vision_ocr
 from voice_agent.rag.images import IMAGE_RENDER_DPI, ImageRef
 from voice_agent.rag.ocr_client import OcrClient, OcrClientError
 
@@ -485,9 +486,13 @@ def engine_available() -> bool:
     ``local`` (default): RapidOCR (with models) or the tesseract binary —
     unchanged behaviour. ``remote``: the OCR service answers an authenticated
     ``GET /v1/health`` (no silent fallback in strict mode). ``auto``: the
-    remote service OR a local engine.
+    remote service OR a local engine. ``vision`` (ticket 336): the OpenRouter
+    key file exists and ``$VISION_OCR_MAX_USD`` is a valid USD amount — a
+    fully offline check (no model call, no network, no local engine build).
     """
     backend = _ocr_backend()
+    if backend == "vision":
+        return vision_ocr.engine_available()
     local_ok = _build_rapidocr_engine() or shutil.which("tesseract") is not None
     if backend == "local":
         return local_ok
@@ -502,9 +507,11 @@ def engine_available() -> bool:
 # behaviour, no network). remote: the OCR service only, errors surface.
 # auto: the service while its circuit breaker is closed, else the local path,
 # decided per page in :func:`run_ocr`. S-4 does the ingest pipelining.
+# Ticket 336: vision — a hosted vision model (OpenRouter) transcribes the
+# SAME image bytes the ingest already produced; cost-capped, see vision_ocr.
 
 OCR_BACKEND_ENV = "OCR_BACKEND"
-_BACKENDS = ("local", "remote", "auto")
+_BACKENDS = ("local", "remote", "auto", "vision")
 REMOTE_DEFAULT_ENGINE = "tesseract"  # pass 1 of the two-stage schedule (contract)
 
 _OCR_CLIENT: OcrClient | None = None
@@ -736,6 +743,32 @@ def _run_ocr_local(image_bytes: bytes, *, kind: str = "") -> tuple[str, float, l
     return "", 0.0, []
 
 
+def _run_ocr_vision(image_bytes: bytes) -> tuple[str, float, list[float]]:
+    """Ticket 336 backend: a hosted vision model (OpenRouter) transcribes the
+    SAME image bytes the ingest already produced (an embedded-object crop or
+    the 200-dpi page render). The model's plain text is the OCR text with a
+    fixed 0.9 confidence; the provenance engine_version is ``vision:<model>``.
+    A ``NO_TEXT`` reply yields no text. ``VisionCapError`` (spend cap) and
+    ``VisionCallError`` (missing key/cap, call failed after the one retry)
+    propagate so :func:`ocr_image` can skip the item without failing the
+    ingest.
+    """
+    model = vision_ocr.vision_model()
+    result = vision_ocr.describe_image(image_bytes)
+    text = result.text.strip()
+    if text.upper() == vision_ocr.NO_TEXT:
+        text = ""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    _record_provenance("vision", model, f"vision:{model}")
+    if not lines:
+        return "", 0.0, []
+    return (
+        "\n".join(lines),
+        vision_ocr.VISION_CONFIDENCE,
+        [vision_ocr.VISION_CONFIDENCE] * len(lines),
+    )
+
+
 def run_ocr(
     image_bytes: bytes, *, kind: str = "", remote_engine: str | None = None
 ) -> tuple[str, float, list[float]]:
@@ -745,12 +778,18 @@ def run_ocr(
     behaviour. ``remote``: the OCR service only (via :func:`get_ocr_client`);
     its errors surface. ``auto``: the service while its circuit breaker is
     closed, else the local path — decided per page, per the contract.
-    ``per_line_confidences`` has one entry per line of ``text`` (the engine's
-    real confidences). The provenance of the result (backend, engine,
-    engine_version) is recorded thread-locally and picked up by
-    :func:`ocr_image` into ``OcrSession.ocr_meta``.
+    ``vision`` (ticket 336): a hosted vision model via OpenRouter
+    (:func:`_run_ocr_vision`); cap refusals and call failures raise
+    ``vision_ocr.VisionCapError``/``VisionCallError`` for the caller to turn
+    into a skipped item. ``per_line_confidences`` has one entry per line of
+    ``text`` (the engine's real confidences; a fixed 0.9 for vision). The
+    provenance of the result (backend, engine, engine_version) is recorded
+    thread-locally and picked up by :func:`ocr_image` into
+    ``OcrSession.ocr_meta``.
     """
     backend = _ocr_backend()
+    if backend == "vision":
+        return _run_ocr_vision(image_bytes)
     if backend in ("remote", "auto"):
         try:
             resp = get_ocr_client().recognize(
@@ -889,16 +928,33 @@ def ocr_image(
 
     # run_ocr returns (text, conf, line_confs); external overrides (tests) may
     # still return the legacy (text, conf) pair — handle both.
-    result = run_ocr(normalized, kind=ref.kind)
+    try:
+        result = run_ocr(normalized, kind=ref.kind)
+    except vision_ocr.VisionCapError as exc:
+        # Ticket 336: the spend cap is reached — record the item as skipped
+        # with a note; the ingest continues (the ledger total carries over).
+        return "", 0.0, f"skipped vision spend cap: {exc}"
+    except vision_ocr.VisionCallError as exc:
+        # Ticket 336: the vision call failed after its one retry (or the
+        # key/cap vanished mid-run) — skip the item, never fail the ingest.
+        return "", 0.0, f"skipped vision call: {exc}"
     text, _mean_conf = result[0], result[1]
     line_confs: list[float] | None = result[2] if len(result) > 2 else None
-    text, conf = filter_lines(text, line_confs=line_confs)
     # Per-page OCR provenance (ticket 312 / S-2): which backend/engine produced
     # this page. A test monkeypatched run_ocr records nothing — fine, S-4 only
     # persists rows that exist.
     meta = _take_provenance()
     if meta is not None:
         session.ocr_meta[h] = meta
+    if meta is not None and meta.get("backend") == "vision":
+        # Ticket 336: the model already returned clean plain text; the local
+        # line filters (ASCII ratio, per-line confidences) could drop valid
+        # table (" | ") and "Figure:" lines, so bypass filter_lines for the
+        # vision backend only (the fixed 0.9 confidence is kept).
+        text = "\n".join(line.strip() for line in text.splitlines() if line.strip())
+        conf = _mean_conf
+    else:
+        text, conf = filter_lines(text, line_confs=line_confs)
 
     note = ""
     if text.strip():
