@@ -227,6 +227,17 @@ class _FakeRetriever:
         return "fts5-db"
 
 
+@dataclass(frozen=True, eq=False)
+class _FileRanking:
+    """One query's file-level ranking (ticket 338): the ranked
+    ``(rel_key, score)`` pairs (best first) plus the per-term FTS5 hits and
+    corpus IDF the big-file page window of ``doc_context`` reuses."""
+
+    order: tuple[tuple[str, float], ...]
+    term_hits: dict[str, list[tuple[str, float]]]
+    idf: dict[str, float]
+
+
 class DbIndex:
     """Read-only document index backed by an ingest DB artifact."""
 
@@ -536,6 +547,75 @@ class DbIndex:
                             )
         return passages
 
+    def _file_ranking(self, query: str) -> _FileRanking | None:
+        """The file-level ranking behind ``doc_context`` and ``rank_files``
+        (ticket 338): for every candidate file the best-chunk BM25 score plus
+        the corpus-IDF sum over the distinct query terms the file contains
+        (rare terms weigh more), plus the same IDF-weighted overlap with the
+        file's own name tokens, sorted best-first with the rel_key as
+        tie-break. Returns ``None`` when the query has no usable terms or
+        nothing matches. ``term_hits``/``idf`` are the per-term FTS5 hits and
+        corpus IDF the big-file page window reuses. Must be called under
+        ``self._lock``.
+        """
+        match = _build_match_query(query)
+        if not match:
+            return None
+        terms = _match_terms(query)
+        hits = self._fts.query(match, limit=300, weights=self._weights)
+        term_hits = {
+            t: self._fts.query('"' + t.replace('"', '""') + '"', limit=None) for t in terms
+        }
+        if not hits and not any(term_hits.values()):
+            return None
+        n_files_total = max(
+            int(self._conn.execute("SELECT COUNT(DISTINCT rel_key) FROM chunk_data").fetchone()[0]),
+            1,
+        )
+        idf: dict[str, float] = {}
+        for t, hh in term_hits.items():
+            df = len({cid.rsplit("#", 1)[0] for cid, _ in hh})
+            idf[t] = (
+                math.log((n_files_total - df + 0.5) / (df + 0.5)) + 1.0
+                if df
+                else math.log(n_files_total + 1.0) + 1.0
+            )
+        file_max: dict[str, float] = {}
+        file_terms: dict[str, set[str]] = {}
+        for cid, score in hits:
+            rk = cid.rsplit("#", 1)[0]
+            if score > file_max.get(rk, float("-inf")):
+                file_max[rk] = score
+        for t, hh in term_hits.items():
+            for cid, _ in hh:
+                file_terms.setdefault(cid.rsplit("#", 1)[0], set()).add(t)
+        tset = set(terms)
+
+        def file_score(rk: str) -> float:
+            return (
+                file_max.get(rk, 0.0)
+                + sum(idf[t] for t in file_terms.get(rk, ()))
+                + sum(idf[t] for t in tset & set(tokenize(rk)))
+            )
+
+        candidates = set(file_max) | set(file_terms)
+        order = tuple(sorted(((f, file_score(f)) for f in candidates), key=lambda p: (-p[1], p[0])))
+        return _FileRanking(order=order, term_hits=term_hits, idf=idf)
+
+    def rank_files(self, query: str, *, n_files: int = 10) -> list[tuple[str, float]]:
+        """The file-level ranking ``doc_context`` uses (ticket 338), exposed
+        for retrieval-only routing evaluation: the same ``(rel_key, score)``
+        pairs, best-first, computed by the one private helper shared with
+        ``doc_context`` so the two can never diverge.
+        """
+        if n_files <= 0 or not query.strip():
+            return []
+        with self._lock:
+            ranked = self._file_ranking(query)
+            if ranked is None:
+                return []
+            return list(ranked.order[:n_files])
+
     def doc_context(
         self,
         query: str,
@@ -546,10 +626,12 @@ class DbIndex:
     ) -> list[dict[str, Any]]:
         """Whole-document context for the best file(s) (ticket 279, T2).
 
-        Files are ranked file-level (not by a single top chunk, fixing F23):
-        best chunk BM25 score + the corpus-IDF sum over the distinct query
-        terms the file contains (rare terms weigh more) + the same IDF-weighted
-        overlap with the file's own name tokens. For each of the top
+        Files are ranked file-level (not by a single top chunk, fixing F23)
+        by the shared ``_file_ranking`` helper (ticket 338, also exposed as
+        ``rank_files`` so the two can never diverge): best chunk BM25 score +
+        the corpus-IDF sum over the distinct query terms the file contains
+        (rare terms weigh more) + the same IDF-weighted overlap with the
+        file's own name tokens. For each of the top
         ``n_files``: the file's FULL text with ``=== page N ===`` markers when
         it is <= ``whole_max_chars`` (ticket 281 raised the default to 550k:
         it fits all 5 MMLongBench 10-Ks, incl. Nike at 502k chars); above
@@ -566,60 +648,17 @@ class DbIndex:
         match = _build_match_query(query)
         if not match:
             return []
-        terms = _match_terms(query)
 
         with self._lock:
-            hits = self._fts.query(match, limit=300, weights=self._weights)
-            term_hits = {
-                t: self._fts.query('"' + t.replace('"', '""') + '"', limit=None) for t in terms
-            }
-            if not hits and not any(term_hits.values()):
+            ranked = self._file_ranking(query)
+            if ranked is None:
                 return []
-            n_files_total = max(
-                int(
-                    self._conn.execute("SELECT COUNT(DISTINCT rel_key) FROM chunk_data").fetchone()[
-                        0
-                    ]
-                ),
-                1,
-            )
-            idf: dict[str, float] = {}
-            for t, hh in term_hits.items():
-                df = len({cid.rsplit("#", 1)[0] for cid, _ in hh})
-                idf[t] = (
-                    math.log((n_files_total - df + 0.5) / (df + 0.5)) + 1.0
-                    if df
-                    else math.log(n_files_total + 1.0) + 1.0
-                )
-            file_max: dict[str, float] = {}
-            file_terms: dict[str, set[str]] = {}
-            for cid, score in hits:
-                rk = cid.rsplit("#", 1)[0]
-                if score > file_max.get(rk, float("-inf")):
-                    file_max[rk] = score
-            for t, hh in term_hits.items():
-                for cid, _ in hh:
-                    file_terms.setdefault(cid.rsplit("#", 1)[0], set()).add(t)
-            tset = set(terms)
-
-            def file_score(rk: str) -> float:
-                return (
-                    file_max.get(rk, 0.0)
-                    + sum(idf[t] for t in file_terms.get(rk, ()))
-                    + sum(idf[t] for t in tset & set(tokenize(rk)))
-                )
-
-            candidates = set(file_max) | set(file_terms)
-            order = [
-                rk
-                for rk, _ in sorted(
-                    ((f, file_score(f)) for f in candidates), key=lambda p: (-p[1], p[0])
-                )[:n_files]
-            ]
             passages: list[dict[str, Any]] = []
-            for f in order:
+            for f in (rk for rk, _ in ranked.order[:n_files]):
                 passages.extend(
-                    self._doc_context_file(f, query, whole_max_chars, max_pages_big, term_hits, idf)
+                    self._doc_context_file(
+                        f, query, whole_max_chars, max_pages_big, ranked.term_hits, ranked.idf
+                    )
                 )
             return passages
 

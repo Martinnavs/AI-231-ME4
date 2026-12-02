@@ -871,3 +871,41 @@ about $0.70 for disjoint60); Haiku at other effort levels; hydrogen on the
 document lane (only an 11-row trial exists); the sealed rep40 web and combo rows.
 The disjoint60 and rep40 sealed sets were each run ONCE per model with no tuning
 afterwards; do not re-tune on them.
+
+## Routing evaluation harness (ticket 338)
+
+`scripts/eval_routing.py` measures how well a corpus DB routes questions to
+their gold file, retrieval-only (free: no model call, no network, no paid
+anything). Each row's question (truncated to the lane's 2000-char cap) is
+scored with `DbIndex.rank_files` - the file-level ranking extracted from
+`doc_context` into the shared private helper `_file_ranking`, so the harness
+measures exactly the ranking the wholedoc lane routes with and the two can
+never diverge (regression-tested). Metrics: R@1/3/5/10, MRR, rows never in
+the top 10, per-row ranks, and a per-bucket breakdown when the row carries
+`routability` in {R-explicit, R-semantic, U-deictic} (absent field: buckets
+stay empty).
+
+Usage (from the repo root, PYTHONPATH=src):
+
+    python scripts/eval_routing.py --set dev --tag baseline
+    python scripts/eval_routing.py --set disjoint60            # SEALED
+    python scripts/eval_routing.py --set rep40                 # SEALED
+    python scripts/eval_routing.py --set file:my.jsonl --db out/.../corpus.db [--raw-root DIR]
+    python scripts/eval_routing.py --set dev --tag v2 --compare out/routing/dev-baseline.json
+
+Sets: dev (the 82 answerable in-scope rows of eval/mmlongdoc/questions.jsonl
+vs out/mmlongdoc/corpus25/corpus.db), disjoint60 (50 answerable rows,
+SEALED), rep40 (the 20 answerable doc-strata rows of eval/me4_rep40.jsonl
+vs out/baselines/standin/corpus.db, SEALED), file:<jsonl> (rows with
+id/question/gold_file, gold the basename). Output: out/routing/<set>-<tag>.json
+(per-row gold rank, top-10 files, metrics) and out/routing/<set>-<tag>.md.
+The sealed sets verify their sha256 seal first (refused on mismatch), print
+"SEALED SET - observation only, do not tune on it", and `--compare`-driven
+tuning notes are refused for them; nothing is ever written into eval/.
+
+Measured baseline (2026-12-02, reproduces the reference measurement exactly,
+all 132 per-row ranks identical): dev n=82 R@1 0.720, R@3 0.793, R@5 0.841,
+R@10 0.878, MRR 0.767, 10 rows never in top 10; disjoint60 n=50 R@1 0.600,
+R@3 0.620, R@5 0.620, R@10 0.620, MRR 0.610, 19 rows never in top 10.
+Observation on the sealed rep40 (do not tune on it): n=20 R@1 0.550,
+R@10 0.900, 2 rows never in top 10.
