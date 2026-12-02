@@ -708,3 +708,5 @@ verified (0 false triggers, fires on every cued combo, one split per turn, no co
 pure single-lane rows), while the both-halves target is missed by pre-existing upstream
 behaviour — the split model's single verdicts on referential chains, the L1B
 calc-operand guard, and the document turn budget — none of which ticket 331's files touch.
+
+Ticket 332 addresses the first two upstream defects without touching the gate, retrieval, or budget: `doc_reader.l1b_guard` now receives the turn's injected `now` clock from `read_documents` and exempts the current year (plus current month/day numbers in date-difference expressions) while continuing to veto absent or stale-year operands; and `compound.SYSTEM` adds explicit referential-chain (`{doc}`) and document-vs-public-fact comparison rules alongside new invented-entity examples so those combos are not misclassified as `single`.

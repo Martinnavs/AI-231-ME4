@@ -26,7 +26,7 @@ import logging
 import math
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -309,13 +309,18 @@ def calc_operands(expr: str) -> list[float]:
     return out
 
 
-def operands_in_doc(operands: Sequence[float], doc_digits: str) -> bool:
+def operands_in_doc(
+    operands: Sequence[float],
+    doc_digits: str,
+    *,
+    extra: Collection[float] = (),
+) -> bool:
     """Every non-constant operand's digits occur in the loaded document
     (``doc_digits`` is the document with everything but 0-9 removed, so commas, $, %
     and whitespace are ignored): 1234.5 matches '$1,234.5'. The unit constants of
-    ``_CALC_CONSTANTS`` are exempt."""
+    ``_CALC_CONSTANTS`` and any ``extra`` clock operands are exempt."""
     for v in operands:
-        if v in _CALC_CONSTANTS:
+        if v in _CALC_CONSTANTS or v in extra:
             continue
         # 198.0 formats as '198', not '198.0' (whose digits '1980' would never match)
         digits = (str(int(v)) if float(v).is_integer() else str(v)).replace(".", "")
@@ -363,6 +368,8 @@ def l1b_guard(
     quote: str | None,
     calc_expr: str | None,
     document: str,
+    *,
+    now: datetime | None = None,
 ) -> tuple[str | None, str]:
     """The ticket-281 (L1B) wrong-answer guards for an accepted answer. Returns
     ``(veto, corrected_answer)``: ``veto`` is None when the answer is grounded (the
@@ -384,7 +391,14 @@ def l1b_guard(
         value = safe_calc(calc_expr)
         if value is None:
             return "calc_unsafe", answer
-        if not operands_in_doc(calc_operands(calc_expr), re.sub(r"[^0-9]", "", document)):
+        operands = calc_operands(calc_expr)
+        extra: set[float] = set()
+        if now is not None:
+            extra.add(float(now.year))
+            # Current month/day numbers are also grounded when the calc is a date difference.
+            if "-" in calc_expr and float(now.year) in operands:
+                extra.update({float(now.month), float(now.day)})
+        if not operands_in_doc(operands, re.sub(r"[^0-9]", "", document), extra=extra):
             return "calc_operand_absent", answer
         answer = _correct_calc_number(question, answer, value)
     return None, answer
@@ -598,7 +612,7 @@ async def read_documents(
     # fire "compute" (only when the reader reply actually carries a calc)
     if calc_expr is not None:
         await _emit_progress(progress, "compute", {})
-    veto, answer = l1b_guard(question, answer, quote, calc_expr, document)
+    veto, answer = l1b_guard(question, answer, quote, calc_expr, document, now=now)
     if veto is not None:
         return DocResult(
             "none",

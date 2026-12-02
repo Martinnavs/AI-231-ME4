@@ -17,3 +17,10 @@ Background: docs/MMLONGDOC-BENCH.md section "The ticket-331 compound gate, measu
 
 ## Non-Goals
 No change to retrieval, doc_context, the budget, the sufficiency or supplement code, `agent_server.py`, `compound.answer` logic, the gate, any threshold, or any other guard in `l1b_guard` (quote grounding, acronym presence, the 1% number correction stay as they are). No new dependency. Do not read or edit anything under eval/ except the one read described in criterion 3. No network, no model calls.
+
+## Execution Log
+- 2026-12-02: Implemented `now` threading into `l1b_guard` in `doc_reader.py`, updated `compound.SYSTEM` with `{doc}` referential-chain and comparison rules plus new invented-entity examples, added `test_doc_reader_332.py` and `test_compound_332.py`, and updated `docs/MMLONGDOC-BENCH.md`.
+  - `uv run pytest -q tests/test_compound_331.py tests/test_predeploy_247.py tests/test_doc_reader_280.py tests/test_doc_lane_320.py tests/test_agent_server_281.py tests/test_doc_reader_332.py tests/test_compound_332.py` -> `116 passed, 1 warning in 11.69s`
+  - `uv run ruff check` on touched Python files -> `All checks passed!`
+  - `uv run ruff format --check` on touched Python files -> `4 files already formatted`
+  - `uv run mypy src/voice_pipeline/doc_reader.py src/voice_pipeline/compound.py` -> 0 errors in `doc_reader.py` and `compound.py` (22 pre-existing errors in untouched `doc_answer.py` and `ask_documents.py`).
