@@ -55,4 +55,28 @@ docs/research/ERROR-TAXONOMY-337.md and this ticket's Execution Log with explici
 If you run short of time, write the CSV and the report incrementally (outline first) and record PARTIAL in the Execution Log.
 
 ## Execution Log
-(append your entry here: status DONE/PARTIAL, files written, row counts, anything you could not do)
+- 2026-12-02 (analyst, agent session): DONE. Read-only analysis only: no source/test/config
+  edits, no network, no model/paid calls, no `uv run`, nothing under ~/.secrets touched.
+  Files written: (1) out/mmlongdoc/error-taxonomy-337.csv - 40 rows (25 Gemini 3.1
+  right-file failures fully classified with evidence excerpts + 15 sampled weaker-model
+  rows from the 18-row union; q1026/q1041/q1046 excluded from the CSV sample but counted
+  in the report's tables); (2) docs/research/ERROR-TAXONOMY-337.md - sections (a)
+  category x count for the 25 (READ_CHART_FIGURE 7, ARITHMETIC_UNITS 5, SELECTION 4,
+  GOLD_DISPUTED 3, SCORER_ARTIFACT 3, OVER_REFUSAL 2, TEXT_EXTRACTION 1), (b) top-5
+  patterns with 2 concrete rows each, (c) ranked cheapest fixes with row lists, expected
+  gain (conservative 29 -> 33-35/73) and confidence, (d) noise share 6/25 = 24%
+  (14% of all 44), (e) limits. Cross-checks done: 25/19/44/73 row counts reproduce from
+  score-dev-gemini-low-full109.json; ceiling run fixed exactly 3/16 (q0143, q1042, q1043),
+  matching the ticket; vendored scorer rules re-run on the exact extracted strings to
+  reproduce all 6 scorer/extractor artifacts (comma Floats, list-wrapped Ints,
+  sort+zip List pairing, parenthesis word-order Str asymmetry); gold_overrides.json
+  consulted for q0822/q1016/q1017; OCR corpus (corpus25-ocr) checked for the q0364
+  garbled-text case; human labels (tests/fixtures/grade40_human_labels.json) used as
+  cross-checks (q0143=1, q0299=0, q0303=0, q0939=0, q1025=1, all consistent with the
+  classifications). Nothing could not be done; all calls that a human should
+  double-check are marked [HC] in the report/CSV (notably: q0993 gold 6 vs observed 5,
+  q0286 gold yellow vs hybrid purple, q0299 step count, q0642 truncation, q0291
+  text-vs-table inconsistency, q0941/q0142 vision rows in the in-scope set, q0364 gold
+  typo "Unioon"). Analysis scripts kept in /tmp/zz240/h337/ (dump_context.py,
+  build_csv.py, grep_page.py, meta.py); the CSV intentionally stays under out/ and is
+  not committed, per the ticket.
