@@ -37,6 +37,12 @@ printed). ``--tag`` names the run (default ``baseline``); ``--compare
 <other-json>`` prints a per-row diff (rows gained/lost at R@1 and R@10)
 between two runs.
 
+Ticket 339: ``--route SPEC`` passes a v2 routing switch spec to ``DbIndex``
+(``length``/``fuzzy``/``title``, comma lists, ``v2``/``1`` for all three,
+``0``/``off`` for none; the default, no flag, keeps every switch OFF and the
+exact ticket 338 ranking). The active switches are recorded in the run JSON
+under ``route_v2``.
+
 The sealed sets (disjoint60, rep40) are OBSERVATION ONLY: their sha256 seal
 is verified first (refused on mismatch, the ticket 330 convention), the
 banner "SEALED SET - observation only, do not tune on it" is printed, and
@@ -336,11 +342,17 @@ def bucket_metrics(rows: tuple[EvalRow, ...], ranks_by_id: dict[str, int | None]
     return out
 
 
-def run(resolved: ResolvedSet) -> dict[str, Any]:
+def run(resolved: ResolvedSet, route_v2: bool | str | None = None) -> dict[str, Any]:
     if resolved.sealed:
         print(SEALED_BANNER, flush=True)
-    index = DbIndex(resolved.db, raw_root=resolved.raw_root)
+    # ticket 339: the v2 switches are only forwarded when explicitly given, so
+    # default runs (and duck-typed test doubles) behave exactly as before
+    if route_v2 is not None:
+        index = DbIndex(resolved.db, raw_root=resolved.raw_root, route_v2=route_v2)
+    else:
+        index = DbIndex(resolved.db, raw_root=resolved.raw_root)
     try:
+        active = sorted(getattr(index, "route_v2", frozenset()))
         per: list[dict[str, Any]] = []
         for row in resolved.rows:
             rank, top = rank_gold(index, row)
@@ -362,6 +374,7 @@ def run(resolved: ResolvedSet) -> dict[str, Any]:
         "source": resolved.source,
         "db": str(resolved.db),
         "raw_root": str(resolved.raw_root) if resolved.raw_root is not None else None,
+        "route_v2": active,
         "query_max_chars": QUERY_MAX_CHARS,
         "n_files": TOP_N_FILES,
         "metrics": metrics([e["rank"] for e in per]),
@@ -393,6 +406,7 @@ def render_markdown(resolved: ResolvedSet, tag: str, payload: dict[str, Any]) ->
         f"- source: `{resolved.source}`",
         f"- db: `{payload['db']}`",
         f"- raw root: `{payload['raw_root']}`" if payload["raw_root"] else "- raw root: (none)",
+        f"- route v2: {', '.join(payload['route_v2']) or '(off - ticket 338 ranking)'}",
         f"- rows: {m['n']} (question truncated to {payload['query_max_chars']} chars, "
         f"gold rank in the top {payload['n_files']} files)",
         "",
@@ -490,6 +504,15 @@ def main(argv: list[str] | None = None) -> int:
         "--set", required=True, metavar="NAME", help="dev | disjoint60 | rep40 | file:<jsonl>"
     )
     ap.add_argument("--tag", default="baseline", help="run name (default: baseline)")
+    ap.add_argument(
+        "--route",
+        default=None,
+        help=(
+            "ticket 339 v2 routing switches: length|fuzzy|title, a comma list "
+            "(length,fuzzy), v2/1 for all three, 0/off for none "
+            "(default: all off - the ticket 338 ranking)"
+        ),
+    )
     ap.add_argument("--db", help="corpus DB path (--set file:<jsonl> only)")
     ap.add_argument("--raw-root", help="raw root path (--set file:<jsonl>, optional)")
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR), help="default: out/routing")
@@ -497,7 +520,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         resolved = resolve_set(args.set, args.db, args.raw_root)
-        payload = run(resolved)
+        payload = run(resolved, route_v2=args.route)
         payload["tag"] = args.tag
         md = render_markdown(resolved, args.tag, payload)
         out_dir = Path(args.out_dir)
@@ -515,7 +538,7 @@ def main(argv: list[str] | None = None) -> int:
             other = json.loads(Path(args.compare).read_text(encoding="utf-8"))
             print(compare_runs(payload, other, sealed=resolved.sealed))
         return 0
-    except (RuntimeError, OSError) as exc:
+    except (RuntimeError, OSError, ValueError) as exc:
         print(f"eval_routing: {exc}", file=sys.stderr)
         return 2
 

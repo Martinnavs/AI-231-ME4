@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sqlite3
 import threading
@@ -22,8 +23,10 @@ from voice_agent.rag.docindex import (
     Chunk,
     FileRecord,
     RefreshReport,
+    _tokenize_header,
     select_results,
 )
+from voice_agent.rag.file_cards import extract_title_from_chunks
 from voice_agent.rag.fts5 import (
     _build_match_query,
     _match_terms,
@@ -80,6 +83,210 @@ TEXTLIKE = {".csv", ".tsv", ".log", ".txt", ".md", ".ini", ".toml", ".json"}
 MAX_GREP_BYTES = 64 * 1024 * 1024  # 64 MiB
 _IDENTIFY_CUE = re.compile(r"\bwhich\s+(?:other\s+)?files?\s+(?:are|is)\b", re.IGNORECASE)
 _DOC_CUE_TERMS = frozenset({"file", "files", "document", "documents", "note", "notes"})
+
+# --- lexical routing v2 (ticket 339) -------------------------------------------
+# Three independent switches, all OFF by default (the ``route_v2`` DbIndex
+# argument, or the DOC_ROUTE_V2 environment variable when the argument is
+# None). Each is measured alone by scripts/eval_routing.py --route v2:<name>.
+
+ROUTE_V2_SWITCHES: frozenset[str] = frozenset({"length", "fuzzy", "title"})
+#: v2 length rule: query terms found on other pages of a file (scattered
+#: matches, not co-located with the best page) keep this fraction of their
+#: corpus IDF in the file score. 0.0 = page-local only: the scattered hits
+#: ARE the length bias, so they count nothing. One adjustment round on dev
+#: (ticket 339): 0.5 -> 0.0 kept R@1/R@10 and lost the same single row
+#: (q0142) but raised R@3 0.817 -> 0.841 and MRR 0.781 -> 0.783.
+V2_SCATTER_DISCOUNT = 0.0
+#: v2 fuzzy rescue: a substituted vocabulary term counts with this fraction
+#: of its corpus IDF.
+V2_FUZZY_IDF_DISCOUNT = 0.7
+#: v2 fuzzy rescue: minimum query-term length (shorter OOV words are too
+#: ambiguous to rewrite).
+V2_FUZZY_MIN_TERM_LEN = 4
+#: v2 fuzzy rescue: terms of at least this length also get edit distance 2.
+V2_FUZZY_D2_MIN_LEN = 8
+#: v2 fuzzy rescue: the distance-2 scan is bounded to length-bucket pools of
+#: at most this many terms (the four buckets L-2..L+2), so the fuzzy budget
+#: (< 5 ms per query on a 500-file corpus) holds even on large corpora.
+#: Distance-1 rescue is unaffected by the cap.
+V2_FUZZY_D2_MAX_POOL = 16000
+#: v2 fuzzy rescue: how many first chunks of a file the title is read from.
+V2_TITLE_CHUNKS = 4
+#: v2 fuzzy rescue: how many candidate lines the title scan keeps.
+V2_TITLE_MAX_LINES = 16
+
+_FUZZY_ALPHA = "abcdefghijklmnopqrstuvwxyz0123456789"
+_FUZZY_BIT: dict[str, int] = {ch: 1 << i for i, ch in enumerate(_FUZZY_ALPHA)}
+
+
+def parse_route_v2(spec: bool | str | None) -> frozenset[str]:
+    """Resolve the v2 routing switch set (ticket 339).
+
+    ``None`` reads the ``DOC_ROUTE_V2`` environment variable; a bool is a
+    plain on/off; a string accepts ``1``/``on``/``v2``/``all`` (every
+    switch), ``0``/``off``/``""`` (none), or a comma list of switch names
+    with an optional ``v2:`` prefix (``"v2:length"``, ``"length,fuzzy"``).
+    An unknown switch name raises ValueError.
+    """
+    if spec is None:
+        spec = os.environ.get("DOC_ROUTE_V2", "")
+    if spec is True:
+        return ROUTE_V2_SWITCHES
+    if spec is False:
+        return frozenset()
+    if not isinstance(spec, str):
+        raise TypeError(f"route_v2 must be a bool, a str, or None, got {type(spec).__name__}")
+    parts = [p.strip() for p in spec.strip().lower().split(",") if p.strip()]
+    out: set[str] = set()
+    for part in parts:
+        if part.startswith("v2:"):
+            part = part[3:]
+        if part in ("0", "off"):
+            continue
+        if part in ("1", "on", "all", "v2"):
+            out |= set(ROUTE_V2_SWITCHES)
+            continue
+        if part not in ROUTE_V2_SWITCHES:
+            raise ValueError(
+                f"unknown route v2 switch {part!r} "
+                f"(want {', '.join(sorted(ROUTE_V2_SWITCHES))} or v2)"
+            )
+        out.add(part)
+    return frozenset(out)
+
+
+def _osa_at_most(a: str, b: str, k: int) -> bool:
+    """True when the optimal-string-alignment (Damerau) distance of
+    ``a``/``b`` is <= ``k`` (a transposition of adjacent chars counts as
+    one edit), with row-wise early exit."""
+    la, lb = len(a), len(b)
+    if abs(la - lb) > k:
+        return False
+    prev2 = list(range(la + 1))
+    prev = list(range(la + 1))
+    for i in range(1, lb + 1):
+        cur = [i] + [0] * la
+        row_min = i
+        for j in range(1, la + 1):
+            best = min(
+                prev[j] + 1,
+                cur[j - 1] + 1,
+                prev[j - 1] + (0 if b[i - 1] == a[j - 1] else 1),
+            )
+            if i > 1 and j > 1 and b[i - 1] == a[j - 2] and b[i - 2] == a[j - 1]:
+                best = min(best, prev2[j - 2] + 1)
+            cur[j] = best
+            if best < row_min:
+                row_min = best
+        if row_min > k:
+            return False
+        prev2, prev = prev, cur
+    return prev[la] <= k
+
+
+def _ed1_candidates(term: str, vocab: set[str]) -> set[str]:
+    """Every vocabulary term at edit distance exactly <= 1 from ``term``
+    (substitution, insertion, deletion, or one adjacent transposition), by
+    generating the edits and set-membership-testing them (O(len) work per
+    edit, independent of the corpus size)."""
+    out: set[str] = set()
+    L = len(term)
+    for i in range(L):
+        c = term[:i] + term[i + 1 :]
+        if c in vocab:
+            out.add(c)
+    for i in range(L - 1):
+        if term[i] != term[i + 1]:
+            c = term[:i] + term[i + 1] + term[i] + term[i + 2 :]
+            if c in vocab:
+                out.add(c)
+    for i, orig in enumerate(term):
+        pre, post = term[:i], term[i + 1 :]
+        for ch in _FUZZY_ALPHA:
+            if ch != orig:
+                c = pre + ch + post
+                if c in vocab:
+                    out.add(c)
+    for ch in _FUZZY_ALPHA:
+        for i in range(L + 1):
+            c = term[:i] + ch + term[i:]
+            if c in vocab:
+                out.add(c)
+    return out
+
+
+def _common_chars(a: str, b: str) -> int:
+    """Size of the common character multiset of ``a`` and ``b`` (cheap O(len)
+    pre-filter: an edit-distance-<=2 pair always shares at least
+    ``min(len(a), len(b)) - 2`` characters)."""
+    counts: dict[str, int] = {}
+    for ch in a:
+        counts[ch] = counts.get(ch, 0) + 1
+    n = 0
+    for ch in b:
+        c = counts.get(ch, 0)
+        if c:
+            counts[ch] = c - 1
+            n += 1
+    return n
+
+
+def fuzzy_candidates(
+    term: str,
+    vocab: set[str],
+    by_len: dict[int, list[str]] | None = None,
+    masks: dict[str, int] | None = None,
+) -> list[str]:
+    """The vocabulary terms to rescue an absent query term (ticket 339,
+    defect 3): everything at edit distance 1 (transpositions included);
+    when nothing is that close and ``len(term) >= V2_FUZZY_D2_MIN_LEN``,
+    everything at distance 2, found by pre-filtering the length-bucketed
+    pool (``by_len``; falls back to scanning ``vocab``) with a 3-piece
+    substring check plus a shared-character check (a precomputed per-term
+    bitmask when ``masks`` is given, else a common-multiset count) and
+    confirmed by an exact OSA distance check. The pre-filters are complete
+    for distance-<=2 pairs under the plain edits (substitution, insertion,
+    deletion); the d2 path is a best-effort bonus rescue, so a pair whose
+    transpositions happen to span piece boundaries can be missed.
+    Deterministic: sorted list, empty when nothing is close enough."""
+    near = _ed1_candidates(term, vocab)
+    if near:
+        return sorted(near)
+    if len(term) < V2_FUZZY_D2_MIN_LEN:
+        return []
+    L = len(term)
+    pool: list[str]
+    if by_len is not None:
+        pool = [t for d in (-2, -1, 1, 2) for t in by_len.get(L + d, ())]
+    else:
+        pool = sorted(vocab)
+    if len(pool) > V2_FUZZY_D2_MAX_POOL:
+        return []  # budget guard: distance 1 only on huge pools
+    q = max(2, L // 3)
+    pieces = (term[:q], term[q : 2 * q], term[2 * q :])
+    if masks is not None:
+        t_mask = 0
+        for ch in term:
+            t_mask |= _FUZZY_BIT.get(ch, 0)
+        min_distinct = t_mask.bit_count() - 2
+        out: list[str] = []
+        for cand in pool:
+            if (masks.get(cand, 0) & t_mask).bit_count() < min_distinct:
+                continue
+            if not any(p in cand for p in pieces):
+                continue
+            if _osa_at_most(term, cand, 2):
+                out.append(cand)
+        return out
+    out = []
+    for cand in pool:
+        if not any(p in cand for p in pieces):
+            continue
+        if _common_chars(term, cand) < min(L, len(cand)) - 2:
+            continue
+        if _osa_at_most(term, cand, 2):
+            out.append(cand)
+    return out
 
 
 def grep_terms(question: str) -> list[str]:
@@ -231,19 +438,31 @@ class _FakeRetriever:
 class _FileRanking:
     """One query's file-level ranking (ticket 338): the ranked
     ``(rel_key, score)`` pairs (best first) plus the per-term FTS5 hits and
-    corpus IDF the big-file page window of ``doc_context`` reuses."""
+    corpus IDF the big-file page window of ``doc_context`` reuses. ``fuzzy``
+    (ticket 339, v2 only) is the ``(absent_term, substitute)`` pair list of
+    the typo rescue; empty when the fuzzy switch is off or nothing was
+    rescued."""
 
     order: tuple[tuple[str, float], ...]
     term_hits: dict[str, list[tuple[str, float]]]
     idf: dict[str, float]
+    fuzzy: tuple[tuple[str, str], ...] = ()
 
 
 class DbIndex:
     """Read-only document index backed by an ingest DB artifact."""
 
-    def __init__(self, db: Path, *, raw_root: Path | None = None) -> None:
+    def __init__(
+        self,
+        db: Path,
+        *,
+        raw_root: Path | None = None,
+        route_v2: bool | str | None = None,
+    ) -> None:
         self.folder = db.parent
         self._raw_root = raw_root
+        #: v2 routing switches (ticket 339); empty = today's behaviour.
+        self._route_v2 = parse_route_v2(route_v2)
         db = Path(db)
         fts_db = db.with_name(db.name + ".fts")
 
@@ -292,6 +511,18 @@ class DbIndex:
 
         self._lock = threading.Lock()
         self._chunks_cache: tuple[Chunk, ...] | None = None
+        # v2 routing (ticket 339): lazily built caches, only touched when a
+        # v2 switch is on.
+        self._v2_title_cache: dict[str, str] | None = None
+        self._v2_vocab: set[str] | None = None
+        self._v2_vocab_by_len: dict[int, list[str]] | None = None
+        self._v2_vocab_mask: dict[str, int] | None = None
+        self._v2_page_of: dict[str, int] | None = None
+
+    @property
+    def route_v2(self) -> frozenset[str]:
+        """The active v2 routing switches (ticket 339); empty = default."""
+        return self._route_v2
 
     @property
     def retriever(self) -> _FakeRetriever:
@@ -557,11 +788,36 @@ class DbIndex:
         nothing matches. ``term_hits``/``idf`` are the per-term FTS5 hits and
         corpus IDF the big-file page window reuses. Must be called under
         ``self._lock``.
+
+        Ticket 339 (all behind the v2 switches, off by default):
+        - ``fuzzy``: a query term absent from the whole corpus (df = 0) is
+          rescued by the nearest vocabulary term (edit distance 1, 2 for
+          terms >= 8 chars), added to the query at a discounted IDF
+          (x V2_FUZZY_IDF_DISCOUNT) so its chunks and files score.
+        - ``length``: the union-over-the-whole-file IDF sum becomes
+          best-page IDF + V2_SCATTER_DISCOUNT x (union - best-page): terms
+          co-occurring on one page count fully, scattered matches are
+          discounted, so a 100-page file no longer wins on stray word hits.
+        - ``title``: the file's own title tokens (first meaningful line of
+          page 1, see file_cards.extract_title_from_chunks) join the
+          filename-token channel.
         """
+        v2 = self._route_v2
         match = _build_match_query(query)
         if not match:
             return None
         terms = _match_terms(query)
+
+        fuzzy: tuple[tuple[str, str], ...] = ()
+        if "fuzzy" in v2:
+            fuzzy = self._v2_fuzzy_terms(terms)
+            if fuzzy:
+                rescued = [c for _, c in fuzzy]
+                terms = terms + rescued
+                match = (
+                    match + " OR " + " OR ".join('"' + t.replace('"', '""') + '"' for t in rescued)
+                )
+
         hits = self._fts.query(match, limit=300, weights=self._weights)
         term_hits = {
             t: self._fts.query('"' + t.replace('"', '""') + '"', limit=None) for t in terms
@@ -580,6 +836,11 @@ class DbIndex:
                 if df
                 else math.log(n_files_total + 1.0) + 1.0
             )
+        # v2 fuzzy: the rescued terms count at the discounted IDF everywhere
+        # (body union, best page, filename/title channel).
+        if fuzzy:
+            for _, c in fuzzy:
+                idf[c] = V2_FUZZY_IDF_DISCOUNT * idf[c]
         file_max: dict[str, float] = {}
         file_terms: dict[str, set[str]] = {}
         for cid, score in hits:
@@ -591,16 +852,157 @@ class DbIndex:
                 file_terms.setdefault(cid.rsplit("#", 1)[0], set()).add(t)
         tset = set(terms)
 
+        best_page: dict[str, float] = {}
+        if "length" in v2:
+            for rk, page_idf in self._v2_page_idf(term_hits, idf).items():
+                if page_idf > best_page.get(rk, float("-inf")):
+                    best_page[rk] = page_idf
+
+        if "title" in v2:
+            name_cache: dict[str, set[str]] = {}
+
+            def name_tokens(rk: str) -> set[str]:
+                toks = name_cache.get(rk)
+                if toks is None:
+                    toks = set(tokenize(rk)) | set(tokenize(self._v2_file_title(rk)))
+                    name_cache[rk] = toks
+                return toks
+        else:
+
+            def name_tokens(rk: str) -> set[str]:
+                return set(tokenize(rk))
+
         def file_score(rk: str) -> float:
-            return (
-                file_max.get(rk, 0.0)
-                + sum(idf[t] for t in file_terms.get(rk, ()))
-                + sum(idf[t] for t in tset & set(tokenize(rk)))
-            )
+            score = file_max.get(rk, 0.0)
+            ft = file_terms.get(rk)
+            if ft:
+                if "length" in v2:
+                    union = sum(idf[t] for t in ft)
+                    page_idf = best_page.get(rk, 0.0)
+                    score += page_idf + V2_SCATTER_DISCOUNT * max(0.0, union - page_idf)
+                else:
+                    score += sum(idf[t] for t in ft)
+            score += sum(idf[t] for t in tset & name_tokens(rk))
+            return score
 
         candidates = set(file_max) | set(file_terms)
         order = tuple(sorted(((f, file_score(f)) for f in candidates), key=lambda p: (-p[1], p[0])))
-        return _FileRanking(order=order, term_hits=term_hits, idf=idf)
+        return _FileRanking(order=order, term_hits=term_hits, idf=idf, fuzzy=fuzzy)
+
+    # --- v2 routing helpers (ticket 339; must be called under self._lock) ---
+
+    def _v2_fuzzy_terms(self, terms: list[str]) -> tuple[tuple[str, str], ...]:
+        """The ``(absent_term, substitute)`` rescues for this query: for each
+        query term not in the FTS5 vocabulary (df = 0, nothing contains it),
+        the most informative vocabulary term within the edit-distance cap —
+        lowest document frequency first, then alphabetical (deterministic).
+        """
+        vocab, by_len = self._v2_vocab_set()
+        if not vocab:
+            return ()
+        masks = self._v2_vocab_mask
+        out: list[tuple[str, str]] = []
+        for t in terms:
+            if t in vocab or len(t) < V2_FUZZY_MIN_TERM_LEN:
+                continue
+            cands = fuzzy_candidates(t, vocab, by_len, masks)
+            if not cands:
+                continue
+            if len(cands) == 1:
+                out.append((t, cands[0]))
+                continue
+            best: tuple[tuple[int, str], str] | None = None
+            for c in cands:
+                hh = self._fts.query('"' + c.replace('"', '""') + '"', limit=None)
+                dfc = len({cid.rsplit("#", 1)[0] for cid, _ in hh})
+                key = (dfc, c)
+                if best is None or key < best[0]:
+                    best = (key, c)
+            if best is not None:
+                out.append((t, best[1]))
+        return tuple(out)
+
+    def _v2_vocab_set(self) -> tuple[set[str], dict[int, list[str]]]:
+        """The FTS5 vocabulary as an in-memory term set plus length buckets,
+        built lazily ONCE per index (ticket 339): every token the index
+        contains — tokenized chunk text plus tokenized headers — so absence
+        from it is exactly df = 0. (fts5vocab is unusable in this SQLite
+        build, so the set is built from the chunk table instead.)"""
+        if self._v2_vocab is None:
+            vocab: set[str] = set()
+            for txt, hdr in self._conn.execute("SELECT text, header FROM chunk_data"):
+                vocab.update(tokenize(str(txt)))
+                if hdr:
+                    vocab.update(_tokenize_header(str(hdr)))
+            by_len: dict[int, list[str]] = {}
+            masks: dict[str, int] = {}
+            for t in vocab:
+                by_len.setdefault(len(t), []).append(t)
+                m = 0
+                for ch in t:
+                    m |= _FUZZY_BIT.get(ch, 0)
+                masks[t] = m
+            self._v2_vocab = vocab
+            self._v2_vocab_by_len = by_len
+            self._v2_vocab_mask = masks
+        return self._v2_vocab, self._v2_vocab_by_len or {}
+
+    def _v2_file_title(self, rel_key: str) -> str:
+        """The file's title, computed from the file's own first chunks with
+        the same rule as the ingest-time card title fix (ticket 339).
+        Computed from the chunks — not from the stored card — so DBs built
+        before the fix (card titles like "page 1") behave identically to
+        freshly built ones."""
+        if self._v2_title_cache is None:
+            self._v2_title_cache = {}
+        cached = self._v2_title_cache.get(rel_key)
+        if cached is None:
+            rows = self._conn.execute(
+                f"SELECT {_CHUNK_COLS} FROM chunk_data WHERE rel_key = ? ORDER BY ord"
+                f" LIMIT {V2_TITLE_CHUNKS}",
+                (rel_key,),
+            ).fetchall()
+            cached = extract_title_from_chunks([_make_chunk(r) for r in rows], rel_key)
+            self._v2_title_cache[rel_key] = cached
+        return cached
+
+    def _v2_page_idf(
+        self, term_hits: dict[str, list[tuple[str, float]]], idf: dict[str, float]
+    ) -> dict[str, float]:
+        """Per candidate file: the max, over its pages, of the IDF sum of the
+        query terms co-occurring on that one page (the v2 length rule).
+        Page-less chunks (non-paged formats) share one synthetic page.
+        The chunk->page map is cached across queries (pages never change in
+        an immutable corpus DB), so after the first query the cost is dict
+        lookups only."""
+        ids: set[str] = set()
+        for hh in term_hits.values():
+            for cid, _ in hh:
+                ids.add(cid)
+        if not ids:
+            return {}
+        if self._v2_page_of is None:
+            self._v2_page_of = {}
+        page_of = self._v2_page_of
+        missing = [cid for cid in sorted(ids) if cid not in page_of]
+        for i in range(0, len(missing), 500):
+            batch = missing[i : i + 500]
+            ph = ",".join("?" for _ in batch)
+            rows = self._conn.execute(
+                f"SELECT chunk_id, page FROM chunk_data WHERE chunk_id IN ({ph})", batch
+            ).fetchall()
+            for cid, pg in rows:
+                page_of[str(cid)] = int(pg) if pg is not None else -1
+        page_terms: dict[tuple[str, int], set[str]] = {}
+        for t, hh in term_hits.items():
+            for cid, _ in hh:
+                page_terms.setdefault((cid.rsplit("#", 1)[0], page_of.get(cid, -1)), set()).add(t)
+        best: dict[str, float] = {}
+        for (rk, _pg), toks in page_terms.items():
+            s = sum(idf[t] for t in toks)
+            if s > best.get(rk, float("-inf")):
+                best[rk] = s
+        return best
 
     def rank_files(self, query: str, *, n_files: int = 10) -> list[tuple[str, float]]:
         """The file-level ranking ``doc_context`` uses (ticket 338), exposed

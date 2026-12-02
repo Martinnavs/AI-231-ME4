@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from voice_agent.rag.docindex import Chunk
@@ -124,6 +125,159 @@ def card_to_json(card: FileCard) -> str:
 # ---- private helpers ----
 
 
+# Title extraction (ticket 339, defect 2): the first meaningful heading or
+# line of page 1. Page markers ("page 1", "[OCR] p. 3"), URLs, copyright
+# lines, and the known 10-K cover-page boilerplate are skipped; a raw text
+# line must look like a title (>= 2 words, or >= 8 chars with a digit) while
+# parser-provided section headings are trusted as-is. A short raw-text title
+# is joined with the following meaningful lines (max 3, capped at 140 chars).
+TITLE_MAX_CHARS = 140
+TITLE_JOIN_TARGET = 20
+TITLE_MAX_JOIN = 3
+TITLE_MAX_CANDIDATES = 16
+TITLE_CHUNK_SAMPLE = 4
+
+_TITLE_PAGE_MARKER_RE = re.compile(
+    r"^(?:\[ocr\]\s*)?(?:page|p)\.?\s*\d+(?:\s*(?:of|/)\s*\d+)?(?:\s*\[ocr\])?$", re.I
+)
+_TITLE_URL_RE = re.compile(r"^(?:https?://|www\.)\S+", re.I)
+_TITLE_GENERATED_HEADER_RE = re.compile(r">\s*p{1,2}\.\s*\d+$", re.I)
+_TITLE_CHECKBOX_RE = re.compile(r"^[xo☑☒]\s+")
+_TITLE_BOILERPLATE: frozenset[str] = frozenset(
+    {
+        "table of contents",
+        "contents",
+        "united states",
+        "securities and exchange commission",
+        "washington, d.c. 20549",
+        "mark one",
+        "all rights reserved",
+        "confidential",
+    }
+)
+_TITLE_SKIP_PREFIXES: tuple[str, ...] = (
+    "annual report pursuant to",
+    "transition report pursuant to",
+    "for the fiscal year",
+    "for the transition period",
+    "indicate by check mark",
+    "as of",
+)
+
+
+def _clean_title_line(line: str) -> str | None:
+    """A line worth considering as a title (cleaned), or ``None`` when it is
+    a page marker, URL, junk, or known cover-page boilerplate."""
+    s = line.strip()
+    if not s or _TITLE_URL_RE.match(s):
+        return None
+    s = re.sub(r"\[ocr\]", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"_{3,}", " ", s)
+    s = re.sub(r"\s+", " ", s).strip(" .")
+    if not s or s.isdigit():
+        return None
+    low = s.lower()
+    low = _TITLE_CHECKBOX_RE.sub("", low).strip(" .")
+    low = low.strip("()").strip(" .")
+    if not low:
+        return None
+    if _TITLE_PAGE_MARKER_RE.fullmatch(low):
+        return None
+    if _TITLE_GENERATED_HEADER_RE.search(low):
+        return None
+    if low in _TITLE_BOILERPLATE:
+        return None
+    if any(low.startswith(p) for p in _TITLE_SKIP_PREFIXES):
+        return None
+    if low.startswith("#"):  # markdown heading: keep the text, drop the hashes
+        s = s.lstrip("#").strip()
+        if not s:
+            return None
+    # OCR garbage: a line made entirely of doubled characters
+    # ("NNEEBBRRAASSKKAA HHIISSTTOORRIICC") is a scan artifact, not a title.
+    compact = re.sub(r"\s+", "", low)
+    if (
+        len(compact) >= 6
+        and len(compact) % 2 == 0
+        and all(compact[i] == compact[i + 1] for i in range(0, len(compact), 2))
+    ):
+        return None
+    # OCR garbage (no real letters) is never a title.
+    letters = sum(1 for ch in low if ch.isalpha())
+    if letters < 2 or letters * 4 < len(low):
+        return None
+    return s[:200]
+
+
+def _title_line_ok(line: str, *, structural: bool) -> bool:
+    """A parser-provided heading (section) is trusted as-is; a raw text line
+    must look like a title: >= 2 words, or >= 8 chars containing a digit."""
+    if structural:
+        return True
+    return len(line.split()) >= 2 or (len(line) >= 8 and any(ch.isdigit() for ch in line))
+
+
+def extract_title_from_chunks(chunks: Sequence[Chunk], rel_key: str) -> str:
+    """The first meaningful heading/line of a document's first pages
+    (ticket 339, defect 2), shared by the ingest-time card title and the
+    v2 routing title channel (see ``DbIndex._v2_file_title``). Skips page
+    markers and ``[OCR]`` tags, repeated generated headers, URLs, and
+    known cover-page boilerplate; falls back to ``rel_key``."""
+    if not chunks:
+        return rel_key
+    candidates: list[str] = []
+    structural = False
+    seen: set[str] = set()
+
+    def _add(line: str, is_structural: bool) -> bool:
+        """Try ``line`` as the next title candidate. Returns False only when
+        the candidate list is full (stop scanning); rejected/seen lines
+        return True so the scan continues."""
+        nonlocal structural
+        if len(candidates) >= TITLE_MAX_CANDIDATES:
+            return False
+        s = _clean_title_line(line)
+        if s is None or not _title_line_ok(s, structural=is_structural):
+            return True
+        if is_structural:
+            # a header/section that is just the filename (e.g. the md parser's
+            # "netflix.md" header) is an artifact, not a heading
+            base = rel_key.rsplit("/", 1)[-1].casefold()
+            if s.casefold() in (rel_key.casefold(), base):
+                return True
+        key = s.casefold()
+        if key in seen:
+            return True
+        seen.add(key)
+        if is_structural and not candidates:
+            structural = True
+        candidates.append(s)
+        return len(candidates) < TITLE_MAX_CANDIDATES
+
+    for c in chunks[:TITLE_CHUNK_SAMPLE]:
+        for line in (c.section or "", c.header or ""):
+            if line.strip() and not _add(line, is_structural=True):
+                break
+        if len(candidates) >= TITLE_MAX_CANDIDATES:
+            break
+        for line in (c.text or "").splitlines():
+            if not _add(line, is_structural=False):
+                break
+        if len(candidates) >= TITLE_MAX_CANDIDATES:
+            break
+    if not candidates:
+        return rel_key
+    if structural:
+        return candidates[0][:TITLE_MAX_CHARS]
+    title = candidates[0]
+    if len(title) < TITLE_JOIN_TARGET:
+        for extra in candidates[1:TITLE_MAX_JOIN]:
+            if len(title) >= TITLE_JOIN_TARGET:
+                break
+            title = f"{title} {extra}"
+    return title[:TITLE_MAX_CHARS]
+
+
 def _extract_title(chunks: list[Chunk], kind: str, rel_key: str) -> str:
     # Tabular: use filename
     if kind in _TABULAR_KINDS:
@@ -137,19 +291,8 @@ def _extract_title(chunks: list[Chunk], kind: str, rel_key: str) -> str:
                 return c.text.strip().split("\n")[0]
         return rel_key
 
-    # Document: first heading
-    for c in chunks:
-        section = (c.section or "").strip()
-        if section:
-            return section
-        header = (c.header or "").strip()
-        if header:
-            return header
-        text = c.text.strip()
-        if text.startswith("#"):
-            return text.lstrip("#").strip()
-
-    return rel_key
+    # Document: first meaningful heading/line of page 1 (ticket 339)
+    return extract_title_from_chunks(chunks, rel_key)
 
 
 def _extract_sections(chunks: list[Chunk]) -> list[str]:
