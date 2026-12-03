@@ -253,12 +253,21 @@ def build_server(
         n_files: int = _DOC_CONTEXT_DEFAULTS["n_files"],
         whole_max_chars: int = _DOC_CONTEXT_DEFAULTS["whole_max_chars"],
         max_pages_big: int = _DOC_CONTEXT_DEFAULTS["max_pages_big"],
+        per_file_max_chars: int = 0,
     ) -> list[dict[str, Any]]:
         # the whole-file context of DbIndex.doc_context (ticket 279, T2) behind the same
         # tool boundary as file_context (ticket 280, T3): the same query argument plus the
-        # retrieval's caps
+        # retrieval's caps. per_file_max_chars > 0 (ticket 367, stage 1; arm A only):
+        # the top file comes back BOUNDED - whole when it fits the cap, else its best
+        # page window - instead of whole (the multi-file arm's per-segment calls).
         await _settle()
         if isinstance(index, DbIndex):
+            if per_file_max_chars > 0:
+                return await asyncio.to_thread(
+                    index.doc_window_context,
+                    query[:MAX_QUERY_CHARS],
+                    per_file_max_chars=per_file_max_chars,
+                )
             return await asyncio.to_thread(
                 index.doc_context,
                 query[:MAX_QUERY_CHARS],

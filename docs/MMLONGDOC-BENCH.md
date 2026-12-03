@@ -1624,3 +1624,173 @@ Notes / caveats:
   `_file_ranking`), `scripts/eval_routing.py` (`--cards`,
   `--cards-weight`), `tests/test_file_cards_v2_360.py` (15 tests),
   `docs/tickets/360-file-cards-v2.md`.
+
+## Multi-file on v2 (ticket 349)
+
+The two flag-gated arms that make the v2 whole-document lane answer questions that need facts from
+two or more files, measured free (local Qwen relay, `Qwen/Qwen3.8-27B`, temperature 0,
+`enable_thinking` off — the relay always runs without thinking) on the UNSEALED 18-row dev set
+`eval/multifile_dev/questions.jsonl` (8 two_file, 6 multi_hop, 2 computed_single_file_pair, 2
+decoys; 16 answerable). The blind sealed set (`eval/multifile/`) was never read or run. Both flags
+default OFF; with both off the wholedoc lane is byte-identical to the pre-349 wiring (pinned by
+offline tests: same prompt, same schema, same one top file, same ticket-281 guards, one model call).
+
+### The arms
+
+- **Arm A — multi-file reader (`DOC_MULTIFILE`)**: when the question names two or more things
+  (segment split on and/or/versus/commas + a closed comparison-cue list), the reader context is
+  the overall top file plus the best file of each question segment (the shared `_file_ranking`,
+  de-duplicated, capped at the reader's existing char limit, lower-priority files dropped whole).
+  The reader may answer from 1 to 4 verbatim quotes, one per file it uses (each quote checked
+  against the text of the file it is attributed to); a `calc` may combine numbers from different
+  quotes (ticket-281 safe AST, operands checked in the quote digits). A `web` reply is a miss
+  (`none`), never forwarded: the user's own data is never sent to the web, and a missing fact is
+  an honest miss, never a guess.
+- **Arm B — bounded tool loop (`DOC_TOOL_LOOP`)**: the same questions through a loop of at most
+  **three model calls** under the same wall-clock budget, with LOCAL tools `search_files` (ranked
+  names + one-line cards), `read_file` (capped file text) and `calc` (safe AST) — no model call per
+  tool. The loop is seeded with the wholedoc lane's own top-file retrieval (a zero-context loop
+  would need search + read + read + answer = four calls and can never answer a two-file question
+  inside three calls: the first, unseeded measurement was 0/16 on `tool_call_budget`). Same
+  verification and result shape as arm A: quotes verbatim per file in hand, operands in the quotes,
+  a missing fact an honest miss; a tool call on the last allowed reply is a miss
+  (`rejected.check == "tool_call_budget"`), not a silent fourth call.
+
+### Results (dev set, one run per arm, 2026-12-03)
+
+| arm | answerable right (16) | answered wrongly | abstained | decoys refused (2) | model calls | tokens in | s/row p50 / max |
+|---|---|---|---|---|---|---|---|
+| baseline (both flags off) | 2 (mfd-012, mfd-014) | 0 | 14 (10 `web`, 4 `none`) | 2 of 2 | 18 | 151,761 | 2.2 / 6.2 |
+| arm A (`DOC_MULTIFILE=1`) | 11 | 1 (mfd-005) | 4 (mfd-007, -008, -011, -013) | 2 of 2 | 18 (1/row) | 566,679 | 4.6 / 20.6 |
+| arm B (`DOC_TOOL_LOOP=1`) | 4 (mfd-001, -011, -013, -014) | 0 | 12 (11 `tool_call_budget`, 1 `calc_operand_absent`) | 2 of 2 | 53 | 577,209 | 4.0 / 15.2 |
+
+Baseline reproduces the blind-set finding (the flag-off wholedoc lane defers most multi-file
+questions to `web`); the decoys are refused by every arm, as before.
+
+**Arm A per-row** (right 11: mfd-001, -002, -003, -004, -006, -009, -010, -012, -014, -015, -016):
+
+- mfd-005 **wrong (reader)**: the quotes are right ("Anders Grubb (born 1944)", "Phil Spence
+  (March 13, 1954 …)"), the calc is right (1954 − 1944 = 10), but the answer flips the direction
+  ("Phil Spence is older"). The one confident wrong answer of the run; the baseline abstained on
+  this row, so against the acceptance bar ("0 new wrong answers versus baseline") it counts as a
+  new wrong answer even though it is not a regression of a row the baseline answered right.
+- mfd-007 **abstain (retrieval)**: the second fact's file is not among the 3 retrieved (an
+  unrelated arXiv paper ranked for the "gate code" segment); the reader honestly said none.
+- mfd-008 **abstain (verification by design)**: both dates retrieved and quoted correctly; the
+  model asked the safe calculator for `days_between(2025-05-02, 2026-11-28)` — the ticket-281 AST
+  is numbers-only and vetoes the call, so the row is an honest miss.
+- mfd-011 **abstain (retrieval + verification)**: a two-paper hop; only one of the two papers was
+  retrieved, and the answer's acronym (the 300-series volume name) is not in the retrieved text, so
+  the ticket-281 acronym check vetoes it.
+- mfd-013 **abstain (reader)**: both files retrieved, but the reader could not lift the recording
+  date and said none.
+
+**Arm B**: safe but below the bar. Zero wrong answers, both decoys refused, the three-call budget
+is hard (a fourth call does not exist) and the verification caught one ungrounded calc
+(mfd-016, `calc_operand_absent`) instead of answering it. Accuracy is 4/16 — the structural limit
+is the budget: with two tool calls available before the answer, every row must spend them
+perfectly (find the second file, read it, answer), and the relay model re-searches or mis-resolves
+file names often enough that 12 of 16 rows exhaust the budget. The ticket's fallback applies:
+**ship arm A; arm B stays behind its flag as the measured alternative** (a larger call budget is a
+follow-up decision, not made here).
+
+### Adoption verdict
+
+- **Arm A**: 11/16 ≥ the 8/16 bar; 0 wrong on decoys; 1 wrong answer overall (mfd-005, reader
+  direction flip on a row the baseline abstained). Meets two of the three acceptance criteria
+  outright; the third ("0 new wrong answers versus baseline") is missed by exactly that one row.
+  Adoption is the owner's call: the mechanism behind the one wrong answer is a reader error with
+  the verification doing its job (quotes and calc were in fact correct — the direction flip is
+  outside the guard's reach), and the 4 abstains are honest misses, 2 of them retrieval shortfalls.
+- **Arm B**: does not meet the 8/16 accuracy bar (4/16) at the three-call budget. Safe on every
+  other criterion. Not recommended for adoption at this budget.
+- Flag-off regression: none — the flags-off path is pinned byte-identical by the offline tests
+  (`pipeline/tests/test_multifile_349.py`: the flag-off contract incl. call counts and content;
+  `test_doc_narration_290.py` updated to the same effect). The two pipeline test failures present
+  on `exp/h349` HEAD before this ticket (`test_docs_first_routing.py::test_docs_miss_fallthrough_is_logged`,
+  `test_docs_wiring.py::test_relative_corpus_baby_onit_resolves_to_repo_root`) are environment
+  failures, unchanged by this work.
+- Paid runs recommended after the owner's permission: re-measure arm A on the blind sealed
+  multi-file set (18 docs-only rows) with the production-class reader, and one Gemini wholedoc
+  pass on the same dev set for the reader-direction check on mfd-005-style rows. Estimate at the
+  ticket-334 ledger prices ($0.30/M in, $2.50/M out) from arm A's measured geometry (566.7k
+  tokens in / 2.3k out for 18 rows on this corpus ≈ 31.5k in per row): each 18-row Gemini
+  wholedoc pass ≈ **$0.18** (≈ $0.17 input + ≈ $0.01 output); the Qwen judge stays free.
+  Both recommended passes together ≈ **$0.36**, comfortably under the ticket-334 default caps.
+
+## Multi-file revision (ticket 367)
+
+Ticket 349 shipped arm A (multi-file wholedoc context, `DOC_MULTIFILE`) at 11/16
+right on the dev set, with 3.73x the flag-off baseline's input tokens (566,679),
+a max row of 20.6 s, one wrong answer (mfd-005, a reader direction flip) and
+four abstains (mfd-007, 008, 011, 013). Ticket 367 made the reader fast and
+correct: bounded page windows per question segment instead of whole files, the
+comparison direction decided in code instead of by the reader, and date
+arithmetic (`days_between` / `years_between`) in the ticket-281 safe AST
+calculator with quote-grounded date operands.
+
+### The three changes
+
+1. **Page windows per segment.** Each question segment (and the overall question)
+   now takes its top-ranked file through `DbIndex.doc_window_context`: a file
+   smaller than the per-file cap (12,000 chars) stays whole; a bigger one keeps
+   a contiguous window of its best pages (IDF-weighted term matches, each with
+   its neighbours, budget-capped). A paginated file's first two pages (the
+   abstract/lead pages, where a paper's headline numbers sit) are always in the
+   window; a page-less file (HTML/wiki/notes) gets the same treatment at chunk
+   level - the file's own chunks scored by the query's term hits, best chunks
+   with their neighbours - instead of a fixed prefix, which cut file tails. The
+   merge keeps at most 4 files / 50,000 chars total (tuned up from 3/30k on the
+   dev set: the 3-file cap dropped the needed file on rows whose merge order put
+   it fourth). Caps live in `voice_pipeline/doc_reader.py`
+   (`MULTIFILE_PER_FILE_CHARS` / `MULTIFILE_TOTAL_CHARS` / `MULTIFILE_MAX_FILES`);
+   the production `doc_context` MCP tool takes an opt-in `per_file_max_chars`
+   (default 0 = the flag-off behaviour, unchanged).
+2. **Comparison direction in code.** For comparison questions (older/younger,
+   larger/smaller, earlier/later, more/fewer, higher/lower, ...), the reader
+   returns the two operands (entity + value + the verbatim quote in the file
+   that backs it) plus the comparison kind in its JSON reply; the code resolves
+   the winner and the difference and OVERRIDES the spoken answer
+   ("Anders Grubb is older, by about 10 years (1944 versus March 13, 1954).").
+   No extra model call; the direction is deterministic. Any broken comparison
+   (missing operand, value not in its quote, type mismatch, tie, zero difference,
+   inverted chart rank) is a refusal, never a guess. A ratio/amount question
+   ("How many times bigger...") asks for a quantity the calc computes, so on
+   those a missing comparison object is a passthrough, not a veto.
+3. **Date arithmetic in the safe calculator.** `parse_date` (ISO, "26 February
+   1962", "March 13, 1948", bare year, invalid dates rejected) and
+   `days_between(a, b)` / `years_between(a, b)` in the ticket-281 AST calc
+   (exactly two constant date/year args; every other expression shape still
+   rejected). New veto `date_operand_absent`: a date the calc uses must appear
+   in the verified quotes (year, and day + month when given). Number words
+   ("number nine") parse and are quote-backed in words.
+
+### Results (dev set, 18 rows, Qwen relay, 2026-12-03)
+
+| | flag-off baseline | 349 arm A (whole files) | 367 arm A (windows) |
+|---|---|---|---|
+| right (of 16 answerable) | 2/16 | 11/16 | **12/16** |
+| wrong | 0 | 1 (mfd-005) | **0** |
+| abstained | 14 | 4 (007/008/011/013) | 4 (002/007/011/013) |
+| decoys | 2/2 | 2/2 | 2/2 |
+| tokens in (total) | 151,761 | 566,679 (3.73x) | **146,035 (0.96x)** |
+| seconds p50 / max | 2.3 / 6.8 | 4.6 / 20.6 | **3.2 / 7.3** |
+
+Per-row gate (no row above 6x its flag-off tokens): 17/18 - the one over is
+mfd-007 (7.08x), the unanswerable row whose evidence files were never ingested.
+Flag-off re-run at HEAD: 151,785 tokens (the 24-token delta is the preflight
+call; content unchanged) - the flag-off path is unaffected.
+
+Fixed versus 349: **mfd-005** (direction in code, spoken above) and **mfd-008**
+(`days_between("2 May 2025", "28 November 2026")` = 575, quote-grounded).
+The only regression is **mfd-002** (right -> abstain): the relay put an ellipsis
+inside an otherwise correct quote and the verbatim check vetoed it - model-side
+variance, verification doing its job. mfd-007/011/013 remain honest misses
+(missing corpus evidence / acronym absent from retrieved text / the reader
+cannot lift the date).
+
+Tests: `pipeline/tests/test_multifile_349.py` 73 passed (window caps/neighbours/
+small-files-whole, the full comparison-word polarity matrix, ties and every
+broken-shape refusal, date parsing incl. invalid forms, `days_between` in the
+safe calc, ratio passthrough, decoys still refused); `tests/test_multifile_349.py`
+(root) 15 passed; ruff clean.

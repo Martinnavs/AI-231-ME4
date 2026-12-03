@@ -1087,6 +1087,19 @@ def record_from_result(
         value = getattr(res, field, None)
         if value is not None:
             rec[field] = value
+    # ticket 349: the multi-file results cite more than one file - the lane's full
+    # source list rides on the row too (``file`` above is the first citation only)
+    sources = getattr(res, "sources", None)
+    if sources:
+        rec["sources"] = [str(s) for s in sources]
+    # ticket 349: the dev-set row's own kind and the arm flags ride on the run row
+    # (the run file is self-describing: which arm answered which kind of question)
+    if "kind" in row:
+        rec["kind"] = str(row["kind"])
+    if "flags" in row:
+        # the values keep their own types (the booleans stay booleans; the arm's
+        # NAME is a string - bool("armB") would turn it into True)
+        rec["flags"] = {str(k): v for k, v in dict(row["flags"]).items()}
     if lane_mode == "wholedoc":
         # ticket 290: the wholedoc row additionally carries the answer time
         # (t_answer_s, the measured turn time - seconds above stays) and the
