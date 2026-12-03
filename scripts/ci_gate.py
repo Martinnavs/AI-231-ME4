@@ -2434,9 +2434,14 @@ def _make_default_ask_fn(
             str(r[0])
             for r in conn.execute("SELECT rel_key FROM files WHERE status = 'ok' ORDER BY rel_key")
         ]
-        cards = {
-            str(r[0]): str(r[1]) for r in conn.execute("SELECT rel_key, card_text FROM file_cards")
-        }
+        cards: dict[str, dict[str, Any]] = {}
+        for rel_key, card_text in conn.execute("SELECT rel_key, card_text FROM file_cards"):
+            try:
+                parsed = json.loads(card_text)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(parsed, dict):
+                cards[str(rel_key)] = parsed
     finally:
         conn.close()
 
