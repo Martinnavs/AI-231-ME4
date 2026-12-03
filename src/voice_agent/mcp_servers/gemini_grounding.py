@@ -90,6 +90,10 @@ class Grounded:
     seconds: float
     sources: list[tuple[str, str]] = field(default_factory=list)  # (title, uri) of each page
     lead: int = 0  # index in `sources` of the page behind the answer's first claim
+    # ticket 350 provenance: the provider that answered ("gemini", or "openrouter" when the
+    # failover with the web plugin answered; the ledger marks it and does not count its
+    # searches against the Google monthly cap, which they are not billed to)
+    provider: str = "gemini"
 
 
 def load_key() -> str | None:
@@ -101,6 +105,152 @@ def load_key() -> str | None:
         return "".join(KEY_FILE.read_text().split()) or None
     except OSError:
         return None
+
+
+# --- ticket 350: OpenRouter failover for the web answer -------------------------------------
+#
+# When Gemini is down (402/429/5xx/quota/transport), the web answer fails over to OpenRouter
+# with the SAME model and its `web` plugin, returning the same Grounded shape. The MCP web
+# server runs in its own venv (no voice_pipeline on the path), so the flags and the key
+# convention are re-read here instead of importing the shared provider_failover module; the
+# two read the same environment and the same key file.
+
+
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_MODEL = "google/gemini-3.1-flash-lite"
+OPENROUTER_KEY_FILE = Path(
+    os.environ.get(
+        "OPENROUTER_KEY_FILE", str(Path.home() / ".secrets" / "openrouter" / "api-key.txt")
+    )
+)
+_FAILOVER_OFF = frozenset(["0", "false", "off", "no"])
+_FAILOVER_ON = frozenset(["1", "true", "on", "yes"])
+
+
+def load_openrouter_key() -> str | None:
+    """The OpenRouter key from ~/.secrets (never printed or logged), or None when missing.
+    Read lazily: only a lookup that actually fails over reads it."""
+    try:
+        return "".join(OPENROUTER_KEY_FILE.read_text().split()) or None
+    except OSError:
+        return None
+
+
+def failover_enabled() -> bool:
+    """PROVIDER_FAILOVER (default on). Off: no OpenRouter call is ever made; the lookup keeps
+    its existing fall-back (Tavily, then Wikipedia)."""
+    return os.environ.get("PROVIDER_FAILOVER", "1").strip().lower() not in _FAILOVER_OFF
+
+
+def failover_cooldown_s() -> float:
+    """PROVIDER_FAILOVER_COOLDOWN_S (default 300): stick to OpenRouter after a failover so the
+    failed Gemini call is not paid again on every lookup."""
+    try:
+        return max(0.0, float(os.environ.get("PROVIDER_FAILOVER_COOLDOWN_S", "") or 300.0))
+    except ValueError:
+        return 300.0
+
+
+def forced_gemini_fail() -> bool:
+    """FORCE_GEMINI_FAIL (the live failover test): `ask` fails with a synthetic 402 before any
+    network call, so the OpenRouter web path is exercised live without Gemini."""
+    return os.environ.get("FORCE_GEMINI_FAIL", "").strip().lower() in _FAILOVER_ON
+
+
+_QUOTA_BILLING_RE = re.compile(
+    r"quota|billing|resource[_\s]?exhausted|credit|payment|insufficient|unpaid|exhausted",
+    re.IGNORECASE,
+)
+
+
+def is_provider_error(exc: BaseException | None) -> bool:
+    """True for the failures a provider outage leaves behind (ticket 350): a transport
+    timeout, a transport connect/read error, HTTP 402/429/5xx, or a 4xx whose message is a
+    quota/billing refusal. A 400 bad request is the caller's own error and never fails over
+    (failing over would only pay for a second failure)."""
+    if exc is None:
+        return False
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        if code in (402, 429) or 500 <= code < 600:
+            return True
+        return bool(_QUOTA_BILLING_RE.search(str(exc)))
+    # httpx.TimeoutError / ConnectError / ReadError are httpx.HTTPError; asyncio.TimeoutError
+    # is TimeoutError
+    return isinstance(exc, (httpx.HTTPError, TimeoutError))
+
+
+def parse_openrouter(data: dict[str, Any]) -> tuple[str, list[tuple[str, str]], int | None]:
+    """(text, [(title, uri)] citations, tokens) of an OpenRouter chat-completions reply. The
+    `web` plugin's citations ride in `message.annotations` as url_citation entries; without
+    them the answer still stands (the pages are just not named)."""
+    choices = data.get("choices") or []
+    message = choices[0].get("message") if choices else None
+    text = plain(str(message.get("content") or "")) if isinstance(message, dict) else ""
+    sources: list[tuple[str, str]] = []
+    if isinstance(message, dict):
+        for annotation in message.get("annotations") or []:
+            if not isinstance(annotation, dict):
+                continue
+            nested = annotation.get("url_citation")
+            citation = nested if isinstance(nested, dict) else annotation
+            uri = str(citation.get("url") or "")
+            if not uri:
+                continue
+            title = str(citation.get("title") or uri)
+            if (title, uri) not in sources:
+                sources.append((title, uri))
+    tokens = (data.get("usage") or {}).get("total_tokens")
+    return text, sources, (int(tokens) if isinstance(tokens, int) else None)
+
+
+async def ask_openrouter(
+    http: httpx.AsyncClient,
+    query: str,
+    key: str,
+    now: Callable[[], datetime] = lambda: datetime.now(ZoneInfo(TIMEZONE)),
+    research: bool = False,
+    place: str = DEFAULT_PLACE,
+    force: bool = False,
+) -> Grounded | None:
+    """The OpenRouter failover of `ask`: the SAME model with the web plugin, the SAME prompt
+    (`request_body`), the same result shape. `searches` is 1 when it answered (the plugin did
+    the searching, so the answer is web-verified as a searched Gemini one is); it is NOT a
+    Google search and does not count against the Google monthly cap - the ledger marks the
+    provenance (`provider`) and bills the call by its tokens. `None` when it gave no text;
+    network and HTTP errors are raised for the caller (like `ask`)."""
+    body = request_body(query, f"{now():%A, %B %-d, %Y}", place, research, force)
+    system = body["systemInstruction"]["parts"][0]["text"]
+    payload = {
+        "model": OPENROUTER_MODEL,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": query},
+        ],
+        "plugins": [{"id": "web"}],
+        "max_tokens": 1024,
+        "reasoning": {"effort": "low"},
+        "usage": {"include": True},
+    }
+    started = time.perf_counter()
+    response = await http.post(
+        OPENROUTER_URL, json=payload, headers={"Authorization": f"Bearer {key}"}
+    )
+    response.raise_for_status()
+    data = response.json()
+    text, sources, tokens = parse_openrouter(data)
+    if not text:
+        return None
+    return Grounded(
+        text,
+        1,
+        [t for t, _ in sources],
+        tokens,
+        time.perf_counter() - started,
+        sources,
+        0,
+        provider="openrouter",
+    )
 
 
 def plain(text: str) -> str:
@@ -470,7 +620,16 @@ async def ask(
 ) -> Grounded | None:
     """Gemini's grounded answer to `query`, or None when it gave no text. `force` adds the
     instruction to search first (the retry of a changeable question that was answered from
-    memory). Network and HTTP errors are raised (httpx.HTTPError) for the caller to fall back on."""
+    memory). Network and HTTP errors are raised (httpx.HTTPError) for the caller to fall back on.
+    FORCE_GEMINI_FAIL=1 fails the call with a synthetic 402 before any network call (the live
+    failover test)."""
+    if forced_gemini_fail():
+        request = httpx.Request("POST", GEMINI_URL)
+        raise httpx.HTTPStatusError(
+            "forced by FORCE_GEMINI_FAIL=1",
+            request=request,
+            response=httpx.Response(402, request=request),
+        )
     body = request_body(query, f"{now():%A, %B %-d, %Y}", place, research, force)
     started = time.perf_counter()
     response = await http.post(GEMINI_URL, json=body, headers={"x-goog-api-key": key})
@@ -507,8 +666,14 @@ class Ledger:
     def add(
         self, grounded: Grounded, query: str = "", forced: bool = False, check: str = ""
     ) -> None:
-        self.searches += grounded.searches
-        extra: dict[str, Any] = {"query": query[:200]} if query else {}
+        # ticket 350 provenance: a non-Google provider's web searches are logged with the
+        # answer but do NOT count against the Google monthly cap - they are not billed to
+        # Google (the row's tokens carry the OpenRouter cost)
+        if grounded.provider == "gemini":
+            self.searches += grounded.searches
+        extra: dict[str, Any] = {"provider": grounded.provider}
+        if query:
+            extra["query"] = query[:200]
         if check:
             extra["check"] = check
         if forced:

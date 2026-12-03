@@ -734,4 +734,10 @@ async def gemini_request(
         )
         return reply.text or ""
 
-    return request
+    # ticket 350: provider failover (plain-text lane: no response_format, the reply comes
+    # back untouched). Identical call when Gemini answers; PROVIDER_FAILOVER=off: unchanged.
+    from voice_pipeline import provider_failover
+
+    if not provider_failover.enabled():
+        return request
+    return provider_failover.wrap(request, json_reply=False, tag="doc-answer")

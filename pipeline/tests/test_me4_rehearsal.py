@@ -160,7 +160,7 @@ def test_prepare_corpus_drops_the_zip_for_the_server_to_extract(tmp_path: Path) 
     assert [p.name for p in corpus.iterdir()] == ["t.zip"]
 
 
-def test_live_mode_fake_request_and_reply(tmp_path: Path) -> None:
+def test_live_mode_fake_request_and_reply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write_questions(tmp_path / "q.jsonl", ROWS)
     ledger = tmp_path / "ledger.json"
 
@@ -170,7 +170,7 @@ def test_live_mode_fake_request_and_reply(tmp_path: Path) -> None:
 
         return _req
 
-    rh.doc_answer.gemini_request = _fake_gemini
+    monkeypatch.setattr(rh.doc_answer, "gemini_request", _fake_gemini)
     argv = [
         "--zip", str(_make_zip(tmp_path / "t.zip")),
         "--corpus", str(tmp_path / "corpus"),
@@ -185,7 +185,9 @@ def test_live_mode_fake_request_and_reply(tmp_path: Path) -> None:
     assert "spend" in data and "stopped" not in data
 
 
-def test_live_budget_cap_stops_before_calls(tmp_path: Path) -> None:
+def test_live_budget_cap_stops_before_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _write_questions(tmp_path / "q.jsonl", ROWS)
     ledger = tmp_path / "ledger2.json"
     called = [False]
@@ -197,7 +199,7 @@ def test_live_budget_cap_stops_before_calls(tmp_path: Path) -> None:
 
         return _req
 
-    rh.doc_answer.gemini_request = _fake_gemini
+    monkeypatch.setattr(rh.doc_answer, "gemini_request", _fake_gemini)
     argv = [
         "--zip", str(_make_zip(tmp_path / "t.zip")),
         "--corpus", str(tmp_path / "corpus2"),
