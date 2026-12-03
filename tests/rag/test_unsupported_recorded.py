@@ -77,8 +77,8 @@ def test_unsupported_recorded_junk_ignored(tmp_path: Path) -> None:
         src,
         {
             "c.md": MD_TEXT,
-            "a.json": '{"alpha": 1, "beta": 2}\n',
-            "b.odt": b"odt placeholder payload",
+            "a.bin": b"\x00\x01\x02\x03binary payload",
+            "b.xyz": b"\xff\xfe\x00\x01binary payload",
             ".DS_Store": b"\x00\x01\x02\x03",
         },
     )
@@ -87,9 +87,9 @@ def test_unsupported_recorded_junk_ignored(tmp_path: Path) -> None:
 
     files = _read_files(db)
     # .DS_Store is junk: not recorded at all. Exactly 2 unsupported rows.
-    assert set(files) == {"c.md", "a.json", "b.odt"}
+    assert set(files) == {"c.md", "a.bin", "b.xyz"}
 
-    for name, ext in (("a.json", ".json"), ("b.odt", ".odt")):
+    for name, ext in (("a.bin", ".bin"), ("b.xyz", ".xyz")):
         row = files[name]
         assert row["status"] == "unsupported"
         assert ext in (row["error"] or "")
@@ -100,8 +100,8 @@ def test_unsupported_recorded_junk_ignored(tmp_path: Path) -> None:
     assert files["c.md"]["status"] == "ok"
     assert int(files["c.md"]["n_chunks"]) >= 1
     # Unsupported files must not produce chunks.
-    assert _chunk_count_for(db, "a.json") == 0
-    assert _chunk_count_for(db, "b.odt") == 0
+    assert _chunk_count_for(db, "a.bin") == 0
+    assert _chunk_count_for(db, "b.xyz") == 0
     # All chunks belong to the supported file.
     assert {chunk[0] for chunk in _read_chunks(db)} == {"c.md"}
 
@@ -115,7 +115,7 @@ def test_supported_chunks_identical_to_alone(tmp_path: Path) -> None:
     chunks_before = _read_chunks(db)
     assert chunks_before
 
-    _write_folder(src, {"a.json": "{}\n", "b.odt": b"odt placeholder payload"})
+    _write_folder(src, {"a.bin": b"\x00\x01binary", "b.xyz": b"\xff\xfebinary"})
     ingest(src, db)
     chunks_after = _read_chunks(db)
 
@@ -131,8 +131,8 @@ def test_reingest_idempotent(tmp_path: Path) -> None:
         src,
         {
             "c.md": MD_TEXT,
-            "a.json": '{"alpha": 1}\n',
-            "b.odt": b"odt placeholder payload",
+            "a.bin": b"\x00\x01\x02\x03binary payload",
+            "b.xyz": b"\xff\xfe\x00\x01binary payload",
             ".DS_Store": b"\x00\x01",
         },
     )
@@ -148,8 +148,8 @@ def test_reingest_idempotent(tmp_path: Path) -> None:
 
     assert files_second == files_first
     assert chunks_second == chunks_first
-    assert files_second["a.json"]["status"] == "unsupported"
-    assert files_second["b.odt"]["status"] == "unsupported"
+    assert files_second["a.bin"]["status"] == "unsupported"
+    assert files_second["b.xyz"]["status"] == "unsupported"
     assert ".DS_Store" not in files_second
 
 
@@ -210,8 +210,8 @@ def test_docs_status_lists_unsupported(tmp_path: Path) -> None:
         src,
         {
             "c.md": MD_TEXT,
-            "a.json": '{"alpha": 1}\n',
-            "b.odt": b"odt placeholder payload",
+            "a.bin": b"\x00\x01\x02\x03binary payload",
+            "b.xyz": b"\xff\xfe\x00\x01binary payload",
             ".DS_Store": b"\x00\x01",
         },
     )
@@ -220,14 +220,14 @@ def test_docs_status_lists_unsupported(tmp_path: Path) -> None:
 
     status = asyncio.run(_docs_status(src, db))
     by_name = {entry["name"]: entry for entry in status["files"]}
-    assert set(by_name) == {"c.md", "a.json", "b.odt"}
-    assert by_name["a.json"]["status"] == "unsupported"
-    assert by_name["b.odt"]["status"] == "unsupported"
+    assert set(by_name) == {"c.md", "a.bin", "b.xyz"}
+    assert by_name["a.bin"]["status"] == "unsupported"
+    assert by_name["b.xyz"]["status"] == "unsupported"
     assert ".DS_Store" not in by_name
 
     failures = {entry["name"]: entry for entry in status["failures"]}
-    assert set(failures) == {"a.json", "b.odt"}
-    assert failures["a.json"]["status"] == "unsupported"
-    assert ".json" in failures["a.json"]["reason"]
-    assert ".odt" in failures["b.odt"]["reason"]
+    assert set(failures) == {"a.bin", "b.xyz"}
+    assert failures["a.bin"]["status"] == "unsupported"
+    assert ".bin" in failures["a.bin"]["reason"]
+    assert ".xyz" in failures["b.xyz"]["reason"]
     assert "c.md" not in failures

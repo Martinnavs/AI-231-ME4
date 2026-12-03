@@ -66,6 +66,11 @@ _VALID_CONVERTERS_BY_FORMAT: dict[str, frozenset[str]] = {
     "xls": frozenset({"direct"}),
     "doc": frozenset({"direct"}),
     "ppt": frozenset({"direct"}),
+    "odt": frozenset({"direct"}),
+    "ods": frozenset({"direct"}),
+    "odp": frozenset({"direct"}),
+    "json": frozenset({"direct"}),
+    "eml": frozenset({"direct"}),
     "tsv": frozenset({"legacy", "identity"}),
     "log": frozenset({"legacy", "identity"}),
     "ini": frozenset({"legacy", "identity"}),
@@ -88,6 +93,11 @@ CANONICAL_CONVERTERS: dict[str, str] = {
     "xls": "direct",
     "doc": "direct",
     "ppt": "direct",
+    "odt": "direct",
+    "ods": "direct",
+    "odp": "direct",
+    "json": "direct",
+    "eml": "direct",
     "tsv": "legacy",
     "log": "legacy",
     "ini": "legacy",
@@ -119,6 +129,11 @@ SUPPORTED_EXTENSIONS = frozenset(
         ".conf",
         ".doc",
         ".ppt",
+        ".odt",
+        ".ods",
+        ".odp",
+        ".json",
+        ".eml",
         ".png",
         ".jpg",
         ".jpeg",
@@ -1902,7 +1917,7 @@ def chunk_canonical(
     for unit in units:
         if kind == "pdf":
             specs.append(("", unit.page, None, None, unit.body))
-        elif kind == "pptx":
+        elif kind in ("pptx", "odp"):
             slide_prefix = f"Slide {unit.slide}" if unit.slide is not None else ""
             md_sections = split_markdown_sections(unit.body)
             if not md_sections and unit.body.strip():
@@ -1915,10 +1930,10 @@ def chunk_canonical(
                     if not section:  # ticket 283: first non-empty slide line
                         section = _first_line_title(body)
                 specs.append((section, unit.page, unit.slide, None, body))
-        elif kind in ("xlsx", "xls"):
+        elif kind in ("xlsx", "xls", "ods"):
             section = f"Sheet {unit.sheet}"[:MAX_SECTION_PATH_CHARS] if unit.sheet else ""
             specs.append((section, unit.page, None, unit.sheet, unit.body))
-        elif kind in ("md", "docx", "html", "epub", "rtf"):
+        elif kind in ("md", "docx", "html", "epub", "rtf", "odt"):
             max_level = 9 if kind == "docx" else 6
             for section, body in split_markdown_sections(unit.body, max_heading_level=max_level):
                 specs.append((section, unit.page, unit.slide, unit.sheet, body))
@@ -2047,11 +2062,16 @@ INPROCESS_MAX_BYTES = 16 * 1024 * 1024  # 16 MiB cap for in-process conversion
 
 def _should_use_inprocess(kind: str, raw_bytes: bytes) -> bool:
     """Return True when in-process conversion is preferred for *kind*."""
-    return (
-        kind in {"pptx", "xlsx", "html"}
-        and len(raw_bytes) <= INPROCESS_MAX_BYTES
-        and os.environ.get("VOICE_AGENT_RAG_CONVERT_ISOLATION") != "always"
-    )
+    if os.environ.get("VOICE_AGENT_RAG_CONVERT_ISOLATION") == "always":
+        return False
+    if kind in {"pptx", "xlsx", "html"}:
+        return len(raw_bytes) <= INPROCESS_MAX_BYTES
+    # ticket 369: the ODF/JSON/EML readers are stdlib-only with zipguard and
+    # size bounds, so they have no third-party crash surface and are safe to
+    # run in-process at the same cap as the office readers.
+    if kind in {"odt", "ods", "odp", "json", "eml"}:
+        return len(raw_bytes) <= INPROCESS_MAX_BYTES
+    return False
 
 
 def _direct_import_blocked(kind: str) -> str | None:
@@ -2133,6 +2153,12 @@ def _canonical_cache_key_for(file_sha256: str, kind: str, mode: str) -> str:
             converter_id, converter_version = "direct-striprtf", _package_version("striprtf")
         elif kind == "xls":
             converter_id, converter_version = "direct-xlrd", _package_version("xlrd")
+        elif kind in ("odt", "ods", "odp"):
+            converter_id, converter_version = "direct-odf", "1.0"
+        elif kind == "json":
+            converter_id, converter_version = "direct-json", "1.0"
+        elif kind == "eml":
+            converter_id, converter_version = "direct-eml", "1.0"
         else:
             raise ValueError(f"unexpected direct format: {kind!r}")
         if kind in ("xlsx", "xls") and readers._table_headers_mode() == "stack":
@@ -2160,6 +2186,11 @@ _DIRECT_LABEL_PREFIX_BY_KIND: dict[str, str] = {
     "epub": "direct-lxml-",
     "rtf": "direct-striprtf-",
     "xls": "direct-xlrd-",
+    "odt": "direct-odf-",
+    "ods": "direct-odf-",
+    "odp": "direct-odf-",
+    "json": "direct-json-",
+    "eml": "direct-eml-",
 }
 
 
@@ -2204,10 +2235,10 @@ def _has_valid_cache_markers(body: str, *, kind: str) -> bool:
         if kind == "pdf":
             if key != "page" or int(val) < 1:
                 return False
-        elif kind == "pptx":
+        elif kind in ("pptx", "odp"):
             if key != "slide" or int(val) < 1:
                 return False
-        elif kind in ("xlsx", "xls"):
+        elif kind in ("xlsx", "xls", "ods"):
             if key != "sheet" or not val or val != canonical.clean_sheet_name(val):
                 return False
         else:

@@ -517,7 +517,7 @@ def postprocess_markdown(md: str, *, kind: str) -> PostprocessResult:
             i += 1
             continue
 
-        if kind == "pptx":
+        if kind in ("pptx", "odp"):
             slide_num = _parse_pptx_slide_number(line, expected=last_slide + 1)
             if slide_num is not None:
                 entries.append(("slide", False, str(slide_num)))
@@ -525,7 +525,7 @@ def postprocess_markdown(md: str, *, kind: str) -> PostprocessResult:
                 i += 1
                 continue
 
-        if kind in ("xlsx", "xls") and line.startswith("## "):
+        if kind in ("xlsx", "xls", "ods") and line.startswith("## "):
             cleaned_sheet = clean_sheet_name(line[3:])
             if cleaned_sheet:
                 entries.append(("sheet", False, cleaned_sheet))
@@ -551,11 +551,11 @@ def postprocess_markdown(md: str, *, kind: str) -> PostprocessResult:
                         or "|" not in row_line
                         or r_char is not None
                         or (
-                            kind == "pptx"
+                            kind in ("pptx", "odp")
                             and _parse_pptx_slide_number(row_line, expected=last_slide + 1)
                             is not None
                         )
-                        or (kind in ("xlsx", "xls") and row_line.startswith("## "))
+                        or (kind in ("xlsx", "xls", "ods") and row_line.startswith("## "))
                     ):
                         break
                     row_cells = _split_pipe_row(row_line)

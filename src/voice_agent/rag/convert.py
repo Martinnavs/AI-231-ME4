@@ -20,7 +20,9 @@ from typing import Any
 from voice_agent.rag import canonical, zipguard
 
 SUPPORTED_MARKITDOWN_KINDS = frozenset({"pptx", "xlsx", "html", "epub", "pdf", "docx"})
-SUPPORTED_DIRECT_KINDS = frozenset({"xlsx", "pptx", "html", "epub", "rtf", "xls"})
+SUPPORTED_DIRECT_KINDS = frozenset(
+    {"xlsx", "pptx", "html", "epub", "rtf", "xls", "odt", "ods", "odp", "json", "eml"}
+)
 ZIP_PREFLIGHT_KINDS = frozenset({"pptx", "xlsx", "epub"})
 _ALLOWED_ENGINES = frozenset({"markitdown", "direct"})
 _ALLOWED_CHILD_ENV_VARS = ("PATH", "HOME", "LANG", "LC_ALL", "VOICE_AGENT_RAG_TABLE_HEADERS")
@@ -381,7 +383,11 @@ def convert_with_markitdown(raw_bytes: bytes, kind: str) -> ConvertResult:
 
 
 def convert_with_direct(raw_bytes: bytes, kind: str) -> ConvertResult:
-    """Convert XLSX, PPTX, HTML, or EPUB bytes using pure-Python direct readers."""
+    """Convert XLSX, PPTX, HTML, EPUB, ODF, JSON, or EML bytes with direct readers.
+
+    The ODF/JSON/EML readers (ticket 369) are stdlib-only; the ODF readers
+    preflight their zip archive inside the reader (like ``read_epub``).
+    """
     norm_kind = _normalize_kind(kind)
     if norm_kind not in SUPPORTED_DIRECT_KINDS:
         return ConvertResult(
@@ -416,6 +422,16 @@ def convert_with_direct(raw_bytes: bytes, kind: str) -> ConvertResult:
             reader_res = readers.read_rtf(raw_bytes)
         elif norm_kind == "xls":
             reader_res = readers.read_xls(raw_bytes)
+        elif norm_kind == "odt":
+            reader_res = readers.read_odt(raw_bytes)
+        elif norm_kind == "ods":
+            reader_res = readers.read_ods(raw_bytes)
+        elif norm_kind == "odp":
+            reader_res = readers.read_odp(raw_bytes)
+        elif norm_kind == "json":
+            reader_res = readers.read_json_doc(raw_bytes)
+        elif norm_kind == "eml":
+            reader_res = readers.read_eml(raw_bytes)
         else:
             reader_res = readers.read_epub(raw_bytes)
     except Exception as exc:
