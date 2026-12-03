@@ -40,6 +40,7 @@ from voice_pipeline import (
     agent_tools,
     call_policy,
     compound,
+    doc_loop,
     doc_route,
     fast_path,
     net,
@@ -104,10 +105,12 @@ from voice_pipeline.doc_reader import (
     MULTIFILE_MAX_FILES,
     MULTIFILE_PER_FILE_CHARS,
     MULTIFILE_TOTAL_CHARS,
+    doc_loop_enabled,
     doc_multifile_enabled,
     merge_multifile_passages,
     multifile_segments,
     read_documents,
+    resolve_file_name,
 )
 from voice_pipeline.general import answer_general
 from voice_pipeline.hedge import HedgedAgent, HedgeGate, gated_tools
@@ -924,6 +927,7 @@ class AgentServer:
             return any(r.get("rel_key") == rel_key for r in rows)
 
         assert self.doc_json_request is not None
+        doc_request = self.doc_json_request  # narrowed for the closures below
         if DOC_LANE == "wholedoc":
             # ticket 280 (wholedoc T3): the whole-file single-call reader. Its context is
             # the doc_context MCP tool (DbIndex.doc_context: whole files with page markers,
@@ -947,22 +951,24 @@ class AgentServer:
             # prompt, so for everything the parser routes single-file the flag-on
             # path IS the flag-off path (flag off, or a single-file question:
             # byte-identical to the pre-349 wiring). The arm-B tool loop
-            # (DOC_TOOL_LOOP) ships in the bench wiring (scripts/bench_baselines.py);
-            # its production wiring is a follow-up decision. The legacy closures above
-            # stay the lane's.
-            mf = doc_multifile_enabled() and bool(
-                use_multifile(said, doc_route.cached_files(self))
-            )
+            # (DOC_TOOL_LOOP) ships in the bench wiring
+            # (scripts/bench_baselines.py). ticket 366: its PRODUCTION wiring
+            # ships too - but as a CASCADE behind the single pass (DOC_LOOP,
+            # default OFF), not a replacement: step 0 (read_documents below) is
+            # byte-identical, and only a step-0 miss with a loop-eligible intent
+            # kind runs the loop (voice_pipeline.doc_loop: at most three
+            # model-proposal steps + one answer step over the same MCP surface,
+            # the arm-A verified-quote guards, a stop without a verified answer
+            # returning the step-0 honest miss). Flag off: the cascade block in
+            # _work is dead code (doc_loop_enabled() False). The legacy closures
+            # above stay the lane's.
+            mf = doc_multifile_enabled() and bool(use_multifile(said, doc_route.cached_files(self)))
 
             async def _doc_ctx(q: str) -> list[dict[str, Any]]:
                 # ticket 367 stage 1: the arm-A context is BOUNDED per segment - the
                 # top file whole when small, else its best page window (the per-file
                 # and total caps live in doc_reader, shared with the bench wiring)
-                kwargs = (
-                    {"per_file_max_chars": MULTIFILE_PER_FILE_CHARS}
-                    if mf
-                    else {}
-                )
+                kwargs = {"per_file_max_chars": MULTIFILE_PER_FILE_CHARS} if mf else {}
                 raw = await self.call_tool("doc_context", {"query": q, **kwargs})
                 passages = passages_with_meta(raw)
                 if mf:
@@ -977,6 +983,85 @@ class AgentServer:
                     )
                 return passages
 
+            async def _loop_search(query: str) -> list[str]:
+                # the loop's search_files tool on the MCP surface: up to three file
+                # names via the routing-v2 chunk search (the same FTS5/IDF machinery
+                # doc_context ranks with)
+                try:
+                    raw = await self.call_tool(
+                        "search_docs", {"query": (query or "")[:2000], "top_k": 8}
+                    )
+                except Exception:
+                    return []
+                out: list[str] = []
+                for p in passages_with_meta(raw):
+                    src = str(p.get("source") or "")
+                    if src and src not in out:
+                        out.append(src)
+                    if len(out) >= doc_loop.LOOP_SEARCH_MAX_FILES:
+                        break
+                return out
+
+            async def _loop_read(file_: str, query: str) -> list[dict[str, Any]]:
+                # the loop's read_segments tool on the MCP surface: the arm-A
+                # per-segment window of the NAMED file (the doc_context per-file
+                # window under MULTIFILE_PER_FILE_CHARS); the query is anchored on
+                # the file's own name (the ranking's name channel) and re-tried
+                # unanchored when the anchor did not rank the file first
+                rel = resolve_file_name(str(file_ or ""), doc_route.cached_files(self))
+                if rel is None:
+                    return []
+                for q in (f"{rel} {(query or '')[:1500]}", rel):
+                    raw = await self.call_tool(
+                        "doc_context",
+                        {"query": q[:2000], "per_file_max_chars": MULTIFILE_PER_FILE_CHARS},
+                    )
+                    ps = passages_with_meta(raw)
+                    if ps and str(ps[0].get("source") or "") == rel:
+                        return ps
+                return []
+
+            progress_hook: Callable[[str, dict[str, Any]], None] | None = None
+            work_started = time.monotonic()
+
+            async def _work() -> DocResult:
+                # step 0: the single pass, byte-identical to the pre-366 wiring -
+                # including the ticket 290 contract that the progress kwarg is
+                # present ONLY when the narration hook exists
+                step0_extra: dict[str, Any] = {}
+                if progress_hook is not None:
+                    step0_extra["progress"] = progress_hook
+                res = await read_documents(
+                    said,
+                    context=_doc_ctx,
+                    request=doc_request,
+                    web=_web,
+                    file_names=doc_route.cached_files(self),
+                    card=self.file_card,
+                    now=now,
+                    budget_s=DOCS_TURN_BUDGET_S,
+                    multifile=mf,
+                    **step0_extra,
+                )
+                # ticket 366: the bounded loop as a CASCADE behind step 0 (the
+                # stop conditions and verified-quote guards live in doc_loop)
+                if doc_loop_enabled():
+                    res, _ = await doc_loop.cascade(
+                        said,
+                        res,
+                        context=_doc_ctx,
+                        request=doc_request,
+                        search_files=_loop_search,
+                        read_segments=_loop_read,
+                        file_names=doc_route.cached_files(self),
+                        card=self.file_card,
+                        now=now,
+                        budget_s=DOCS_TURN_BUDGET_S,
+                        elapsed_s=time.monotonic() - work_started,
+                        progress=progress_hook,
+                    )
+                return res
+
             if DOC_NARRATION and on_say is not None:
                 # ticket 290: honest step narration (doc_narration.py). The progress
                 # hook stamps each event with the turn's elapsed seconds; the "file"
@@ -988,18 +1073,8 @@ class AgentServer:
                 def _progress(kind: str, detail: dict[str, Any]) -> None:
                     events.put_nowait((round(time.perf_counter() - base, 3), kind, dict(detail)))
 
-                work = read_documents(
-                    said,
-                    context=_doc_ctx,
-                    request=self.doc_json_request,
-                    web=_web,
-                    file_names=doc_route.cached_files(self),
-                    card=self.file_card,
-                    now=now,
-                    budget_s=DOCS_TURN_BUDGET_S,
-                    progress=_progress,
-                    multifile=mf,
-                )
+                progress_hook = _progress
+                work = _work()
                 narrator = self._narrator
                 result = await narrator.run(work, on_say, events)
                 self._doc_narration = {
@@ -1008,17 +1083,7 @@ class AgentServer:
                     "t_answer_s": narrator.t_answer_s,
                 }
             else:
-                result = await read_documents(
-                    said,
-                    context=_doc_ctx,
-                    request=self.doc_json_request,
-                    web=_web,
-                    file_names=doc_route.cached_files(self),
-                    card=self.file_card,
-                    now=now,
-                    budget_s=DOCS_TURN_BUDGET_S,
-                    multifile=mf,
-                )
+                result = await _work()
         else:
             result = await ask_documents(
                 said,

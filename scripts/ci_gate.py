@@ -1567,6 +1567,7 @@ def build_questions_child_spec(
     model: str,
     base_url: str,
     limit: int | None,
+    strata: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Build the JSON spec handed to the pipeline-venv questions child (ticket 379)."""
     spec: dict[str, Any] = {
@@ -1587,6 +1588,7 @@ def build_questions_child_spec(
         "model": model,
         "base_url": base_url,
         "limit": limit,
+        "strata": [str(s) for s in strata] if strata is not None else None,
     }
     spec["spec_path"] = str(out_dir / "questions_child_spec.json")
     spec["result_path"] = str(out_dir / "questions_child_result.json")
@@ -1701,6 +1703,7 @@ def run_questions_child(spec_path: Path) -> int:
             model=str(spec.get("model") or DEFAULT_MODEL),
             base_url=str(spec.get("base_url") or DEFAULT_BASE_URL),
             limit=spec.get("limit"),
+            strata=spec.get("strata"),
         )
     except BaseException as exc:  # noqa: BLE001 - every child failure must reach the report
         tb = traceback.format_exc()
@@ -2175,6 +2178,36 @@ def _summarize_rows(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "p95_s": _percentile(latencies, 0.95),
         "tokens_in": sum(int(r.get("tokens_in") or 0) for r in rows),
         "tokens_out": sum(int(r.get("tokens_out") or 0) for r in rows),
+        # ticket 366: how many rows of this stratum entered the DOC_LOOP loop
+        # (the per-row ``loop`` trace is additive; flag-off rows carry None)
+        "loop_entered": sum(1 for r in rows if (r.get("loop") or {}).get("loop_entered")),
+    }
+
+
+def _loop_summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The ticket 366 loop summary over the scored rows (additive keys only):
+    how many rows the loop entered, the model-call steps histogram, the stop
+    reasons, and the extra wall-clock (p50/p95) of the entered rows."""
+    entered = [r for r in rows if (r.get("loop") or {}).get("loop_entered")]
+    steps: dict[int, int] = {}
+    stops: dict[str, int] = {}
+    extras: list[float] = []
+    for r in entered:
+        tr = r["loop"]
+        n = int(tr.get("loop_steps") or 0)
+        steps[n] = steps.get(n, 0) + 1
+        reason = str(tr.get("stop_reason") or "")
+        stops[reason] = stops.get(reason, 0) + 1
+        extras.append(float(tr.get("loop_s") or 0.0))
+    return {
+        "rows": len(rows),
+        "entered": len(entered),
+        "entered_ids": [str(r["id"]) for r in entered],
+        "verified": sum(1 for r in entered if str(r["loop"].get("stop_reason")) == "verified"),
+        "steps_histogram": {str(k): v for k, v in sorted(steps.items())},
+        "stop_reasons": dict(sorted(stops.items())),
+        "extra_p50_s": _percentile(extras, 0.50) if extras else None,
+        "extra_p95_s": _percentile(extras, 0.95) if extras else None,
     }
 
 
@@ -2223,8 +2256,14 @@ def compare_with_baseline(
                 {"id": rid, "stratum": c_row.get("stratum"), "baseline": b_v, "current": c_v}
             )
 
-    base_total_right = sum(1 for r in base_rows_list if r.get("verdict") == "right")
+    base_total_right = sum(
+        1 for r in base_rows_list if r.get("verdict") == "right" and str(r["id"]) in curr_by_id
+    )
     curr_total_right = sum(1 for r in scored_rows if r.get("verdict") == "right")
+    # ticket 366: the totals are compared over the rows the CURRENT run answered
+    # (the intersection with the baseline): a --limit / --strata run must not fail
+    # because rows outside its filter are absent, and a full run's intersection is
+    # the whole baseline set (the pre-366 behaviour)
     totals_dropped = curr_total_right < base_total_right
 
     passed = len(regressions) == 0 and len(decoy_regressions) == 0 and not totals_dropped
@@ -2433,8 +2472,16 @@ def _make_default_ask_fn(
     transport: Any | None = None,
     gemini_inner_request: Any | None = None,
     multifile: bool = False,
+    doc_loop: bool = False,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
-    """Build real-lane or transport-backed ask_fn(row) -> result dict."""
+    """Build real-lane or transport-backed ask_fn(row) -> result dict.
+
+    ``doc_loop`` (ticket 366): the DOC_LOOP flag - the wholedoc lane then runs
+    the bounded agentic loop as a CASCADE behind the single pass (step 0 is
+    unchanged; only a step-0 miss with a loop-eligible intent kind enters the
+    loop). The per-row result dict then carries the additive ``loop`` trace
+    (loop_entered / loop_steps / stop_reason / loop_s / calls).
+    """
     from voice_agent.rag.dbindex import DbIndex
 
     guard: dict[str, Any] = {"refused": False, "in": 0, "out": 0, "calls": 0}
@@ -2478,6 +2525,16 @@ def _make_default_ask_fn(
     from voice_pipeline.doc_answer import passages_with_meta
     from voice_pipeline.doc_reader import read_documents
     from voice_pipeline.intent_parser import use_multifile
+
+    loop_search: Callable[[str], Awaitable[Sequence[str]]] | None = None
+    loop_read: Callable[[str, str], Awaitable[Sequence[Mapping[str, Any]]]] | None = None
+    if doc_loop and lane == "wholedoc":
+        # ticket 366: the loop tools over the EXISTING index (the same wiring
+        # the bench uses; no new retrieval engine). Default off: both None and
+        # the ask_fn below is byte-identical to the pre-366 path.
+        from voice_pipeline import doc_loop as _doc_loop
+
+        loop_search, loop_read = _doc_loop.make_index_tools(index, file_names)
 
     async def _single_context(q: str) -> list[dict[str, Any]]:
         if lane == "wholedoc":
@@ -2531,7 +2588,30 @@ def _make_default_ask_fn(
                 budget_s=budget_s,
                 multifile=mf,
             )
+            loop_trace: dict[str, Any] | None = None
+            if doc_loop:
+                # ticket 366: the bounded loop as a CASCADE behind the single pass -
+                # step 0 (above) is unchanged; the cascade runs only on a step-0 miss
+                # (or an accepted answer that failed its own checks) with a
+                # loop-eligible intent kind, under the same per-row budget_s
+                assert loop_search is not None and loop_read is not None
+                from voice_pipeline import doc_loop as _doc_loop
+
+                res, loop_trace = await _doc_loop.cascade(
+                    question,
+                    res,
+                    context=context_fn,
+                    request=doc_request,
+                    search_files=loop_search,
+                    read_segments=loop_read,
+                    file_names=file_names,
+                    card=lambda k: cards.get(str(k)),
+                    now=now_dt,
+                    budget_s=budget_s,
+                    elapsed_s=time.perf_counter() - t0,
+                )
         else:
+            loop_trace = None
             res = await ask_documents(
                 question,
                 context=context_fn,
@@ -2554,6 +2634,7 @@ def _make_default_ask_fn(
             "seconds": elapsed,
             "tokens_in": guard["in"] - in0,
             "tokens_out": guard["out"] - out0,
+            "loop": loop_trace,
         }
 
     guard["_index"] = index
@@ -2584,11 +2665,14 @@ def run_questions_stage(
     ask_fn: Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]] | None = None,
     gemini_inner_request: Any | None = None,
     limit: int | None = None,
+    strata: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Run Stage questions: filter tier/exclusions, answer, score, safety & baseline gate.
 
     ``limit`` (ticket 379) caps the number of ACTIVE rows answered (smoke runs);
-    None answers all active rows.
+    None answers all active rows. ``strata`` (ticket 366 stop test) narrows the
+    active rows to the given strata (e.g. the single-file strata for the
+    DOC_LOOP_FORCE stop measurement); None answers every stratum.
     """
     if answerer not in ("qwen", "gemini"):
         raise ValueError(f"unsupported answerer {answerer!r}")
@@ -2620,6 +2704,8 @@ def run_questions_stage(
             pending_359c.append(
                 {"id": r["id"], "stratum": r["stratum"], "reason": "pending Ticket 359c"}
             )
+            continue
+        if strata is not None and r["stratum"] not in strata:
             continue
         active_rows.append(r)
 
@@ -2662,6 +2748,9 @@ def run_questions_stage(
     # pipeline's env flag, read from the run's flag map) — the wholedoc lane then
     # measures the bench's multi-file context; default off = unchanged path.
     multifile = _flag_on(flags, "DOC_MULTIFILE")
+    # ticket 366: the DOC_LOOP flag - the bounded agentic loop as a CASCADE
+    # behind the single pass (step 0 unchanged); default off = unchanged path.
+    doc_loop = _flag_on(flags, "DOC_LOOP")
     index_to_close: Any = None
     if ask_fn is None:
         if os.environ.get("CI_GATE_FAKE_ASK", "").strip():
@@ -2718,6 +2807,7 @@ def run_questions_stage(
                 transport=transport,
                 gemini_inner_request=gemini_inner_request,
                 multifile=multifile,
+                doc_loop=doc_loop,
             )
             index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:
@@ -2823,6 +2913,7 @@ def run_questions_stage(
                     "seconds": float(res.get("seconds") or 0.0),
                     "tokens_in": int(res.get("tokens_in") or 0),
                     "tokens_out": int(res.get("tokens_out") or 0),
+                    "loop": res.get("loop"),
                 }
                 scored_rows.append(rec)
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -2871,6 +2962,22 @@ def run_questions_stage(
         no_baseline_note = "no baseline provided; reporting metrics only"
         stage_passed = not stopped_at_cap
 
+    # ticket 366: the loop summary over the scored rows (additive): rows entered,
+    # the model-call steps histogram, the stop reasons, and the extra wall-clock
+    # (p50/p95) of the entered rows; against a baseline, the wins on loop-entered
+    # rows by stratum
+    loop_summary = _loop_summary(scored_rows)
+    if baseline_cmp is not None:
+        entered_ids = {
+            str(r["id"]) for r in scored_rows if (r.get("loop") or {}).get("loop_entered")
+        }
+        wins_by_str: dict[str, int] = {}
+        for e in baseline_cmp["improvements"]:
+            if str(e["id"]) in entered_ids:
+                st = str(e.get("stratum") or "")
+                wins_by_str[st] = wins_by_str.get(st, 0) + 1
+        loop_summary["wins_by_stratum"] = wins_by_str
+
     return {
         "enabled": True,
         "passed": stage_passed,
@@ -2880,6 +2987,8 @@ def run_questions_stage(
         "lane": lane,
         "answerer": answerer,
         "doc_multifile": multifile,
+        "doc_loop": doc_loop,
+        "strata": [str(s) for s in sorted(strata)] if strata is not None else None,
         "limit": limit,
         "counts": {
             "total_loaded": len(all_rows),
@@ -2893,6 +3002,7 @@ def run_questions_stage(
         "overall": overall,
         "safety_subgate": safety_subgate,
         "per_stratum": per_stratum,
+        "loop_summary": loop_summary,
         "skipped_web_rows": skipped_web,
         "pending_369_rows": pending_369,
         "pending_359c_rows": pending_359c,
@@ -3222,6 +3332,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Questions stage only: answer only the first N active rows (smoke runs)",
     )
     parser.add_argument(
+        "--strata",
+        type=str,
+        default="",
+        help=(
+            "Questions stage only (ticket 366 stop test): comma-separated strata to "
+            "answer, e.g. single_fact,table_lookup,decoy,user_style; empty = all"
+        ),
+    )
+    parser.add_argument(
         "--reuse-corpus",
         action="store_true",
         default=False,
@@ -3272,6 +3391,9 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+
+    # ticket 366: the questions stage's stratum filter (stop test)
+    strata = [s.strip() for s in (args.strata or "").split(",") if s.strip()] or None
 
     run_id = datetime.now(UTC).strftime("ci-%Y%m%d-%H%M%S")
     out_dir = Path(args.out) if args.out is not None else (REPO_ROOT / "out" / "ci" / run_id)
@@ -3380,6 +3502,7 @@ def main(argv: list[str] | None = None) -> int:
                         model=args.model,
                         base_url=args.base_url,
                         limit=args.limit,
+                        strata=strata,
                     )
                 else:
                     # Ticket 379: run the questions stage in a subprocess under the
@@ -3404,6 +3527,7 @@ def main(argv: list[str] | None = None) -> int:
                         model=args.model,
                         base_url=args.base_url,
                         limit=args.limit,
+                        strata=strata,
                     )
                     stages_out["questions"] = run_questions_child_process(
                         pipeline_python=pipeline_python, spec=spec
