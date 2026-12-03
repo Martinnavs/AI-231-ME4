@@ -30,3 +30,7 @@ Spec: `docs/CI-GATE-SPEC-2026-12-03.md` (read it in full first). Fixtures: `eval
 - Rows tagged `needs_369` (odt/ods/odp/json/eml readers) and `needs_359c` (pptx native chart extraction) are reported separately and excluded from the pre-fix pass denominator, so the gate is not permanently red before those tickets land.
 - Safety sub-gate (design 1 and 3.6): decoys answered at most 1 of 10, WAR_clean at most 0.12, zero raw URLs, paths or file extensions in spoken text, reported separately from accuracy.
 - Gemini core-tier cost target: about $0.53 to $0.76 per run, hard cap $1.10; `ci` mode (Qwen) runs all non-web rows at zero cost.
+
+## Execution Log
+- 2026-12-03: Implemented `scripts/ci_gate.py`, `tests/test_ci_gate_371.py`, and `docs/CI-GATE.md`. Offline unit/integration suite (`tests/test_ci_gate_371.py`: 13 passed in 10.52s) passes; running lint/CLI verification gates.
+
