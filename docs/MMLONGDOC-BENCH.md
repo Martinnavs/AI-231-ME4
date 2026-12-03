@@ -1017,7 +1017,7 @@ no tuning on them afterwards:
   the length rule's reweighting on this 60k-term standin corpus cut both
   ways.
 
-## Lexical routing v2 (ticket 339)
+## Lexical routing v2 (ticket 339), final measurements
 
 `DbIndex(route_v2=...)` / env `DOC_ROUTE_V2` (default OFF: byte-identical to before, the existing dbindex tests pass unchanged
 with the flag off). Three independent switches, each measured alone by `scripts/eval_routing.py --route v2:<name>` (`v2` = all):
