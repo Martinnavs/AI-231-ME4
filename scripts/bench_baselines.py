@@ -92,7 +92,7 @@ import sys
 import threading
 import time
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -359,6 +359,71 @@ def arm_name(multifile: bool, tool_loop: bool) -> str:
     if multifile:
         return "armA"
     return "baseline"
+
+
+def wholedoc_context_fn(
+    index: Any,
+    *,
+    query_max_chars: int = DOCS_QUERY_MAX_CHARS,
+    multifile: bool = False,
+) -> Callable[[str], Awaitable[list[dict[str, Any]]]]:
+    """The wholedoc lane's context builder (ticket 367 arm A wiring), as a module-level
+    factory so callers that build their own ask_fn can reuse the EXACT context this
+    bench measures instead of re-wiring it. ``run_lane``'s ``base_context`` and
+    ``scripts/ci_gate.py``'s questions-stage ``ask_fn`` (ticket 380) both call it.
+
+    ``multifile`` False (the default-off path), or a question that names one thing
+    (``doc_reader.multifile_segments`` returns []): the wholedoc single-file context —
+    ``DbIndex.doc_context`` under the query cap, byte-identical to the pre-349 wiring.
+
+    ``multifile`` True and the question names two or more things: the multi-file
+    context — ticket 367 stage 1's per-segment BOUNDED windows instead of whole
+    files: the overall question and each segment take their top file, whole when
+    small, its best page window (matching pages + neighbours) when big
+    (``DbIndex.doc_window_context`` under ``doc_reader.MULTIFILE_PER_FILE_CHARS``),
+    de-duplicated and char-capped by ``doc_reader.merge_multifile_passages`` under
+    ``doc_reader.MULTIFILE_TOTAL_CHARS`` / ``doc_reader.MULTIFILE_MAX_FILES`` — the
+    same merge the production wiring (agent_server) does per MCP call.
+    """
+    from voice_pipeline import doc_reader as _doc_reader
+    from voice_pipeline.doc_answer import passages_with_meta
+
+    async def context_fn(question: str) -> list[dict[str, Any]]:
+        if not isinstance(question, str):
+            question = (
+                " ".join(str(x) for x in question)
+                if isinstance(question, (list, tuple))
+                else str(question)
+            )
+        segs = _doc_reader.multifile_segments(question) if multifile else []
+        if segs:
+            base = passages_with_meta(
+                await asyncio.to_thread(
+                    index.doc_window_context,
+                    question[:query_max_chars],
+                    per_file_max_chars=_doc_reader.MULTIFILE_PER_FILE_CHARS,
+                )
+            )
+            extra = [
+                passages_with_meta(
+                    await asyncio.to_thread(
+                        index.doc_window_context,
+                        s[:query_max_chars],
+                        per_file_max_chars=_doc_reader.MULTIFILE_PER_FILE_CHARS,
+                    )
+                )
+                for s in segs
+            ]
+            return _doc_reader.merge_multifile_passages(
+                [base, *extra],
+                whole_max_chars=_doc_reader.MULTIFILE_TOTAL_CHARS,
+                n_files=_doc_reader.MULTIFILE_MAX_FILES,
+            )
+        return passages_with_meta(
+            await asyncio.to_thread(index.doc_context, question[:query_max_chars])
+        )
+
+    return context_fn
 
 
 # --- item 1: the corpus DBs ---------------------------------------------------------
@@ -908,6 +973,13 @@ async def run_lane(
     catalog = bench.make_catalog(file_names) if lane_mode == "faithful" else None
     file_has = bench.make_file_has(index) if lane_mode == "faithful" else None
 
+    # ticket 380: the wholedoc context wiring lives in wholedoc_context_fn
+    # (module-level, shared with scripts/ci_gate.py so the gate measures the
+    # SAME context the bench does); behaviour is unchanged
+    wholedoc_ctx = wholedoc_context_fn(
+        index, query_max_chars=DOCS_QUERY_MAX_CHARS, multifile=mf_flag
+    )
+
     async def base_context(question: str) -> list[dict[str, Any]]:
         if not isinstance(question, str):
             question = (
@@ -917,46 +989,10 @@ async def run_lane(
             )
         if lane == "wholedoc":
             # the whole-file context (DbIndex.doc_context under its caps) — the
-            # bench's wholedoc wiring, verbatim; ticket 349 arm A (DOC_MULTIFILE):
-            # when the flag is on and the question names two or more things the
-            # context is the multi-file one - the overall top file plus the best
-            # file of each question segment, de-duplicated and char-capped (the
-            # same merge the production wiring does per MCP call)
-            segs = _doc_reader.multifile_segments(question) if mf_flag else []
-            if segs:
-                # ticket 367 stage 1: per-segment BOUNDED windows instead of whole
-                # files - the overall question and each segment take their top
-                # file, whole when small, its best page window (matching pages +
-                # neighbours) when big; the merge caps 3 files / 30k chars total
-                # (the 349 merge capped 550k total with no file cap: 3.7x the
-                # baseline's input tokens)
-                base = passages_with_meta(
-                    await asyncio.to_thread(
-                        index.doc_window_context,
-                        question[:DOCS_QUERY_MAX_CHARS],
-                        per_file_max_chars=_doc_reader.MULTIFILE_PER_FILE_CHARS,
-                    )
-                )
-                extra = [
-                    passages_with_meta(
-                        await asyncio.to_thread(
-                            index.doc_window_context,
-                            s[:DOCS_QUERY_MAX_CHARS],
-                            per_file_max_chars=_doc_reader.MULTIFILE_PER_FILE_CHARS,
-                        )
-                    )
-                    for s in segs
-                ]
-                base = _doc_reader.merge_multifile_passages(
-                    [base, *extra],
-                    whole_max_chars=_doc_reader.MULTIFILE_TOTAL_CHARS,
-                    n_files=_doc_reader.MULTIFILE_MAX_FILES,
-                )
-                return base
-            base = passages_with_meta(
-                await asyncio.to_thread(index.doc_context, question[:DOCS_QUERY_MAX_CHARS])
-            )
-            return base
+            # bench's wholedoc wiring, verbatim (ticket 349 arm A / ticket 367
+            # stage 1 multi-file context when mf_flag and the question names
+            # two or more things)
+            return await wholedoc_ctx(question)
         return passages_with_meta(
             await asyncio.to_thread(index.file_context, question[:DOCS_QUERY_MAX_CHARS])
         )

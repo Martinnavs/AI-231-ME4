@@ -2407,6 +2407,17 @@ def _build_qwen_request(transport: Any, model: str) -> Callable[..., Awaitable[s
     return request
 
 
+def _flag_on(flags: Mapping[str, str] | None, name: str) -> bool:
+    """A ``--flags KEY=VAL`` entry, ON only for 1/true/on/yes (case-insensitive).
+
+    The same on/off semantics as ``voice_pipeline.doc_reader._env_flag`` (a typo is
+    a rollback, not a new lane — the DOC_LANE convention), read from the run's flag
+    map instead of the process env (ticket 380).
+    """
+    val = (flags or {}).get(name, "")
+    return str(val or "").strip().lower() in frozenset({"1", "true", "on", "yes"})
+
+
 def _make_default_ask_fn(
     *,
     db_path: Path,
@@ -2421,6 +2432,7 @@ def _make_default_ask_fn(
     budget_s: float,
     transport: Any | None = None,
     gemini_inner_request: Any | None = None,
+    multifile: bool = False,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
     """Build real-lane or transport-backed ask_fn(row) -> result dict."""
     from voice_agent.rag.dbindex import DbIndex
@@ -2464,14 +2476,25 @@ def _make_default_ask_fn(
 
     from voice_pipeline.ask_documents import ask_documents
     from voice_pipeline.doc_answer import passages_with_meta
-    from voice_pipeline.doc_reader import read_documents
+    from voice_pipeline.doc_reader import multifile_segments, read_documents
 
-    async def context_fn(q: str) -> list[dict[str, Any]]:
+    async def _single_context(q: str) -> list[dict[str, Any]]:
         if lane == "wholedoc":
             raw_ctx = await asyncio.to_thread(index.doc_context, q[:2000])
         else:
             raw_ctx = await asyncio.to_thread(index.file_context, q[:2000])
         return passages_with_meta(raw_ctx)
+
+    if lane == "wholedoc" and multifile:
+        # ticket 380: DOC_MULTIFILE (ticket 349 arm A) — the gate must measure the
+        # SAME multi-file context the bench measures, so import the bench's wholedoc
+        # context builder (scripts/bench_baselines.wholedoc_context_fn) instead of
+        # duplicating the wiring. The default-off path never reaches this branch.
+        context_fn: Callable[[str], Awaitable[list[dict[str, Any]]]] = (
+            load_baselines_mod().wholedoc_context_fn(index, query_max_chars=2000, multifile=True)
+        )
+    else:
+        context_fn = _single_context
 
     now_dt = datetime.strptime(today, "%Y-%m-%d")
 
@@ -2481,6 +2504,12 @@ def _make_default_ask_fn(
         in0, out0 = guard["in"], guard["out"]
         t0 = time.perf_counter()
         if lane == "wholedoc":
+            # ticket 380: the multi-file prompt + per-file verification, on only when
+            # the flag is on AND the question names two or more things — the same
+            # rule the bench's base_ask uses, so the reader's multifile mode matches
+            # the context context_fn built. Default off: multifile=False, i.e.
+            # byte-identical to the pre-349 behaviour.
+            mf = multifile and bool(multifile_segments(question))
             res = await read_documents(
                 question,
                 context=context_fn,
@@ -2489,6 +2518,7 @@ def _make_default_ask_fn(
                 card=lambda k: cards.get(str(k)),
                 now=now_dt,
                 budget_s=budget_s,
+                multifile=mf,
             )
         else:
             res = await ask_documents(
@@ -2617,6 +2647,10 @@ def run_questions_stage(
         print(msg)
 
     guard: dict[str, Any] = {"refused": False, "in": 0, "out": 0, "calls": 0}
+    # ticket 380: the DOC_MULTIFILE arm-A flag (same on/off semantics as the
+    # pipeline's env flag, read from the run's flag map) — the wholedoc lane then
+    # measures the bench's multi-file context; default off = unchanged path.
+    multifile = _flag_on(flags, "DOC_MULTIFILE")
     index_to_close: Any = None
     if ask_fn is None:
         if os.environ.get("CI_GATE_FAKE_ASK", "").strip():
@@ -2672,6 +2706,7 @@ def run_questions_stage(
                 budget_s=budget_s,
                 transport=transport,
                 gemini_inner_request=gemini_inner_request,
+                multifile=multifile,
             )
             index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:
@@ -2833,6 +2868,7 @@ def run_questions_stage(
         "tier": tier,
         "lane": lane,
         "answerer": answerer,
+        "doc_multifile": multifile,
         "limit": limit,
         "counts": {
             "total_loaded": len(all_rows),

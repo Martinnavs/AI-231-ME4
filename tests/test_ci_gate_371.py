@@ -987,6 +987,9 @@ def test_gemini_fake_transport_cap_ledger_and_looks_md(
     fake_ans_mod.passages_with_meta = lambda raw: [{"text": raw, "source": "alpha.txt"}]  # type: ignore[attr-defined]
     fake_rdr_mod = types.ModuleType("voice_pipeline.doc_reader")
     fake_rdr_mod.read_documents = fake_read_documents  # type: ignore[attr-defined]
+    # ticket 380: ci_gate also imports the arm-A segment splitter from doc_reader;
+    # this test runs DOC_MULTIFILE off, so the stub is never called
+    fake_rdr_mod.multifile_segments = lambda _q: []  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "voice_pipeline", fake_vp)
     monkeypatch.setitem(sys.modules, "voice_pipeline.ask_documents", fake_ask_mod)
     monkeypatch.setitem(sys.modules, "voice_pipeline.doc_answer", fake_ans_mod)
