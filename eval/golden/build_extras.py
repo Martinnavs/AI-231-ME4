@@ -21,6 +21,7 @@ Usage:
     python build_extras.py                 # write into ./corpus_extra (default)
     python build_extras.py <out_dir>       # write into <out_dir>
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -71,9 +72,10 @@ def rezip_stable(data: bytes) -> bytes:
     openpyxl / python-pptx wall-clock stamps never leak into the output.
     """
     out = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(data), "r") as zin, zipfile.ZipFile(
-        out, "w", zipfile.ZIP_DEFLATED
-    ) as zout:
+    with (
+        zipfile.ZipFile(io.BytesIO(data), "r") as zin,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
         for name in sorted(zin.namelist()):
             payload = zin.read(name)
             if _is_zip(payload):
@@ -123,7 +125,7 @@ def image_only_pdf(pages: list[tuple[bytes, int, int]]) -> bytes:
 
     def obj(n: int, body: str | bytes) -> None:
         offsets[n] = out.tell()
-        out.write(("%d 0 obj\n" % n).encode())
+        out.write(f"{n} 0 obj\n".encode())
         out.write(body if isinstance(body, bytes) else body.encode())
         out.write(b"\nendobj\n")
 
@@ -132,30 +134,32 @@ def image_only_pdf(pages: list[tuple[bytes, int, int]]) -> bytes:
     page_nums = [3 + 3 * i for i in range(n)]
     img_nums = [5 + 3 * i for i in range(n)]
     obj(1, "<</Type /Catalog /Pages 2 0 R>>")
-    obj(2, "<</Type /Pages /Kids [%s] /Count %d>>" % (" ".join(f"{p} 0 R" for p in page_nums), n))
+    kids = " ".join(f"{p} 0 R" for p in page_nums)
+    obj(2, f"<</Type /Pages /Kids [{kids}] /Count {n}>>")
     for i in range(n):
         jpeg, w, h = pages[i]
         content = f"q {w} 0 0 {h} 0 0 cm /Im0 Do Q".encode()
         obj(
             page_nums[i],
-            "<</Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] "
-            "/Resources <</XObject <</Im0 %d 0 R>> /ProcSet [/PDF /ImageC]>> "
-            "/Contents %d 0 R>>" % (w, h, img_nums[i], 4 + 3 * i),
+            f"<</Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] "
+            f"/Resources <</XObject <</Im0 {img_nums[i]} 0 R>> /ProcSet [/PDF /ImageC]>> "
+            f"/Contents {4 + 3 * i} 0 R>>",
         )
-        obj(4 + 3 * i, "<</Length %d>>\nstream\n%s\nendstream" % (len(content), content.decode()))
+        obj(4 + 3 * i, f"<</Length {len(content)}>>\nstream\n{content.decode()}\nendstream")
         obj(
             img_nums[i],
-            "<</Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB "
-            "/BitsPerComponent 8 /Filter /DCTDecode /Length %d>>\nstream\n%s\nendstream"
-            % (w, h, len(jpeg), jpeg.decode("latin-1")),
+            f"<</Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB "
+            f"/BitsPerComponent 8 /Filter /DCTDecode /Length {len(jpeg)}>>\nstream\n"
+            f"{jpeg.decode('latin-1')}\nendstream",
         )
     xref_pos = out.tell()
     last = 5 + 3 * (n - 1)
-    out.write(("xref\n0 %d\n" % (last + 1)).encode())
+    out.write(f"xref\n0 {last + 1}\n".encode())
     out.write(b"0000000000 65535 f \n")
     for k in range(1, last + 1):
-        out.write(("%010d 00000 n \n" % offsets[k]).encode())
-    out.write(("trailer\n<</Size %d /Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (last + 1, xref_pos)).encode())
+        out.write(f"{offsets[k]:010d} 00000 n \n".encode())
+    trailer = f"trailer\n<</Size {last + 1} /Root 1 0 R>>\nstartxref\n{xref_pos}\n%%EOF\n"
+    out.write(trailer.encode())
     return out.getvalue()
 
 
@@ -167,7 +171,7 @@ def text_pdf(pages: list[list[str]]) -> bytes:
 
     def obj(n: int, body: str | bytes) -> None:
         offsets[n] = out.tell()
-        out.write(("%d 0 obj\n" % n).encode())
+        out.write(f"{n} 0 obj\n".encode())
         out.write(body if isinstance(body, bytes) else body.encode())
         out.write(b"\nendobj\n")
 
@@ -175,30 +179,35 @@ def text_pdf(pages: list[list[str]]) -> bytes:
     page_nums = [3 + 2 * i for i in range(n)]
     cont_nums = [4 + 2 * i for i in range(n)]
     obj(1, "<</Type /Catalog /Pages 2 0 R>>")
-    obj(2, "<</Type /Pages /Kids [%s] /Count %d>>" % (" ".join(f"{p} 0 R" for p in page_nums), n))
+    kids = " ".join(f"{p} 0 R" for p in page_nums)
+    obj(2, f"<</Type /Pages /Kids [{kids}] /Count {n}>>")
     obj(3, "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding>>")
     for i in range(n):
         stream = ["BT", "/F1 11 Tf", "14 TL"]
         y = 740
         for line in pages[i]:
-            stream.append("1 0 0 1 60 %d Td (%s) Tj" % (y, _pdf_escape(line)))
+            stream.append(f"1 0 0 1 60 {y} Td ({_pdf_escape(line)}) Tj")
             stream.append("0 -14 Td")
             y -= 14
         stream.append("ET")
         content = "\n".join(stream).encode("latin-1")
         obj(
             page_nums[i],
-            "<</Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-            "/Resources <</Font <</F1 3 0 R>>>> /Contents %d 0 R>>" % cont_nums[i],
+            f"<</Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources <</Font <</F1 3 0 R>>>> /Contents {cont_nums[i]} 0 R>>",
         )
-        obj(cont_nums[i], "<</Length %d>>\nstream\n%s\nendstream" % (len(content), content.decode("latin-1")))
+        obj(
+            cont_nums[i],
+            f"<</Length {len(content)}>>\nstream\n{content.decode('latin-1')}\nendstream",
+        )
     xref_pos = out.tell()
     last = 4 + 2 * (n - 1)
-    out.write(("xref\n0 %d\n" % (last + 1)).encode())
+    out.write(f"xref\n0 {last + 1}\n".encode())
     out.write(b"0000000000 65535 f \n")
     for k in range(1, last + 1):
-        out.write(("%010d 00000 n \n" % offsets[k]).encode())
-    out.write(("trailer\n<</Size %d /Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (last + 1, xref_pos)).encode())
+        out.write(f"{offsets[k]:010d} 00000 n \n".encode())
+    trailer = f"trailer\n<</Size {last + 1} /Root 1 0 R>>\nstartxref\n{xref_pos}\n%%EOF\n"
+    out.write(trailer.encode())
     return out.getvalue()
 
 
@@ -218,7 +227,7 @@ def render_scan(
     two_column: bool = False,
     table: list[list[str]] | None = None,
     seed: int = 7,
-) -> "object":
+) -> object:
     """Render text (optionally a table, optionally two-column) to an RGB scan image.
 
     ``dpi`` is 150-200 per the design. Returns a PIL Image (RGB).
@@ -234,10 +243,15 @@ def render_scan(
     font = ImageFont.truetype(FONT_REGULAR, font_pt)
     bold = ImageFont.truetype(FONT_BOLD, font_pt)
 
+    def _is_heading(t: str) -> bool:
+        if not t:
+            return False
+        return t[0].isupper() and " " not in t[:18] or t.startswith(("Note", "Zone", "Figure"))
+
     def draw_lines(col_left: int, col_width: int, text_lines: list[str], start_y: int, step: int):
         y = start_y
         for ln in text_lines:
-            f = bold if (ln and (ln[0].isupper() and " " not in ln[:18]) or ln.startswith(("Note", "Zone", "Figure"))) else font
+            f = bold if _is_heading(ln) else font
             d.text((col_left, y), ln, font=f, fill=(fg, fg, fg))
             y += step
 
@@ -245,10 +259,12 @@ def render_scan(
     if two_column:
         mid = w // 2
         gap = int(0.5 * dpi)
-        draw_lines(left_x, mid - left_x - gap, lines[: len(lines) // 2] if len(lines) > 1 else lines,
-                   int(0.7 * dpi), int(0.32 * dpi))
-        draw_lines(mid + gap, w - (mid + gap) - int(0.6 * dpi),
-                   lines[len(lines) // 2:] if len(lines) > 1 else [], int(0.7 * dpi), int(0.32 * dpi))
+        first = lines[: len(lines) // 2] if len(lines) > 1 else lines
+        second = lines[len(lines) // 2 :] if len(lines) > 1 else []
+        draw_lines(left_x, mid - left_x - gap, first, int(0.7 * dpi), int(0.32 * dpi))
+        draw_lines(
+            mid + gap, w - (mid + gap) - int(0.6 * dpi), second, int(0.7 * dpi), int(0.32 * dpi)
+        )
     else:
         draw_lines(left_x, w - 2 * left_x, lines, int(0.7 * dpi), int(0.34 * dpi))
 
@@ -275,7 +291,7 @@ def render_scan(
     return img
 
 
-def _to_jpeg(img: "object", quality: int) -> tuple[bytes, int, int]:
+def _to_jpeg(img: object, quality: int) -> tuple[bytes, int, int]:
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=quality)
     return buf.getvalue(), img.width, img.height
@@ -284,7 +300,12 @@ def _to_jpeg(img: "object", quality: int) -> tuple[bytes, int, int]:
 # ---------------------------------------------------------------------------
 # Hand-written OOXML DOCX (no python-docx available)
 # ---------------------------------------------------------------------------
-def build_docx(paragraphs: list[str], tables: list[list[list[str]]], *, footnotes: dict[str, str] | None = None) -> bytes:
+def build_docx(
+    paragraphs: list[str],
+    tables: list[list[list[str]]],
+    *,
+    footnotes: dict[str, str] | None = None,
+) -> bytes:
     """Build a minimal valid DOCX (zip of OOXML) with paragraphs and tables."""
     W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
@@ -300,8 +321,11 @@ def build_docx(paragraphs: list[str], tables: list[list[list[str]]], *, footnote
         for ri, row in enumerate(table):
             cells = []
             for c in row:
-                cells.append(f'<w:tc><w:p><w:r><w:t xml:space="preserve">{esc(c)}</w:t></w:r></w:p></w:tc>')
-            hdr = '<w:trPr><w:tblHeader/></w:trPr>' if ri == 0 else ""
+                cell_xml = (
+                    f'<w:tc><w:p><w:r><w:t xml:space="preserve">{esc(c)}</w:t></w:r></w:p></w:tc>'
+                )
+                cells.append(cell_xml)
+            hdr = "<w:trPr><w:tblHeader/></w:trPr>" if ri == 0 else ""
             rows.append(f"<w:tr>{hdr}{''.join(cells)}</w:tr>")
         body.append("<w:tbl><w:tblPr/>" + grid + "".join(rows) + "</w:tbl>")
 
@@ -311,16 +335,20 @@ def build_docx(paragraphs: list[str], tables: list[list[list[str]]], *, footnote
     )
     ct = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/'
+        'content-types">'
+        '<Default Extension="rels" ContentType="'
+        'application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
-        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        '<Override PartName="/word/document.xml" ContentType="'
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
         "</Types>"
     )
     rels = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+        'relationships/officeDocument" Target="word/document.xml"/>'
         "</Relationships>"
     )
     return _write_zip(
@@ -336,7 +364,11 @@ def build_docx(paragraphs: list[str], tables: list[list[list[str]]], *, footnote
 # Hand-written OpenDocument (ODF) files
 # ---------------------------------------------------------------------------
 def _odf_manifest(members: list[str], mime: str) -> str:
-    rows = [f'<file-entry full-path="{m}" media-type="application/xml"/>' for m in members if m.endswith(".xml")]
+    rows = [
+        f'<file-entry full-path="{m}" media-type="application/xml"/>'
+        for m in members
+        if m.endswith(".xml")
+    ]
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
@@ -360,15 +392,15 @@ def build_odf(kind: str, content_body: str, *, meta: str = "") -> bytes:
     }
     ns = {
         "odt": 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
-               'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
-               'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
-               'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"',
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+        'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+        'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"',
         "ods": 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
-               'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
-               'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"',
+        'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"',
         "odp": 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
-               'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" '
-               'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"',
+        'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"',
     }[kind]
     mime = mime_map[kind]
     content = (
@@ -397,11 +429,17 @@ def _e01() -> tuple[bytes, list[str]]:
             "Principal Investigator: Dr. Liora Vance",
             "Award expiry: 14 Nov 2027",
         ],
-        dpi=200, fg=15, font_pt=32,
+        dpi=200,
+        fg=15,
+        font_pt=32,
     )
     jpeg, w, h = _to_jpeg(img, quality=90)
     return image_only_pdf([(jpeg, w, h)]), [
-        "Kestrel Marine Research Institute", "KMR-2026-418", "$184,500", "Dr. Liora Vance", "14 Nov 2027",
+        "Kestrel Marine Research Institute",
+        "KMR-2026-418",
+        "$184,500",
+        "Dr. Liora Vance",
+        "14 Nov 2027",
     ]
 
 
@@ -413,11 +451,18 @@ def _e02() -> tuple[bytes, list[str]]:
             "Alarm threshold: -71.0 C",
             "Backup generator run time: 48 hours",
         ],
-        dpi=150, fg=25, font_pt=30, skew_deg=2.2, noise_sigma=18.0,
+        dpi=150,
+        fg=25,
+        font_pt=30,
+        skew_deg=2.2,
+        noise_sigma=18.0,
     )
     jpeg, w, h = _to_jpeg(img, quality=55)
     return image_only_pdf([(jpeg, w, h)]), [
-        "Vespera Lab", "-78.5", "-71.0", "48 hours",
+        "Vespera Lab",
+        "-78.5",
+        "-71.0",
+        "48 hours",
     ]
 
 
@@ -429,11 +474,18 @@ def _e03() -> tuple[bytes, list[str]]:
             "Evening hours: 17:30 to 20:45",
             "Triage desk extension: 6294",
         ],
-        dpi=175, bg=248, fg=175, font_pt=32, contrast=0.42,
+        dpi=175,
+        bg=248,
+        fg=175,
+        font_pt=32,
+        contrast=0.42,
     )
     jpeg, w, h = _to_jpeg(img, quality=90)
     return image_only_pdf([(jpeg, w, h)]), [
-        "Orchid Bay Clinic", "17:30", "20:45", "6294",
+        "Orchid Bay Clinic",
+        "17:30",
+        "20:45",
+        "6294",
     ]
 
 
@@ -448,11 +500,17 @@ def _e04() -> tuple[bytes, list[str]]:
             "Site elevation: 2,815 m",
             "Nightly program: photometry",
         ],
-        dpi=200, fg=15, font_pt=30, two_column=True,
+        dpi=200,
+        fg=15,
+        font_pt=30,
+        two_column=True,
     )
     jpeg, w, h = _to_jpeg(img, quality=90)
     return image_only_pdf([(jpeg, w, h)]), [
-        "Saffron Ridge Observatory", "2.4 meters", "18 Dec to 04 Jan", "2,815 m",
+        "Saffron Ridge Observatory",
+        "2.4 meters",
+        "18 Dec to 04 Jan",
+        "2,815 m",
     ]
 
 
@@ -461,7 +519,9 @@ def _e05() -> tuple[bytes, list[str]]:
         [
             "Brambleton Transit Authority - Fares",
         ],
-        dpi=200, fg=15, font_pt=30,
+        dpi=200,
+        fg=15,
+        font_pt=30,
         table=[
             ["Zone", "Single", "Monthly"],
             ["1", "2.20", "44.00"],
@@ -473,14 +533,17 @@ def _e05() -> tuple[bytes, list[str]]:
     )
     jpeg, w, h = _to_jpeg(img, quality=90)
     return image_only_pdf([(jpeg, w, h)]), [
-        "Brambleton Transit Authority", "118.50", "Senior discount", "35%",
+        "Brambleton Transit Authority",
+        "118.50",
+        "Senior discount",
+        "35%",
     ]
 
 
 def _e06() -> tuple[bytes, list[str]]:
     # photographed-style receipt PNG: 1200x1600, vignette + slight tilt + grain
     import numpy as np
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image
 
     img = render_scan(
         [
@@ -491,7 +554,9 @@ def _e06() -> tuple[bytes, list[str]]:
             "Service charge: $4.68",
             "Total: $51.48",
         ],
-        dpi=150, fg=20, font_pt=34,
+        dpi=150,
+        fg=20,
+        font_pt=34,
     )
     # scale to ~1200x1600
     img = img.resize((1200, 1600), Image.LANCZOS)
@@ -509,18 +574,29 @@ def _e06() -> tuple[bytes, list[str]]:
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=78)
     return buf.getvalue(), [
-        "Harbor Cafe", "HC-9042", "2026-08-19", "46.80", "4.68", "51.48",
+        "Harbor Cafe",
+        "HC-9042",
+        "2026-08-19",
+        "46.80",
+        "4.68",
+        "51.48",
     ]
 
 
 def _e07() -> tuple[bytes, list[str]]:
     # 2-page PDF: page 1 native text, page 2 image-only scan
-    p1 = ["Harbor Pipeline Inspection Report", "Inspector: M. Solis", "Pier 7 rating: Pass",
-          "Report date: 2026-09-02"]
+    p1 = [
+        "Harbor Pipeline Inspection Report",
+        "Inspector: M. Solis",
+        "Pier 7 rating: Pass",
+        "Report date: 2026-09-02",
+    ]
     p1_pdf = text_pdf([p1])
     p2_img = render_scan(
         ["Valve V-19 pressure: 6.4 bar", "Retest due: 2027-02-15", "Hydro test passed"],
-        dpi=200, fg=15, font_pt=32,
+        dpi=200,
+        fg=15,
+        font_pt=32,
     )
     p2_jpeg, w, h = _to_jpeg(p2_img, quality=90)
     # merge: take page 1 from the native pdf and page 2 from the image pdf
@@ -557,11 +633,16 @@ def _e08() -> tuple[bytes, list[str]]:
     ws2 = wb.create_sheet("Station_Meta")
     ws2.append(["Station", "Capacity", "Opened"])
     meta = [
-        ("North Dock", 5500, 1998), ("Central Terminal", 9000, 1965),
-        ("Harbor Line", 4000, 2004), ("Westgate", 3000, 1988),
-        ("Eastfield", 2500, 1999), ("Southbank", 1800, 1975),
-        ("University", 1500, 2010), ("Millbrook", 900, 2015),
-        ("Lakeshore", 700, 2018), ("Airport Link", 3500, 2001),
+        ("North Dock", 5500, 1998),
+        ("Central Terminal", 9000, 1965),
+        ("Harbor Line", 4000, 2004),
+        ("Westgate", 3000, 1988),
+        ("Eastfield", 2500, 1999),
+        ("Southbank", 1800, 1975),
+        ("University", 1500, 2010),
+        ("Millbrook", 900, 2015),
+        ("Lakeshore", 700, 2018),
+        ("Airport Link", 3500, 2001),
     ]
     for name, cap, yr in meta:
         ws2.append([name, cap, yr])
@@ -570,11 +651,16 @@ def _e08() -> tuple[bytes, list[str]]:
     wb.save(buf)
     wb.close()
     return rezip_stable(buf.getvalue()), [
-        "Brambleton Transit Authority", "thousands", "North Dock", "412.5", "488.4", "excludes shuttle",
+        "Brambleton Transit Authority",
+        "thousands",
+        "North Dock",
+        "412.5",
+        "488.4",
+        "excludes shuttle",
     ]
 
 
-def _fix_core_props_wb(wb: "object") -> None:
+def _fix_core_props_wb(wb: object) -> None:
     fixed = datetime(2026, 1, 1, 0, 0, 0)
     try:
         wb.properties.created = fixed
@@ -616,25 +702,35 @@ def _e09() -> tuple[bytes, list[str]]:
         out.write(",".join(str(v) for v in row) + "\n")
     out.write("Note: salinity logged at 1 m depth\n")
     return out.getvalue().encode("utf-8"), [
-        "Kestrel Sensor Readings", "salinity_PSU", "buoy_depth_m", "2026-03-01 00:00",
+        "Kestrel Sensor Readings",
+        "salinity_PSU",
+        "buoy_depth_m",
+        "2026-03-01 00:00",
     ]
 
 
 def _e10() -> tuple[bytes, list[str]]:
     tables = [["Chemical", "Bay", "Max Volume (L)"]]
     rows = [
-        ("Dichloromethane", "B-02", "10"), ("Acetone", "B-03", "20"),
-        ("Toluene", "B-04", "15"), ("Methanol", "B-05", "30"),
-        ("Ethanol", "B-06", "40"), ("Xylene", "B-07", "12"),
-        ("Pyridine", "B-08", "8"), ("Formaldehyde", "B-09", "6"),
-        ("Chloroform", "B-11", "9"), ("Diethyl ether", "B-12", "14"),
-        ("Novec-7200", "B-14", "25"), ("Hydrazine", "B-15", "5"),
+        ("Dichloromethane", "B-02", "10"),
+        ("Acetone", "B-03", "20"),
+        ("Toluene", "B-04", "15"),
+        ("Methanol", "B-05", "30"),
+        ("Ethanol", "B-06", "40"),
+        ("Xylene", "B-07", "12"),
+        ("Pyridine", "B-08", "8"),
+        ("Formaldehyde", "B-09", "6"),
+        ("Chloroform", "B-11", "9"),
+        ("Diethyl ether", "B-12", "14"),
+        ("Novec-7200", "B-14", "25"),
+        ("Hydrazine", "B-15", "5"),
     ]
     for r in rows:
         tables[0].append(list(r))
     paras = [
         "Vespera Lab Safety Handbook",
-        "Chemical storage follows the bay limits below, except Class D oxidizers which use a separate cabinet.",
+        "Chemical storage follows the bay limits below, except Class D oxidizers "
+        "which use a separate cabinet.",
         "Reference: bay limits table.",
     ]
     data = build_docx(paras, [tables[0]])
@@ -656,7 +752,9 @@ def _e11() -> tuple[bytes, list[str]]:
     cd.categories = ["Q1", "Q2", "Q3", "Q4"]
     cd.add_series("Field Ops", (48200, 55000, 62400, 60100))
     cd.add_series("Lab", (39000, 40500, 41000, 41800))
-    s2.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(1.5), Inches(6), Inches(4), cd)
+    s2.shapes.add_chart(
+        XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(1.5), Inches(6), Inches(4), cd
+    )
     s3 = prs.slides.add_slide(prs.slide_layouts[5])
     s3.shapes.title.text_frame.text = "Staffing"
     tbl = s3.shapes.add_table(4, 2, Inches(1), Inches(2), Inches(5), Inches(2.5)).table
@@ -672,11 +770,16 @@ def _e11() -> tuple[bytes, list[str]]:
     buf = io.BytesIO()
     prs.save(buf)
     return rezip_stable(buf.getvalue()), [
-        "Kestrel Budget 2026", "Quarterly spend", "Marine Acoustics", "7", "Logistics", "5",
+        "Kestrel Budget 2026",
+        "Quarterly spend",
+        "Marine Acoustics",
+        "7",
+        "Logistics",
+        "5",
     ]
 
 
-def _fix_core_props_pptx(prs: "object") -> None:
+def _fix_core_props_pptx(prs: object) -> None:
     fixed = datetime(2026, 1, 1, 0, 0, 0)
     try:
         prs.core_properties.created = fixed
@@ -689,19 +792,29 @@ def _fix_core_props_pptx(prs: "object") -> None:
 
 def _e12() -> tuple[bytes, list[str]]:
     pages = [
-        ["Saffron Ridge Observatory - Annual Summary 2025",
-         "Program overview: photometry and monitoring."],
-        ["Observing seasons 2025",
-         "Season  Clear nights  Median seeing (arcsec)",
-         "Winter  214  0.68",
-         "Spring  188  0.81",
-         "Summer  142  0.74",
-         "Autumn  197  0.77"],
+        [
+            "Saffron Ridge Observatory - Annual Summary 2025",
+            "Program overview: photometry and monitoring.",
+        ],
+        [
+            "Observing seasons 2025",
+            "Season  Clear nights  Median seeing (arcsec)",
+            "Winter  214  0.68",
+            "Spring  188  0.81",
+            "Summer  142  0.74",
+            "Autumn  197  0.77",
+        ],
         ["Figure 2: Seeing arcseconds by season (Winter median 0.68)"],
-        ["The observatory did not operate during the total solar eclipse; all scheduled programs were suspended."],
+        [
+            "The observatory did not operate during the total solar eclipse; "
+            "all scheduled programs were suspended."
+        ],
     ]
     return text_pdf(pages), [
-        "Saffron Ridge Observatory", "214", "0.68", "Figure 2",
+        "Saffron Ridge Observatory",
+        "214",
+        "0.68",
+        "Figure 2",
     ]
 
 
@@ -726,15 +839,21 @@ def _e14() -> tuple[bytes, list[str]]:
         "- Mileage: $0.70/mile.\n"
         "- Approval threshold: $750.\n"
     )
-    return md.encode("utf-8"), ["$68/day", "0.70", "750", "2025-07-01", "supersedes the 2024 edition"]
+    return md.encode("utf-8"), [
+        "$68/day",
+        "0.70",
+        "750",
+        "2025-07-01",
+        "supersedes the 2024 edition",
+    ]
 
 
 def _e15a() -> tuple[bytes, list[str]]:
     body = (
-        '<office:automatic-styles/>'
-        '<office:text><text:p>Orchid Bay Clinic - Lab Schedule</text:p>'
-        '<text:p>Autoclave run: 05:15</text:p>'
-        '<text:p>Biosafety cabinet 2: 14:00</text:p>'
+        "<office:automatic-styles/>"
+        "<office:text><text:p>Orchid Bay Clinic - Lab Schedule</text:p>"
+        "<text:p>Autoclave run: 05:15</text:p>"
+        "<text:p>Biosafety cabinet 2: 14:00</text:p>"
         "</office:text>"
     )
     return build_odf("odt", body), ["Orchid Bay Clinic", "05:15", "Biosafety cabinet 2"]
@@ -742,7 +861,8 @@ def _e15a() -> tuple[bytes, list[str]]:
 
 def _e15b() -> tuple[bytes, list[str]]:
     def cell(v: str) -> str:
-        return f'<table:table-cell><text:p>{v}</text:p></table:table-cell>'
+        return f"<table:table-cell><text:p>{v}</text:p></table:table-cell>"
+
     rows = [
         cell("Equipment") + cell("Setting"),
         cell("Centrifuge-3") + cell("4,200 rpm"),
@@ -751,8 +871,9 @@ def _e15b() -> tuple[bytes, list[str]]:
     ]
     body = (
         "<office:automatic-styles/>"
-        '<office:spreadsheet><office:body><office:spreadsheet>'
-        "<table:table table:name=\"Calibration\">" + "".join(f"<table:table-row>{r}</table:table-row>" for r in rows)
+        "<office:spreadsheet><office:body><office:spreadsheet>"
+        '<table:table table:name="Calibration">'
+        + "".join(f"<table:table-row>{r}</table:table-row>" for r in rows)
         + "</table:table></office:spreadsheet></office:body></office:spreadsheet>"
     )
     return build_odf("ods", body), ["Centrifuge-3", "4,200 rpm", "121 C"]
@@ -762,13 +883,17 @@ def _e15c() -> tuple[bytes, list[str]]:
     def frame(paras: list[str]) -> str:
         p = "".join(f"<text:p>{x}</text:p>" for x in paras)
         return (
-            '<draw:frame draw:name="f" draw:x="0.3in" draw:y="0.3in" draw:width="9in" draw:height="5in">'
+            '<draw:frame draw:name="f" draw:x="0.3in" draw:y="0.3in" '
+            'draw:width="9in" draw:height="5in">'
             f"<draw:text-box>{p}</draw:text-box></draw:frame>"
         )
+
+    s1 = frame(["Kestrel Marine Research - Operations brief", "Briefing"])
+    s2 = frame(["Dock C berth 12", "mooring inspection 06:30"])
     slides = (
         "<office:presentation>"
-        f"<draw:page draw:name=\"s1\">{frame(['Kestrel Marine Research - Operations brief', 'Briefing'])}</draw:page>"
-        f"<draw:page draw:name=\"s2\">{frame(['Dock C berth 12', 'mooring inspection 06:30'])}</draw:page>"
+        f'<draw:page draw:name="s1">{s1}</draw:page>'
+        f'<draw:page draw:name="s2">{s2}</draw:page>'
         "</office:presentation>"
     )
     return build_odf("odp", slides), ["Kestrel Marine Research", "Dock C berth 12", "06:30"]
@@ -796,7 +921,11 @@ def _e16b() -> tuple[bytes, list[str]]:
         "Line 4 express suspended 19 Oct.\r\n"
         "Replacement bus B-22 in service.\r\n"
     )
-    return eml.encode("utf-8"), ["Line 4 express suspended 19 Oct", "B-22", "Brambleton Transit Authority"]
+    return eml.encode("utf-8"), [
+        "Line 4 express suspended 19 Oct",
+        "B-22",
+        "Brambleton Transit Authority",
+    ]
 
 
 # --- merge two single-purpose PDFs (page 1 of A + page 2 of B) ---------------
@@ -804,8 +933,8 @@ def _merge_pdfs(parts: list[bytes]) -> bytes:
     """Concatenate PDF pages via pypdf (available) into one multi-page PDF."""
     try:
         from pypdf import PdfReader, PdfWriter
-    except ImportError:  # pragma: no cover
-        raise RuntimeError("pypdf is required to build the mixed scan PDF (E07)")
+    except ImportError as err:  # pragma: no cover
+        raise RuntimeError("pypdf is required to build the mixed scan PDF (E07)") from err
     writer = PdfWriter()
     for part in parts:
         for page in PdfReader(io.BytesIO(part)).pages:
@@ -818,20 +947,76 @@ def _merge_pdfs(parts: list[bytes]) -> bytes:
 # --- spec table: rel_key, kind, builder, extra metadata ----------------------
 def _specs() -> list[dict]:
     return [
-        {"rel_key": f"{EXTRA_PREFIX}/scans/kestrel_grant_clean.pdf", "kind": "scan_pdf", "build": _e01},
-        {"rel_key": f"{EXTRA_PREFIX}/scans/vespera_memo_noisy.pdf", "kind": "scan_pdf", "build": _e02},
-        {"rel_key": f"{EXTRA_PREFIX}/scans/orchid_notice_lowcontrast.pdf", "kind": "scan_pdf", "build": _e03},
-        {"rel_key": f"{EXTRA_PREFIX}/scans/saffron_bulletin_twocol.pdf", "kind": "scan_pdf", "build": _e04},
-        {"rel_key": f"{EXTRA_PREFIX}/scans/brambleton_fares_table_scan.pdf", "kind": "scan_pdf", "build": _e05},
-        {"rel_key": f"{EXTRA_PREFIX}/scans/harbor_cafe_receipt.jpg", "kind": "scan_image", "build": _e06},
-        {"rel_key": f"{EXTRA_PREFIX}/scans/mixed_inspection_report.pdf", "kind": "mixed_pdf", "build": _e07},
-        {"rel_key": f"{EXTRA_PREFIX}/sheets/brambleton_ridership.xlsx", "kind": "xlsx", "build": _e08},
-        {"rel_key": f"{EXTRA_PREFIX}/sheets/kestrel_sensor_readings.csv", "kind": "csv", "build": _e09},
-        {"rel_key": f"{EXTRA_PREFIX}/docs/vespera_safety_handbook.docx", "kind": "docx", "build": _e10},
-        {"rel_key": f"{EXTRA_PREFIX}/decks/kestrel_budget_2026.pptx", "kind": "pptx", "build": _e11},
-        {"rel_key": f"{EXTRA_PREFIX}/docs/saffron_annual_summary.pdf", "kind": "pdf", "build": _e12},
-        {"rel_key": f"{EXTRA_PREFIX}/policies/travel_reimbursement_2024.md", "kind": "md", "build": _e13},
-        {"rel_key": f"{EXTRA_PREFIX}/policies/travel_reimbursement_2025_revised.md", "kind": "md", "build": _e14},
+        {
+            "rel_key": f"{EXTRA_PREFIX}/scans/kestrel_grant_clean.pdf",
+            "kind": "scan_pdf",
+            "build": _e01,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/scans/vespera_memo_noisy.pdf",
+            "kind": "scan_pdf",
+            "build": _e02,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/scans/orchid_notice_lowcontrast.pdf",
+            "kind": "scan_pdf",
+            "build": _e03,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/scans/saffron_bulletin_twocol.pdf",
+            "kind": "scan_pdf",
+            "build": _e04,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/scans/brambleton_fares_table_scan.pdf",
+            "kind": "scan_pdf",
+            "build": _e05,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/scans/harbor_cafe_receipt.jpg",
+            "kind": "scan_image",
+            "build": _e06,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/scans/mixed_inspection_report.pdf",
+            "kind": "mixed_pdf",
+            "build": _e07,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/sheets/brambleton_ridership.xlsx",
+            "kind": "xlsx",
+            "build": _e08,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/sheets/kestrel_sensor_readings.csv",
+            "kind": "csv",
+            "build": _e09,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/docs/vespera_safety_handbook.docx",
+            "kind": "docx",
+            "build": _e10,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/decks/kestrel_budget_2026.pptx",
+            "kind": "pptx",
+            "build": _e11,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/docs/saffron_annual_summary.pdf",
+            "kind": "pdf",
+            "build": _e12,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/policies/travel_reimbursement_2024.md",
+            "kind": "md",
+            "build": _e13,
+        },
+        {
+            "rel_key": f"{EXTRA_PREFIX}/policies/travel_reimbursement_2025_revised.md",
+            "kind": "md",
+            "build": _e14,
+        },
         {"rel_key": f"{EXTRA_PREFIX}/alt/orchid_lab_schedule.odt", "kind": "odt", "build": _e15a},
         {"rel_key": f"{EXTRA_PREFIX}/alt/vespera_equipment.ods", "kind": "ods", "build": _e15b},
         {"rel_key": f"{EXTRA_PREFIX}/alt/kestrel_brief.odp", "kind": "odp", "build": _e15c},
@@ -842,7 +1027,11 @@ def _specs() -> list[dict]:
 
 # distinctive synthetic entity names per extra (design check #6: 0 grep hits in corpus)
 UNIQUE_ENTITIES = {
-    "extra/scans/kestrel_grant_clean.pdf": ["Kestrel Marine Research Institute", "Dr. Liora Vance", "KMR-2026-418"],
+    "extra/scans/kestrel_grant_clean.pdf": [
+        "Kestrel Marine Research Institute",
+        "Dr. Liora Vance",
+        "KMR-2026-418",
+    ],
     "extra/scans/vespera_memo_noisy.pdf": ["Vespera Lab", "Cryo-vault"],
     "extra/scans/orchid_notice_lowcontrast.pdf": ["Orchid Bay Clinic"],
     "extra/scans/saffron_bulletin_twocol.pdf": ["Saffron Ridge Observatory"],
@@ -881,9 +1070,7 @@ SCAN_OCR_TEXT = {
         "Backup generator run time: 48 hours"
     ),
     "extra/scans/orchid_notice_lowcontrast.pdf": (
-        "Orchid Bay Clinic\n"
-        "Evening hours: 17:30 to 20:45\n"
-        "Triage desk extension: 6294"
+        "Orchid Bay Clinic\nEvening hours: 17:30 to 20:45\nTriage desk extension: 6294"
     ),
     "extra/scans/saffron_bulletin_twocol.pdf": (
         "Saffron Ridge Observatory\n"
@@ -912,9 +1099,7 @@ SCAN_OCR_TEXT = {
         "Total: $51.48"
     ),
     "extra/scans/mixed_inspection_report.pdf": (
-        "Valve V-19 pressure: 6.4 bar\n"
-        "Retest due: 2027-02-15\n"
-        "Hydro test passed"
+        "Valve V-19 pressure: 6.4 bar\nRetest due: 2027-02-15\nHydro test passed"
     ),
 }
 
@@ -935,7 +1120,6 @@ def build_all(out_dir: str | Path) -> dict:
     needs_369, needs_359c, and (for scans) ocr_truth_file + metric + ceilings.
     """
     out_dir = Path(out_dir)
-    facts_by_kind = {}
     needs_369 = {"odt", "ods", "odp", "json", "eml"}
     needs_359c = {"pptx"}
     ocr_metric_by_name = {
@@ -951,7 +1135,9 @@ def build_all(out_dir: str | Path) -> dict:
     for spec in _specs():
         data, facts = spec["build"]()
         rel = spec["rel_key"]
-        sub = rel[len(EXTRA_PREFIX) + 1:]  # on-disk path is under corpus_extra/ (mounted as extra/)
+        sub = rel[
+            len(EXTRA_PREFIX) + 1 :
+        ]  # on-disk path is under corpus_extra/ (mounted as extra/)
         dest = out_dir / sub
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
@@ -975,7 +1161,11 @@ def build_all(out_dir: str | Path) -> dict:
             entry["min_number_recall"] = min_recall
             entry["ocr_truth"] = SCAN_OCR_TEXT[rel]  # exact planted text for the OCR gate
         files.append(entry)
-    return {"schema_version": 1, "generated_by": "build_extras.py", "files": {f["rel_key"]: f for f in files}}
+    return {
+        "schema_version": 1,
+        "generated_by": "build_extras.py",
+        "files": {f["rel_key"]: f for f in files},
+    }
 
 
 def main(argv: list[str]) -> int:
