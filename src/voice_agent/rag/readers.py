@@ -674,6 +674,96 @@ def _extract_pptx_table_lines(
     return lines, truncated
 
 
+def _fmt_chart_value(value: Any) -> str:
+    """Format one chart cell: whole floats as ints (48200, not 48200.0)."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _extract_pptx_chart_lines(
+    chart: Any,
+    *,
+    budget: _BudgetCounter | None = None,
+) -> tuple[list[str], bool]:
+    """Chart title, category labels, series names and values as Markdown lines
+    (ticket 359c).
+
+    Data comes from the chart XML caches (strCache/numCache) via python-pptx,
+    so the chart's external workbook (if any) is never read. A chart that
+    fails to decode yields no lines instead of breaking the slide.
+    """
+    truncated = False
+
+    title_text = ""
+    try:
+        title = getattr(chart, "chart_title", None)
+        if title is not None and getattr(title, "has_text_frame", False):
+            title_text, title_trunc = _clean_pptx_text(title.text_frame.text)
+            truncated = truncated or title_trunc
+    except Exception:
+        title_text = ""
+
+    plot_tables: list[list[list[str]]] = []
+    try:
+        plots = list(getattr(chart, "plots", None) or ())
+    except Exception:
+        plots = []
+
+    for plot in plots:
+        try:
+            cats = [
+                _clean_pptx_cell(str(cat))[0]
+                for cat in (getattr(plot, "categories", None) or ())
+            ]
+            series: list[tuple[str, list[Any]]] = []
+            for idx, ser in enumerate(getattr(plot, "series", None) or ()):
+                try:
+                    name, name_trunc = _clean_pptx_text(str(getattr(ser, "name", "") or ""))
+                    truncated = truncated or name_trunc
+                except Exception:
+                    name = ""
+                values = list(getattr(ser, "values", None) or ())
+                if len(cats) < len(values):
+                    cats = cats + [f"point-{i + 1}" for i in range(len(cats), len(values))]
+                series.append((name or f"series-{idx + 1}", values))
+        except Exception:
+            continue
+        if not cats or not series:
+            continue
+        if len(cats) > MAX_PPTX_TABLE_ROWS:
+            cats = cats[:MAX_PPTX_TABLE_ROWS]
+            truncated = True
+        width = len(cats) + 1
+        rows = [[name] + [_fmt_chart_value(v) for v in vals] for name, vals in series]
+        for row in rows:
+            if len(row) < width:
+                row.extend([""] * (width - len(row)))
+            elif len(row) > width:
+                del row[width:]
+        plot_tables.append([["Series", *cats], ["---"] * width, *rows])
+
+    if not plot_tables and not title_text:
+        return [], truncated
+
+    lines: list[str] = []
+    if title_text:
+        lines.append(f"## {_escape_md_line(title_text)}")
+    for table in plot_tables:
+        lines.extend(_format_pipe_row(row) for row in table)
+
+    approx_chars = sum(len(line) + 1 for line in lines)
+    if budget is not None and budget.used + approx_chars > budget.limit:
+        budget.exceeded = True
+        return [], truncated
+    if budget is not None:
+        for line in lines:
+            budget.add(len(line) + 1)
+    return lines, truncated
+
+
 def _collect_shape_blocks(
     shapes: Sequence[Any],
     *,
@@ -717,6 +807,13 @@ def _collect_shape_blocks(
                 truncated = True
             if tbl_lines:
                 blocks.append("\n".join(tbl_lines))
+            continue
+        if getattr(shape, "has_chart", False):
+            chart_lines, chart_trunc = _extract_pptx_chart_lines(shape.chart, budget=budget)
+            if chart_trunc:
+                truncated = True
+            if chart_lines:
+                blocks.append("\n".join(chart_lines))
             continue
         if getattr(shape, "has_text_frame", False):
             tf_lines, tf_trunc = _extract_text_frame_lines(shape.text_frame, budget=budget)

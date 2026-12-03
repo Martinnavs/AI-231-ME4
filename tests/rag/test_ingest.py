@@ -123,6 +123,21 @@ def _read_meta(db: Path) -> dict[str, str]:
     return {r[0]: r[1] for r in rows}
 
 
+def _gate_snapshot(db: Path) -> dict[str, list[tuple]]:
+    """Same three tables the CI gate's warm re-ingest check compares."""
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    files = conn.execute(
+        "SELECT rel_key, status, COALESCE(n_chunks, 0) FROM files ORDER BY rel_key"
+    ).fetchall()
+    chunks = conn.execute(
+        "SELECT chunk_id, rel_key, ord, chunk_sha256, ocr_confidence "
+        "FROM chunk_data ORDER BY rel_key, ord, chunk_id"
+    ).fetchall()
+    cards = conn.execute("SELECT rel_key, card_text FROM file_cards ORDER BY rel_key").fetchall()
+    conn.close()
+    return {"files": files, "chunks": chunks, "cards": cards}
+
+
 class TestIngestBasic:
     def test_report_fields(self, fixtures: dict[str, Path], tmp_path: Path) -> None:
         db = tmp_path / "ingest.db"
@@ -376,6 +391,27 @@ class TestIngestResume:
         ords = [r[0] for r in rows]
         expected = list(range(len(ords)))
         assert ords == expected, f"ord not contiguous: {ords}"
+
+    def test_warm_reingest_chunk_data_identical(self, tmp_path: Path) -> None:
+        """Cold and warm re-ingest must produce identical chunk_data (ticket 359).
+
+        Walk order (top-down os.walk) differs from rel_key sort order when a
+        subdirectory sorts before a root-level file; the (rel_key, ord)
+        normalization must make the final sequence a pure function of the
+        corpus content, so the gate's warm re-ingest check passes.
+        """
+        src = tmp_path / "warm_src"
+        sub = src / "sub"
+        sub.mkdir(parents=True)
+        (src / "z_root.txt").write_text("root file content zeta.\n")
+        (sub / "a_deep.txt").write_text("deep file content alpha.\n")
+
+        db = tmp_path / "warm.db"
+        ingest(src, db, workers=0)
+        cold = _gate_snapshot(db)
+        ingest(src, db, workers=0)
+        warm = _gate_snapshot(db)
+        assert cold == warm, "warm re-ingest changed files/chunk_data/file_cards"
 
     def test_crash_safety_complete_zero(self, fixtures: dict[str, Path], tmp_path: Path) -> None:
         """Crash after Phase A+FTS (no OCR) leaves a usable DB; next run resumes, no rebuild.

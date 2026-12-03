@@ -36,6 +36,20 @@ from voice_agent.rag.fts5_store import DEFAULT_TOKENIZER
 
 INGEST_SCHEMA_VERSION = "3"
 
+# Ticket 359a: local OCR runs by default in the shipped ingest. Opt out with
+# --no-ocr or VOICE_AGENT_RAG_OCR=0 (off/false/no also disable).
+OCR_ENV = "VOICE_AGENT_RAG_OCR"
+
+
+def ocr_default_on() -> bool:
+    """Shipped default for the OCR phase (ticket 359a): on, unless the
+    ``VOICE_AGENT_RAG_OCR`` env var explicitly disables it.
+
+    The phase stays a no-op when the corpus has no pending images
+    (born-digital-only), so default-on never slows such corpora down.
+    """
+    return os.environ.get(OCR_ENV, "").strip().lower() not in ("0", "off", "false", "no")
+
 # Generic OS/office junk that is never recorded in the files table, whatever the
 # extension: well-known system/office artifacts and __MACOSX (matched by name in
 # any path part), plus dotfiles/office temp names (see _is_junk) and zero-byte files.
@@ -337,12 +351,16 @@ def _run_ocr_phase(
 
     Returns (read_count, skipped_count, unread_count).
     """
-    from voice_agent.rag import ocr as ocr_mod  # noqa: PLC0415
-    from voice_agent.rag.images import ImageRef  # noqa: PLC0415
-
     pending_count = conn.execute("SELECT COUNT(*) FROM images WHERE status = 'pending'").fetchone()[
         0
     ]
+    if pending_count == 0:
+        # Born-digital corpus (ticket 359a): nothing to OCR — the phase is a
+        # no-op (no engine import, no session, no state writes).
+        return 0, 0, 0
+
+    from voice_agent.rag import ocr as ocr_mod  # noqa: PLC0415
+    from voice_agent.rag.images import ImageRef  # noqa: PLC0415
 
     if pending_count and not ocr_mod.engine_available():
         conn.execute(
@@ -708,13 +726,21 @@ def ingest(
     max_file_chunks: int = 50_000,
     min_free_mb: int = 600,
     force: bool = False,
-    ocr_run: bool = False,
+    ocr_run: bool | None = False,
     ocr_deadline_min: float = 15,
 ) -> IngestReport:
     """Ingest ``src`` folder into sqlite DB at ``out`` and FTS5 sibling ``out.fts``.
 
+    ``ocr_run`` is tri-state (ticket 359a): ``True``/``False`` force the OCR
+    phase on/off; ``None`` uses the shipped default (on, unless the
+    ``VOICE_AGENT_RAG_OCR`` env opt-out is set). The API default stays
+    ``False`` so existing library callers keep today's behaviour; the CLI
+    passes ``None`` for the shipped default.
+
     Returns an :class:`IngestReport` with counts and timing.
     """
+    if ocr_run is None:
+        ocr_run = ocr_default_on()
     converters_resolved = _resolve_converters(converters)
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")
     cache = CanonicalCache(src / ".rag_cache" / "canonical", src)
@@ -1372,10 +1398,18 @@ def ingest(
                     conn.execute("DELETE FROM files WHERE rel_key = ?", (old_key,))
         conn.commit()
 
-        # Renumber ord 0..N-1 (gaps appear when a file was removed)
+        # Renumber ord 0..N-1 in (rel_key, ord) order. This both fills gaps
+        # left by removed files and normalizes the global sequence: the main
+        # loop writes unchanged-file blocks in walk order and freshly parsed
+        # files in sorted order, so the raw run-order interleaving differs
+        # between a cold and a warm pass. Ordering by (rel_key, ord) makes the
+        # final chunk order a pure function of the corpus content — cold and
+        # warm re-ingests then produce identical chunk_data (the gate's warm
+        # re-ingest check). Within a file the per-file ord order (page/chunk
+        # order, OCR chunks page-ordered per ticket 282) is preserved.
         conn.execute(
             "UPDATE chunk_data SET ord = x.r FROM ("
-            "SELECT chunk_id AS cid, row_number() OVER (ORDER BY ord) - 1 AS r"
+            "SELECT chunk_id AS cid, row_number() OVER (ORDER BY rel_key, ord) - 1 AS r"
             " FROM chunk_data) AS x WHERE chunk_data.chunk_id = x.cid"
         )
         conn.commit()
@@ -1396,7 +1430,7 @@ def ingest(
         _mark_ocr_state(conn, ocr_run=ocr_run, started=True)
         # OCR phase-2
         if ocr_run:
-            _run_ocr_phase(
+            ocr_read, _ocr_skipped, _ocr_unread = _run_ocr_phase(
                 conn,
                 src,
                 fts_path,
@@ -1405,6 +1439,17 @@ def ingest(
                 raw_root=src,
             )
             _mark_ocr_state(conn, ocr_run=True, started=False)
+            if ocr_read > 0:
+                # OCR chunks were appended after all Phase-A rows (MAX(ord)+1,
+                # ticket 282); fold them back into their file blocks so the
+                # final (rel_key, ord) sequence matches a cold run in which the
+                # same images were OCR'd in the same phase.
+                conn.execute(
+                    "UPDATE chunk_data SET ord = x.r FROM ("
+                    "SELECT chunk_id AS cid, row_number() OVER (ORDER BY rel_key, ord) - 1 AS r"
+                    " FROM chunk_data) AS x WHERE chunk_data.chunk_id = x.cid"
+                )
+                conn.commit()
 
         retriever.close()
 
@@ -1588,7 +1633,15 @@ def main(argv: list[str] | None = None) -> int:
         "--ocr",
         action="store_true",
         default=False,
-        help="Run OCR on pending images after ingest (default: off)",
+        help="Run OCR on pending images after ingest (explicit on; the shipped "
+        "default is already on unless VOICE_AGENT_RAG_OCR=0)",
+    )
+    parser.add_argument(
+        "--no-ocr",
+        action="store_true",
+        default=False,
+        help="Skip the OCR phase (opt out of the shipped default; equivalent to "
+        "env VOICE_AGENT_RAG_OCR=0)",
     )
     parser.add_argument(
         "--ocr-deadline-min",
@@ -1597,6 +1650,11 @@ def main(argv: list[str] | None = None) -> int:
         help="OCR time budget in minutes (default: 15)",
     )
     args = parser.parse_args(argv)
+
+    if args.ocr and args.no_ocr:
+        parser.error("--ocr and --no-ocr are mutually exclusive")
+    # Ticket 359a: shipped default is OCR-on; resolve via the env opt-out.
+    ocr_run: bool | None = False if args.no_ocr else (True if args.ocr else None)
 
     # Resolve workers
     workers_val = "auto" if args.workers == "auto" else int(args.workers)
@@ -1617,7 +1675,7 @@ def main(argv: list[str] | None = None) -> int:
         max_file_chunks=args.max_file_chunks,
         min_free_mb=args.min_free_mb,
         force=args.force,
-        ocr_run=args.ocr,
+        ocr_run=ocr_run,
         ocr_deadline_min=args.ocr_deadline_min,
     )
     print(
