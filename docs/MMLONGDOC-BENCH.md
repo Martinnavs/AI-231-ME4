@@ -871,3 +871,191 @@ about $0.70 for disjoint60); Haiku at other effort levels; hydrogen on the
 document lane (only an 11-row trial exists); the sealed rep40 web and combo rows.
 The disjoint60 and rep40 sealed sets were each run ONCE per model with no tuning
 afterwards; do not re-tune on them.
+
+## Routing evaluation harness (ticket 338)
+
+`scripts/eval_routing.py` measures how well a corpus DB routes questions to
+their gold file, retrieval-only (free: no model call, no network, no paid
+anything). Each row's question (truncated to the lane's 2000-char cap) is
+scored with `DbIndex.rank_files` - the file-level ranking extracted from
+`doc_context` into the shared private helper `_file_ranking`, so the harness
+measures exactly the ranking the wholedoc lane routes with and the two can
+never diverge (regression-tested). Metrics: R@1/3/5/10, MRR, rows never in
+the top 10, per-row ranks, and a per-bucket breakdown when the row carries
+`routability` in {R-explicit, R-semantic, U-deictic} (absent field: buckets
+stay empty).
+
+Usage (from the repo root, PYTHONPATH=src):
+
+    python scripts/eval_routing.py --set dev --tag baseline
+    python scripts/eval_routing.py --set disjoint60            # SEALED
+    python scripts/eval_routing.py --set rep40                 # SEALED
+    python scripts/eval_routing.py --set file:my.jsonl --db out/.../corpus.db [--raw-root DIR]
+    python scripts/eval_routing.py --set dev --tag v2 --compare out/routing/dev-baseline.json
+
+Sets: dev (the 82 answerable in-scope rows of eval/mmlongdoc/questions.jsonl
+vs out/mmlongdoc/corpus25/corpus.db), disjoint60 (50 answerable rows,
+SEALED), rep40 (the 20 answerable doc-strata rows of eval/me4_rep40.jsonl
+vs out/baselines/standin/corpus.db, SEALED), file:<jsonl> (rows with
+id/question/gold_file, gold the basename). Output: out/routing/<set>-<tag>.json
+(per-row gold rank, top-10 files, metrics) and out/routing/<set>-<tag>.md.
+The sealed sets verify their sha256 seal first (refused on mismatch), print
+"SEALED SET - observation only, do not tune on it", and `--compare`-driven
+tuning notes are refused for them; nothing is ever written into eval/.
+
+Measured baseline (2026-12-02, reproduces the reference measurement exactly,
+all 132 per-row ranks identical): dev n=82 R@1 0.720, R@3 0.793, R@5 0.841,
+R@10 0.878, MRR 0.767, 10 rows never in top 10; disjoint60 n=50 R@1 0.600,
+R@3 0.620, R@5 0.620, R@10 0.620, MRR 0.610, 19 rows never in top 10.
+Observation on the sealed rep40 (do not tune on it): n=20 R@1 0.550,
+R@10 0.900, 2 rows never in top 10.
+
+## Lexical routing v2 (ticket 339)
+
+Three independent, off-by-default fixes to the lexical-only file ranking
+(behind `DbIndex(..., route_v2=...)` or `DOC_ROUTE_V2=length,fuzzy,title`),
+measured on dev only; default (flag off) is byte-identical to the ticket 338
+ranking (verified: a flag-off run reproduces `dev-baseline.json` exactly,
+metrics and all 82 per-row ranks + top-10 lists). No aliases/tickers, no
+embeddings, no model calls.
+
+The three switches:
+
+- **length** (defect 1, length bias): the ticket 338 score counts the corpus
+  IDF of every query term found anywhere in the file, so a 100-page 10-K
+  that mentions each word once on a different page out-scores a focused
+  report. The v2 length rule replaces that union-over-the-whole-file sum
+  with the best single page: each query term's full corpus IDF counts only
+  if the term co-occurs on that file's best page; terms found only on other
+  pages count `V2_SCATTER_DISCOUNT` (0.0) times their IDF. Rationale in one
+  round of tuning (the only one): a 0.5 scatter discount barely helped
+  (R@1 0.732, R@3 0.817) because scattered stray hits ARE the bias, so they
+  are discounted to zero; that leaves R@1/R@10 unchanged and improves R@3
+  (0.841) and MRR (0.783). The per-term page map is built once per index
+  and cached across queries (pages never change in an immutable corpus DB).
+- **fuzzy** (defect 3, ASR/typo tolerance): a query term absent from the
+  whole corpus vocabulary (df = 0) is rescued by the nearest vocabulary term
+  at edit distance 1 (transpositions count, via OSA), or distance 2 for
+  terms of length >= 8 (substring pieces + a shared-character bitmask
+  pre-filter, confirmed by exact OSA; the d2 pool is capped so large
+  corpora stay within budget). The substitute is scored at 0.7 x its corpus
+  IDF everywhere (body, best page, filename/title channel) and the pair is
+  recorded in `_FileRanking.fuzzy`. Known terms, short terms (len < 4), and
+  terms far from everything are never rewritten.
+- **title** (defect 2, the "page 1" card title): `file_cards` now computes
+  the document title as the first meaningful line of page 1 — skipping
+  page markers (`page N`, `[OCR] p. N`), generated `> p.N` headers, URLs,
+  checkboxes, doubled-character OCR garbage, and known 10-K cover
+  boilerplate (UNITED STATES / SEC / WASHINGTON D.C. / MARK ONE / "annual
+  report pursuant to ..."), with parser-provided section headings trusted
+  as-is; short raw titles are joined with up to 3 following lines, capped
+  at 140 chars, falling back to the filename. A bare filename header (the
+  text/md parser convention) is kept as the title, so only PDF card titles
+  (the actual defect) change and the pre-existing `enumerate_files`
+  identity filter is unaffected. Under the `title` switch the title's
+  tokens additionally join the filename-token channel of the ranking
+  (computed from the chunks, so pre-fix DBs behave identically to freshly
+  built ones).
+
+Dev results (n=82, one row = one question; the 10 never-in-top-10 rows are
+unchanged by every configuration):
+
+| config | R@1 | R@3 | R@5 | R@10 | MRR |
+| --- | --- | --- | --- | --- | --- |
+| baseline (flag off) | 0.720 | 0.793 | 0.841 | 0.878 | 0.767 |
+| v2:length | 0.707 | 0.841 | 0.841 | 0.878 | 0.767 |
+| v2:fuzzy | 0.732 | 0.793 | 0.841 | 0.878 | 0.776 |
+| v2:title | 0.720 | 0.793 | 0.841 | 0.878 | 0.767 |
+| v2 (all three) | 0.732 | 0.841 | 0.841 | 0.878 | 0.783 |
+
+Per-switch row accounting (gate: at most 1 row lost at R@1 per single
+change, every lost row explained):
+
+- `length`: 7 rows move (q0281 4->3, q0285 4->2, q0366 4->3, q0584 3->2,
+  q0591 7->8, q1084 4->3, all improvements into/below top-10; q0142 1->3 the
+  single R@1 loss — the row's terms are scattered across pages of the gold,
+  which is exactly the pattern the rule suppresses).
+- `fuzzy`: 1 row moves (q1038 "Netfilx" 3->1, the R@1 gain; q1036 "Neflix"
+  and q1032 "Netfilx" were already rank 1 and stay rank 1).
+- `title`: 0 rows move on dev (a latent correctness fix for card titles;
+  its tokens also rescue q0142 back to rank 1 when combined with length).
+- `v2` combined: 7 rows move, 0 lost at R@1, 1 gained (q1038); R@10 flat
+  at 0.878.
+
+The remaining non-R@1 dev rows are not lexically reachable: five target the
+two 0-chunk files, and the rest are deictic/vision questions ("top 2 texts
+of the red words", "who is the presenter", page/figure pointers). The R@1
+gate (>= 0.76) is therefore not met by lexical means: 0.732 is the ceiling
+of the three allowed switches after the single allowed tuning round;
+reaching 0.76 needs generated file cards (aliases/summaries) or embeddings,
+both out of scope for this ticket.
+
+Latency (measured, how: the v2 component functions time-annotated with
+`time.perf_counter` over the 82 dev queries after warm-up; the fuzzy budget
+checked on a synthetic 500-file corpus (45,308-term vocabulary) built by the
+real `ingest` and queried with OOV words):
+
+- length rule: median 1.4 ms / p95 2.6 ms / max 4.8 ms per query on the
+  25-file dev corpus (budget < 15 ms) — the chunk->page map is cached
+  across queries, so steady-state cost is dict lookups.
+- fuzzy: median 0.9 ms / p95 1.0 ms / max 3.7 ms per OOV term on the 500-
+  file corpus (budget < 5 ms). One-time lazy vocabulary build per index:
+  ~0.8 s (25-file dev) to ~2.3 s (500-file synthetic), paid once on the
+  first query, not per query.
+- title: < 0.1 ms per query (one per-file chunk read, cached).
+
+Sealed observation, run ONCE each with the final setting (`--route v2`),
+no tuning on them afterwards:
+
+- disjoint60 (SEALED): n=50 R@1 0.600, R@3 0.620, R@5 0.620, R@10 0.620,
+  MRR 0.610, 19 never in top 10 — every one of the 50 per-row ranks
+  identical to the flag-off baseline.
+- rep40 (SEALED): n=20 R@1 0.500, R@3 0.800, R@5 0.800, R@10 0.900,
+  MRR 0.665, 2 never in top 10 (rep-030, rep-036, same two rows as the
+  baseline). Three rows moved: rep-020 1->2 and rep-038 1->2 (lost at
+  R@1), rep-027 2->1 (gained); R@3/R@5/R@10 unchanged. Observation only —
+  the length rule's reweighting on this 60k-term standin corpus cut both
+  ways.
+
+## Lexical routing v2 (ticket 339)
+
+`DbIndex(route_v2=...)` / env `DOC_ROUTE_V2` (default OFF: byte-identical to before, the existing dbindex tests pass unchanged
+with the flag off). Three independent switches, each measured alone by `scripts/eval_routing.py --route v2:<name>` (`v2` = all):
+`length` (query terms scattered on other pages of a file than the best page keep `V2_SCATTER_DISCOUNT` = 0.0 of their IDF: the
+scattered hits ARE the length bias), `fuzzy` (a query term that no file contains is rescued by the nearest vocabulary term within
+edit distance 1, or 2 for terms of 8+ characters, counted at 0.7 of its IDF), `title` (a real first-page title replaces the "page 1"
+section name for the filename-token channel). No aliases, no summaries, no embeddings, no model calls.
+
+Dev (corpus25, 82 answerable rows; the only set tuned on; one adjustment round, recorded in the constant's comment):
+
+| mode | R@1 | R@3 | R@5 | R@10 | MRR |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| baseline | 0.720 | 0.793 | 0.841 | 0.878 | 0.767 |
+| v2:length | 0.707 | 0.841 | 0.841 | 0.878 | 0.767 |
+| v2:title | 0.720 | 0.793 | 0.841 | 0.878 | 0.767 |
+| v2:fuzzy | 0.732 | 0.793 | 0.841 | 0.878 | 0.776 |
+| v2 (all) | 0.732 | 0.841 | 0.841 | 0.878 | 0.783 |
+
+The pre-registered dev gate (R@1 >= 0.76) is NOT met: dev is dominated by questions that name no document ("in this paper"; about
+22-24% unroutable by design, realistic R@1 ceiling 78-83%), so lexical fixes move it little.
+
+Unsealed set (eval/routing/unsealed100.jsonl: 100 blind questions written by a Sonnet agent with no retriever access, over documents not
+used in dev or disjoint60; routed against a 482-file corpus = those documents plus the dev, disjoint60 and stand-in files as distractors):
+
+| mode | R@1 | R@3 | R@5 | R@10 | MRR | not in top 10 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline | 0.910 | 0.960 | 0.970 | 0.990 | 0.938 | 1 |
+| v2:length | 0.910 | 0.970 | 0.980 | 0.990 | 0.942 | 1 |
+| v2:title | 0.920 | 0.960 | 0.970 | 0.990 | 0.943 | 1 |
+| v2:fuzzy | 0.940 | 0.990 | 1.000 | 1.000 | 0.966 | 0 |
+| v2 (all) | **0.950** | **1.000** | 1.000 | 1.000 | 0.973 | 0 |
+
+By class (baseline, 482 files): R-explicit 0.975, R-semantic 0.867, R-noisy (typo / speech slips) 0.733, R-typeform 1.000. The
+fuzzy rescue targets the noisy class. Caveats: the questions were written by a model that read the documents (probably more wording overlap than
+a real user), 7 of the 42 candidate PDFs have no text and were excluded, and the Pew polls overlap in topic (genuinely ambiguous).
+
+Sealed observation (ONE run each, observation only, not tuned on): disjoint60 R@1 0.600 -> 0.600 (unchanged; 19 of 50 questions share no
+searchable term with their file); rep40 document rows R@1 0.550 -> 0.500 (one row lost), R@3 0.800 -> 0.800.
+
+Test note: the dbindex tests need the python with pypdfium2 (`AI-231-ME4-w250/.venv`); under the qwen pipeline venv 10 fixture-building tests
+fail on the unmodified baseline too (a missing PDF engine, not a code change).
