@@ -4,6 +4,8 @@ Single source of truth for what is done, what is queued and what is parked. Cano
 
 Decided 2026-12-03 by the owner: **v2 ships** (the frozen build is only the fallback); the failover uses **OpenRouter**; **OCR is part of the solution** and goes in the shipped path; the spend cap may be raised, but every paid run needs the owner's permission first with an estimate.
 
+Promotion policy: see `docs/PROMOTION-POLICY-2026-12-03.md` (merge, then one Gemini run per promotion of about $1 or less, asked separately; promotions start only after the open tickets 367, 349 and 350 have landed).
+
 Testing policy (owner, 2026-12-03): dev and testing use Qwen as the stand-in for Gemini; only after a change is merged to `v2/main` do we run Gemini (with permission and an estimate) to confirm it moved the needle. Sealed sets run once, on Gemini, after the merge.
 
 Rules in force: sealed sets are run once per system version (`eval/multifile/final_set.jsonl` is the only set written blind of all results; rep40 and disjoint60 are soft dev sets now); every accuracy number is quoted with its right-file rate (`scripts/gate_report.py`); free Qwen runs first, paid runs capped (under $1 per experiment unless raised); Qwen at most 2 at once; push only on the owner's word; paid runs: ask first, give the estimate and the `--max-usd` cap.
