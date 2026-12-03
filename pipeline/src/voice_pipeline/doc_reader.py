@@ -241,22 +241,44 @@ _CALC_DATE_FUNCS = ("days_between", "years_between")
 
 #: Month names for the calc's date parsing (full + 3-letter abbreviations).
 _MONTH_NUMBERS: dict[str, int] = {
-    "january": 1, "jan": 1,
-    "february": 2, "feb": 2,
-    "march": 3, "mar": 3,
-    "april": 4, "apr": 4,
+    "january": 1,
+    "jan": 1,
+    "february": 2,
+    "feb": 2,
+    "march": 3,
+    "mar": 3,
+    "april": 4,
+    "apr": 4,
     "may": 5,
-    "june": 6, "jun": 6,
-    "july": 7, "jul": 7,
-    "august": 8, "aug": 8,
-    "september": 9, "sep": 9, "sept": 9,
-    "october": 10, "oct": 10,
-    "november": 11, "nov": 11,
-    "december": 12, "dec": 12,
+    "june": 6,
+    "jun": 6,
+    "july": 7,
+    "jul": 7,
+    "august": 8,
+    "aug": 8,
+    "september": 9,
+    "sep": 9,
+    "sept": 9,
+    "october": 10,
+    "oct": 10,
+    "november": 11,
+    "nov": 11,
+    "december": 12,
+    "dec": 12,
 }
 _MONTH_NAMES_FULL = (
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 )
 _ISO_DATE_RE = re.compile(r"^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$")
 _DAY_MONTH_YEAR_RE = re.compile(r"^\s*(\d{1,2})\s+([A-Za-z]+)\.?,?\s+(\d{4})\s*$")
@@ -335,6 +357,7 @@ def _calc_years_between(a: Any, b: Any) -> int:
     if d1 is None or d2 is None:
         raise ValueError("years_between: not a date")
     return d2.year - d1.year
+
 
 _NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _DECIMAL_PLACES_RE = re.compile(r"(\d+)\s*(?:decimal|significant)\s*places?", re.IGNORECASE)
@@ -643,6 +666,26 @@ def doc_tool_loop_enabled() -> bool:
     return _env_flag("DOC_TOOL_LOOP")
 
 
+def doc_loop_enabled() -> bool:
+    """The ticket 366 bounded agentic loop behind the single pass (a CASCADE, not a
+    replacement): env ``DOC_LOOP``, default OFF. Flag off = the single pass runs
+    exactly as before (byte-identical). On: when the single pass misses (or an
+    accepted answer fails its own checks) AND the intent parser's kind is
+    loop-eligible, the loop of ``voice_pipeline.doc_loop`` runs - at most three
+    model-proposal steps plus one answer step, the arm-A verified-quote guards on
+    the final answer, a stop without a verified answer returning the step-0
+    honest miss."""
+    return _env_flag("DOC_LOOP")
+
+
+def doc_loop_force() -> bool:
+    """Test-only (ticket 366 stop test): env ``DOC_LOOP_FORCE`` bypasses the loop's
+    PARSER gate (the intent-kind eligibility) so the loop's stop behaviour can be
+    measured on single-file strata. It NEVER bypasses step 0: a question the
+    single pass answers still returns at step 0, unchanged."""
+    return _env_flag("DOC_LOOP_FORCE")
+
+
 #: The connectors that separate the things a question names (word-boundary,
 #: case-insensitive); commas separate them too.
 _SEGMENT_CONNECTORS_RE = re.compile(
@@ -671,6 +714,7 @@ def multifile_cue(question: str) -> bool:
     parser pairs the cue with the question's structure (two named things, an
     anaphoric hop, a two-fact calculation)."""
     return _MULTIFILE_CUE_RE.search(question or "") is not None
+
 
 # --- the per-segment page windows (ticket 367, stage 1) ------------------------
 #: Arm A used to merge WHOLE files per question segment (566k input tokens on the
@@ -748,13 +792,13 @@ READER_SYSTEM_MULTIFILE = (
     "earlier/later, more/fewer, higher/lower, born first) and the files state both "
     "values: do NOT pick the winner yourself - add a 'comparison' object: {\"kind\": "
     "the comparison word as asked (e.g. 'older', 'higher', 'more', 'born first'), "
-    "\"inverted\": true when a SMALLER number is the better one (chart positions and "
-    "ranks where number 1 is the top) and false or omitted otherwise, \"operands\": "
-    "exactly two objects {\"entity\": the thing's name as the question asks it, "
-    "\"value\": the compared value exactly as the file states it - a number, a "
+    '"inverted": true when a SMALLER number is the better one (chart positions and '
+    'ranks where number 1 is the top) and false or omitted otherwise, "operands": '
+    'exactly two objects {"entity": the thing\'s name as the question asks it, '
+    '"value": the compared value exactly as the file states it - a number, a '
     "date, or (when the compared quantity is a difference stated in the file, like "
     "a gain) the arithmetic expression over the file's numbers, e.g. '95.1 - 24.5', "
-    "\"file\": the file the value comes from, \"quote\": one verbatim phrase of "
+    '"file": the file the value comes from, "quote": one verbatim phrase of '
     "3-30 words from that file stating the value}}. The two operand quotes must "
     "also appear in your quotes array. The system computes the winner and the "
     "difference from the two operands."
@@ -1034,6 +1078,7 @@ def comparison_cue(question: str) -> bool:
     two-thing join, the same way the stage-2 resolution uses the list alone)."""
     return _COMPARISON_CUE_RE.search(question or "") is not None
 
+
 #: The comparison word -> which value wins: "min" the smaller, "max" the larger.
 #: "inverted" (chart positions, ranks: smaller is better) flips the polarity.
 _COMPARISON_POLARITY: dict[str, str] = {
@@ -1108,11 +1153,34 @@ def _parse_multifile_comparison(reply: Mapping[str, Any]) -> dict[str, Any] | No
 #: English number words, zero to ninety, for values the file states in words
 #: ("number nine on the Hot 100") instead of digits (ticket 367, stage 2).
 _NUMBER_WORDS: dict[str, int] = {
-    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
-    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
-    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
-    "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
-    "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
 }
 _ONES_WORDS = {i: w for w, i in _NUMBER_WORDS.items() if i < 10 or 10 <= i <= 19}
 _TENS_WORDS = {i // 10: w for w, i in _NUMBER_WORDS.items() if i >= 20}
@@ -1187,10 +1255,7 @@ def _value_backed_by_quote(value: str, quote: str) -> bool:
             return True
         if str(d.day) not in digits_q:
             return False
-        return (
-            _MONTH_NAMES_FULL[d.month - 1].lower() in quote.lower()
-            or str(d.month) in digits_q
-        )
+        return _MONTH_NAMES_FULL[d.month - 1].lower() in quote.lower() or str(d.month) in digits_q
     nums = calc_operands(value)
     if not nums:
         parsed_num = _parse_operand_value(value)
@@ -1349,9 +1414,13 @@ def _resolve_multifile_comparison_strict(
         return "comparison_type_mismatch", None
     pair = sorted(((op1, f1), (op2, f2)), key=lambda p: p[1])
     (opw, vw), (_loper, lv) = (
-        pair[0],
-        pair[1],
-    ) if polarity == "min" else (pair[1], pair[0])
+        (
+            pair[0],
+            pair[1],
+        )
+        if polarity == "min"
+        else (pair[1], pair[0])
+    )
     if re.search(r"\bhow many times\b", question, re.IGNORECASE):
         hi, lo = max(vw, lv), min(vw, lv)
         if abs(lo) <= 1e-9:
@@ -1811,19 +1880,21 @@ TOOL_SCHEMA: dict[str, Any] = {
 }
 
 
-def parse_tool_reply(obj: Any) -> dict[str, str] | None:
+def parse_tool_reply(obj: Any, names: tuple[str, ...] = TOOL_NAMES) -> dict[str, str] | None:
     """The model's tool call from a reply object: ``{"name", "args"}`` when the reply
-    carries a recognised ``"tool"`` field (one of :data:`TOOL_NAMES`, a mapping of
-    string arguments); None when the reply is the final answer (or the ``"tool"``
-    field is malformed - the loop then reads the reply as the final answer, where a
-    stray ``"tool"`` field simply means the required fields are missing: a miss)."""
+    carries a recognised ``"tool"`` field (one of ``names`` - the arm-B
+    :data:`TOOL_NAMES` by default, the ticket 366 loop's names when given - a
+    mapping of string arguments); None when the reply is the final answer (or the
+    ``"tool"`` field is malformed - the loop then reads the reply as the final
+    answer, where a stray ``"tool"`` field simply means the required fields are
+    missing: a miss)."""
     if not isinstance(obj, dict):
         return None
     tool = obj.get("tool")
     if not isinstance(tool, dict):
         return None
     name = str(tool.get("name") or "").strip()
-    if name not in TOOL_NAMES:
+    if name not in names:
         return None
     args = tool.get("args")
     if not isinstance(args, dict):

@@ -1083,7 +1083,19 @@ def record_from_result(
         "doc_scoped": bool(doc_scoped),
         "seconds": round(seconds, 3),
     }
-    for field in ("rejected", "calc", "thinking", "tokens_in", "tokens_out", "quote_found"):
+    for field in (
+        "rejected",
+        "calc",
+        "thinking",
+        "tokens_in",
+        "tokens_out",
+        "quote_found",
+        # ticket 366: the DOC_LOOP cascade's trace (loop_entered / loop_steps /
+        # stop_reason / loop_s / calls) rides on the row when the flag is on;
+        # flag-off results never carry the attribute, so the run file is
+        # unchanged
+        "loop_trace",
+    ):
         value = getattr(res, field, None)
         if value is not None:
             rec[field] = value

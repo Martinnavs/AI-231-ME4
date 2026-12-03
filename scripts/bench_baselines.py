@@ -896,20 +896,30 @@ async def run_lane(
     # with either flag ON would mix arms into its baseline, and the legacy lane
     # is the frozen baseline - both REFUSE. The dev set is FREE ONLY (the local
     # Qwen relay); the paid backends run after the owner's permission.
-    from voice_pipeline.doc_reader import doc_multifile_enabled, doc_tool_loop_enabled
+    from voice_pipeline.doc_reader import (
+        doc_loop_enabled,
+        doc_multifile_enabled,
+        doc_tool_loop_enabled,
+    )
 
     mf_raw = doc_multifile_enabled()
     loop_raw = doc_tool_loop_enabled()
-    if (mf_raw or loop_raw) and lane != "wholedoc":
+    doc_loop_raw = doc_loop_enabled()
+    if (mf_raw or loop_raw or doc_loop_raw) and lane != "wholedoc":
         raise RuntimeError(
             "the multi-file arms run the wholedoc lane (the legacy lane is the "
             "frozen flag-off baseline; unset the flag to re-run it)"
         )
-    if (mf_raw or loop_raw) and set_name != SET_MULTIFILE_DEV:
+    if (mf_raw or loop_raw or doc_loop_raw) and set_name != SET_MULTIFILE_DEV:
         raise RuntimeError(
-            "DOC_MULTIFILE / DOC_TOOL_LOOP are honoured on the multifile_dev set "
-            "only (a sealed set's baseline must stay flag-off; unset the flag to "
-            "re-run the sealed baseline)"
+            "DOC_MULTIFILE / DOC_TOOL_LOOP / DOC_LOOP are honoured on the "
+            "multifile_dev set only (a sealed set's baseline must stay flag-off; "
+            "unset the flag to re-run the sealed baseline)"
+        )
+    if loop_raw and doc_loop_raw:
+        raise RuntimeError(
+            "DOC_TOOL_LOOP (arm B, the one-shot loop) and DOC_LOOP (ticket 366, "
+            "the loop as a CASCADE behind the single pass) are mutually exclusive"
         )
     if set_name == SET_MULTIFILE_DEV and paid:
         raise RuntimeError(
@@ -918,6 +928,7 @@ async def run_lane(
         )
     mf_flag = mf_raw
     loop_flag = loop_raw
+    doc_loop_flag = doc_loop_raw
     if set_name == SET_REP40:
         jsonl = verify_sealed(SET_REP40)
         rows = rep40_rows(jsonl)
@@ -960,9 +971,18 @@ async def run_lane(
     arm = arm_name(mf_flag, loop_flag) if set_name == SET_MULTIFILE_DEV else ""
     if set_name == SET_MULTIFILE_DEV:
         # ticket 349: the arm's flags ride on every row (the run file is
-        # self-describing; the arm is also part of the run/judge file names)
+        # self-describing; the arm is also part of the run/judge file names);
+        # ticket 366: the cascade arm (DOC_LOOP) gets its own run-file arm name
+        # (the one-shot arm B keeps "armB")
+        if doc_loop_flag and not loop_flag:
+            arm = "cascade-mf" if mf_flag else "cascade"
         for r in rows:
-            r["flags"] = {"DOC_MULTIFILE": mf_flag, "DOC_TOOL_LOOP": loop_flag, "arm": arm}
+            r["flags"] = {
+                "DOC_MULTIFILE": mf_flag,
+                "DOC_TOOL_LOOP": loop_flag,
+                "DOC_LOOP": doc_loop_flag,
+                "arm": arm,
+            }
     # the legacy lane IS the production-faithful wiring (catalog + file_has +
     # the one fallback pass); the wholedoc lane is the single-call reader
     lane_mode = "faithful" if lane == "legacy" else "wholedoc"
@@ -1183,6 +1203,7 @@ async def run_lane(
                 def _progress(kind: str, detail: dict[str, Any]) -> None:
                     events.append((round(time.perf_counter() - t0, 3), kind))
 
+                mf = mf_flag and bool(use_multifile(question, file_names))
                 res = await read_documents(
                     question,
                     context=base_context,
@@ -1192,8 +1213,33 @@ async def run_lane(
                     now=now,
                     budget_s=budget_s,
                     progress=_progress,
-                    multifile=mf_flag and bool(use_multifile(question, file_names)),
+                    multifile=mf,
                 )
+                if doc_loop_flag:
+                    # ticket 366: the bounded loop as a CASCADE behind the single
+                    # pass - step 0 (above) is unchanged; the loop runs only on a
+                    # step-0 miss with a loop-eligible intent kind, over the
+                    # EXISTING index (search_files = the file ranking,
+                    # read_segments = the arm-A per-segment window, calc = the
+                    # local safe AST), under the same per-row budget_s
+                    from voice_pipeline import doc_loop as _doc_loop
+
+                    _loop_search, _loop_read = _doc_loop.make_index_tools(index, file_names)
+                    res, loop_trace = await _doc_loop.cascade(
+                        question,
+                        res,
+                        context=base_context,
+                        request=doc_request,
+                        search_files=_loop_search,
+                        read_segments=_loop_read,
+                        file_names=file_names,
+                        card=lambda k: cards.get(str(k)),
+                        now=now,
+                        budget_s=budget_s,
+                        elapsed_s=time.perf_counter() - t0,
+                        progress=_progress,
+                    )
+                    res.loop_trace = loop_trace  # type: ignore[attr-defined]
                 res.narration_events = events  # type: ignore[attr-defined]
                 return res
     else:

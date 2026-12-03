@@ -1567,11 +1567,7 @@ class DbIndex:
                 for i in order:
                     if i in keep_idx:
                         continue
-                    add = {
-                        n
-                        for n in (i - 1, i + 1)
-                        if 0 <= n < len(chunks) and n not in keep_idx
-                    }
+                    add = {n for n in (i - 1, i + 1) if 0 <= n < len(chunks) and n not in keep_idx}
                     add = {i, *add}
                     add_chars = sum(len(chunks[x].text) + 1 for x in add)
                     if keep_idx and used + add_chars > budget_chars:
@@ -1661,6 +1657,36 @@ class DbIndex:
                 }
             )
         return out
+
+    def file_window_capped(
+        self,
+        rel_key: str,
+        query: str,
+        *,
+        per_file_max_chars: int = 12_000,
+    ) -> list[dict[str, Any]]:
+        """The BOUNDED window of ONE named file (ticket 366, the DOC_LOOP loop's
+        ``read_segments`` tool): the file's FULL text (with page markers) when it
+        fits in ``per_file_max_chars`` - a small file is never cut - and above
+        the cap the SAME best-page window ``doc_window_context`` builds for its
+        top file (ticket 367 arm A's per-segment window: IDF-scored pages, each
+        with its neighbours, first two pages always in, budget-capped, page
+        order). The page scores come from ``query``'s term hits (the same
+        ``_file_ranking`` machinery ``doc_context`` / ``rank_files`` share); when
+        the query has no usable terms the file's own name ranks (the
+        ``file_window`` fallback), so a read never comes back empty on a small
+        corpus. Returns the ``doc_context`` passage shape (one whole-file
+        passage, or per-page / window passages)."""
+        f = str(rel_key or "").strip()
+        if not f:
+            return []
+        with self._lock:
+            ranked = self._file_ranking(query) if query.strip() else None
+            if ranked is None:
+                ranked = self._file_ranking(f)
+            if ranked is None:
+                return []
+            return self._windowed_file(f, per_file_max_chars, ranked.term_hits, ranked.idf)
 
     def file_window(
         self,
