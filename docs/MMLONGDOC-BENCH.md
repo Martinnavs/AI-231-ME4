@@ -1165,3 +1165,135 @@ Reading:
 - Safety held: neither lane answered a decoy with a made-up value, and no answerable row was answered wrongly. Both lanes' failures here are over-refusal, not wrong answers.
 - A defect: mf-020 produced "As per Panchalimedu.html:" with no answer after it (a known failure mode from the Pi rehearsal bars).
 - Next step if the owner wants multi-file support: give the reader a 2 to 3 file context when the question names two entities or two metrics, and allow a computed answer to cite two quotes (verified separately) or pass a calculator check. Tune on a NEW unsealed multi-file dev set, then run this sealed set once more.
+
+## Relevance floor sweep (ticket 344)
+
+Hypothesis: if the best match is weak, retrieval should say "nothing good" and the lane should refuse WITHOUT calling a model — targeting the
+biggest measured risk (confident wrong answers: production-class Gemini answered 4 of 24 unanswerable dev questions, clean wrong-answer rate
+0.25). Measurement first, pure code, no model calls. Nothing here is wired into release code: the rule is a pure function
+(`src/voice_agent/rag/floor.py`, `retrieval_below_floor(features, config)`) behind the `DOC_FLOOR` flag, default OFF; wiring is a later
+decision. `eval/multifile/` (sealed) was never read or run.
+
+### Setup
+Features per question, computed from the EXISTING file ranking (`DbIndex._file_ranking`, ticket 338, v2 switches OFF = the shipped default):
+`top_score` (top file's score), `margin` (top1 − top2 file score), `coverage` (share of the question's content terms — `fts5._match_terms`,
+the exact terms the retriever searches with — present in the top file), `n_matched` (count of those terms). Gold rank = the gold file's
+position in the top-10 (ticket 338 convention). Unanswerable flags were found in the files themselves, not guessed:
+
+- **dev** (corpus25 DB): 82 answerable (split=dev, answer ≠ "Not answerable", not out_of_scope_vision — identical to the ticket 338 dev set)
+  + 24 unanswerable (answer == "Not answerable", flags.stratum == "unanswerable").
+- **rep40** (standin DB; sealed, sha256 verified before use): 20 answerable doc rows (office/sheet_math/html_md strata, gold = first
+  evidence file's basename) + 6 unanswerable (stratum == "unanswerable").
+- **disjoint60** (disjoint DB; sealed, sha256 verified before use): 50 answerable + 10 unanswerable (answer == "Not answerable").
+
+Protocol: the rule is chosen on dev + rep40 ONLY; disjoint60 validated ONCE; deterministic, offline, $0. **Small-N caveat: unanswerable
+counts are 24 (dev), 6 (rep40), 10 (disjoint60). All results below are counts next to rates; no significance is claimed.**
+
+### Feature distributions (p25 / p50 / p75, answerable vs unanswerable)
+
+| set | feature | ans p25/p50/p75 | ua p25/p50/p75 |
+| --- | --- | --- | --- |
+| dev | top_score | 17.34 / 23.40 / 32.26 | 15.56 / 18.53 / 24.58 |
+| dev | margin | 2.28 / 5.15 / 10.06 | 0.78 / 3.13 / 6.60 |
+| dev | coverage | 0.75 / 0.88 / 1.00 | 0.67 / 0.71 / 0.91 |
+| dev | n_matched | 5 / 6 / 9 | 5 / 7 / 8 |
+| rep40 | top_score | 37.10 / 73.17 / 78.47 | 25.17 / 37.10 / 59.11 |
+| rep40 | margin | 0.36 / 1.98 / 47.88 | 5.47 / 18.25 / 26.99 |
+| rep40 | coverage | 0.60 / 0.80 / 0.88 | 0.33 / 0.60 / 0.80 |
+| rep40 | n_matched | 4 / 6 / 7 | 2 / 3 / 4 |
+| disjoint60 | top_score | 18.99 / 30.61 / 44.22 | 19.14 / 26.47 / 36.69 |
+| disjoint60 | margin | 2.24 / 6.85 / 19.55 | 2.20 / 7.81 / 17.41 |
+| disjoint60 | coverage | 0.75 / 0.89 / 1.00 | 0.82 / 0.89 / 1.00 |
+| disjoint60 | n_matched | 5 / 7 / 10 | 6 / 7 / 9 |
+
+The overlap is the story: on dev and disjoint60 the unanswerables' coverage is 0.67–0.91 and 0.82–1.00 respectively. These decoys ask about
+the document's OWN topic, so the passage-level implicit gate (`IMPLICIT_COVERAGE_THRESHOLD` = 0.55, `doc_route.py`) does not transfer to a
+file-level floor — the unanswerables' file-level coverage is HIGH, not low.
+
+### The sweep
+`scripts/eval_floor.py` sweeps a fixed, interpretable grid of 219 rules: single thresholds per feature (score 10–50, margin 0.1–5, coverage
+0.4–0.95, matched 1–6) plus 2- and 3-feature combinations (conjunctions "all" and disjunctions "any"). A rule refuses when ANY ("any") or
+ALL ("all") of its active `feature < threshold` conditions fire (strict: AT the threshold passes). Baseline "no floor" refuses 0 everywhere.
+Per set: "UA ref" = unanswerable refused, "ANS wrong-ref" = answerable wrongly refused, (rank1) = of those, gold file at rank 1 — the
+costly error.
+
+Single-feature curves:
+
+| rule | dev: UA ref / ANS wrong-ref (rank1) | rep40: UA ref / ANS wrong-ref (rank1) | disjoint60: UA ref / ANS wrong-ref (rank1) |
+| --- | --- | --- | --- |
+| `score<12` | 2/24 / 9/82 (2) | 0/6 / 0/20 (0) | 0/10 / 3/50 (1) |
+| `score<16` | 9/24 / 17/82 (5) | 0/6 / 0/20 (0) | 1/10 / 11/50 (2) |
+| `score<20` | 14/24 / 27/82 (11) | 0/6 / 1/20 (0) | 3/10 / 15/50 (3) |
+| `score<24` | 17/24 / 42/82 (22) | 1/6 / 2/20 (0) | 5/10 / 22/50 (6) |
+| `score<32` | 22/24 / 61/82 (39) | 2/6 / 4/20 (1) | 6/10 / 28/50 (9) |
+| `score<40` | 24/24 / 74/82 (51) | 4/6 / 6/20 (1) | 8/10 / 33/50 (13) |
+| `margin<0.3` | 2/24 / 5/82 (1) | 0/6 / 5/20 (2) | 0/10 / 0/50 (0) |
+| `margin<0.5` | 3/24 / 7/82 (1) | 0/6 / 6/20 (2) | 0/10 / 1/50 (0) |
+| `margin<1.0` | 7/24 / 12/82 (3) | 0/6 / 7/20 (2) | 1/10 / 3/50 (1) |
+| `margin<1.5` | 9/24 / 17/82 (5) | 0/6 / 7/20 (2) | 2/10 / 8/50 (2) |
+| `margin<3.0` | 12/24 / 27/82 (11) | 1/6 / 11/20 (5) | 4/10 / 15/50 (3) |
+| `cov<0.5` | 0/24 / 1/82 (1) | 2/6 / 2/20 (0) | 0/10 / 0/50 (0) |
+| `cov<0.55` | 1/24 / 3/82 (2) | 3/6 / 4/20 (2) | 0/10 / 1/50 (1) |
+| `cov<0.65` | 5/24 / 10/82 (6) | 4/6 / 7/20 (3) | 0/10 / 6/50 (2) |
+| `cov<0.7` | 10/24 / 12/82 (6) | 4/6 / 8/20 (3) | 0/10 / 9/50 (2) |
+| `cov<0.75` | 13/24 / 19/82 (11) | 4/6 / 9/20 (4) | 0/10 / 11/50 (2) |
+| `cov<0.9` | 18/24 / 48/82 (34) | 6/6 / 16/20 (8) | 6/10 / 27/50 (9) |
+| `matched<2` | 0/24 / 0/82 (0) | 1/6 / 0/20 (0) | 0/10 / 0/50 (0) |
+| `matched<3` | 0/24 / 2/82 (1) | 3/6 / 1/20 (0) | 0/10 / 0/50 (0) |
+| `matched<4` | 1/24 / 7/82 (4) | 4/6 / 4/20 (0) | 0/10 / 3/50 (2) |
+| `matched<5` | 6/24 / 12/82 (6) | 6/6 / 6/20 (1) | 0/10 / 12/50 (5) |
+
+Combination shortlist (the rest of the 219 rules are in `out/floor/sweep.json`):
+
+| rule | dev: UA ref / ANS wrong-ref (rank1) | rep40: UA ref / ANS wrong-ref (rank1) | disjoint60: UA ref / ANS wrong-ref (rank1) |
+| --- | --- | --- | --- |
+| `(coverage<0.55 all matched<3)` | 0/24 / 1/82 (1) | 3/6 / 1/20 (0) | 0/10 / 0/50 (0) |
+| `(coverage<0.6 all matched<3)` | 0/24 / 1/82 (1) | 3/6 / 1/20 (0) | 0/10 / 0/50 (0) |
+| `(coverage<0.65 all matched<4)` | 1/24 / 2/82 (1) | 4/6 / 4/20 (0) | 0/10 / 1/50 (0) |
+| `(coverage<0.6 all matched<5)` | 1/24 / 2/82 (2) | 3/6 / 3/20 (1) | 0/10 / 2/50 (1) |
+| `(coverage<0.65 all margin<1.0)` | 2/24 / 2/82 (0) | 0/6 / 5/20 (2) | 0/10 / 1/50 (0) |
+| `(coverage<0.7 all margin<1.0)` | 6/24 / 2/82 (0) | 0/6 / 6/20 (2) | 0/10 / 2/50 (0) |
+| `(score<18 & cov<0.999 & matched<4)` | 1/24 / 4/82 (2) | 0/6 / 0/20 (0) | 0/10 / 2/50 (1) |
+| `(score<18 & cov<0.999 & matched<5)` | 4/24 / 6/82 (2) | 0/6 / 0/20 (0) | 0/10 / 6/50 (1) |
+| `(score<16 all margin<3.0)` | 6/24 / 14/82 (3) | 0/6 / 0/20 (0) | 1/10 / 9/50 (1) |
+| `(score<20 all margin<3.0)` | 9/24 / 16/82 (4) | 0/6 / 1/20 (0) | 3/10 / 10/50 (2) |
+
+### Verdict: NEGATIVE RESULT
+No rule of this family meets the acceptance bar (≥2 of the 10 disjoint60 unanswerable refused while ≤1 of the 50 answerable wrongly
+refused, and ≤2 additional answerable rows on dev). The disjoint60 frontier shows why:
+
+| disjoint60 answerable cost | max unanswerable refused | example rule |
+| --- | --- | --- |
+| 0 | 0 | `margin<0.1` |
+| 1 | 0 | `score<10` |
+| 2 | 0 | `margin<0.75` |
+| 3 | 1 | `margin<1.0` |
+| 8 | 2 | `margin<1.5` |
+
+Refusing even ONE disjoint60 unanswerable costs at least 3 answerable rows; the bar needs 2 at ≤1. Every disjoint60 unanswerable sits
+mid-distribution of the answerables on every feature (coverage 0.75–1.0, n_matched 5–19, top_score 14.8–86.4). These unanswerables are
+strong decoys: they ask about the document's own topic, so lexical retrieval features cannot see that a specific fact is absent. (The
+frontier is reported from the one validation run; it characterises the set, it did not influence the rule choice.)
+
+### Chosen rule (best trade-off, shipped as a documented candidate)
+Chosen on dev + rep40 ONLY — the rule that refuses the most unanswerables subject to ≤2 answerable refused on dev and ≤1 rank-1 answerable
+refused on the selection sets: **refuse when `coverage < 0.65` AND `n_matched < 4`** (the top file covers less than 0.65 of the
+question's content terms AND matches fewer than 4 of them).
+
+| set | unanswerable refused | answerable wrongly refused (of which rank 1) |
+| --- | --- | --- |
+| dev (82 answerable + 24 unanswerable) | 1/24 | 2/82 (1) |
+| rep40 (20 + 6; sealed, observed once) | 4/6 | 4/20 (0) |
+| disjoint60 (50 + 10; sealed, validated once) | 0/10 | 1/50 (0) |
+
+It misses the acceptance bar (0/10, not ≥2/10, on disjoint60), so it is a CANDIDATE, not a win: `BEST_RULE_344` in `src/voice_agent/
+rag/floor.py`, pure function `retrieval_below_floor(features, config)`, flag `DOC_FLOOR` default OFF, unit tests
+`tests/test_floor_344.py` (both sides of every threshold, empty ranking, one-file-only, missing features). NOT wired into `pipeline/src`
+or `ask_documents` — wiring is a later decision.
+
+What the best rule costs, precisely: of its 6 wrongly refused answerables, only 1 has the gold file at rank 1 (dev q0941) — the costly
+error. The other 5 (rep40 rep-002/rep-013/rep-030/rep-036, dev q0669) have the gold file at rank 6, 7, or not in the top 10, so routing
+was already going to answer from the wrong file; refusing there is arguably a mitigation, not a new error. What it gains: 5 unanswerables
+refused on the selection sets (4/6 rep40, 1/24 dev) — the rep40 unanswerables whose top file is clearly off-topic (coverage 0.167–0.6).
+
+Raw artifacts: `out/floor/{dev,rep40,disjoint60}.features.json` (per-row features) and `out/floor/sweep.json` (full 219-rule tables).
