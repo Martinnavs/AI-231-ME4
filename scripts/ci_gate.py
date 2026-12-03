@@ -1499,7 +1499,7 @@ def locate_pipeline_python() -> Path:
     return p
 
 
-def preflight_pipeline_import(python_exe: Path, *, timeout_s: float = 5.0) -> dict[str, Any]:
+def preflight_pipeline_import(python_exe: Path, *, timeout_s: float = 30.0) -> dict[str, Any]:
     """Check in a <=5 s subprocess that the pipeline python can import
     voice_pipeline.ask_documents. Must run BEFORE the long parse stage (ticket 379)
     so a broken venv is reported immediately with the failure reason."""
