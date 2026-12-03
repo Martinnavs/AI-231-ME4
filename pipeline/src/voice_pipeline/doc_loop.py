@@ -104,6 +104,11 @@ LOOP_MAX_PROPOSAL_STEPS = 3
 #: A new step is refused when less than this much of the caller's budget remains.
 LOOP_MIN_REMAINING_S = 1.5
 
+#: A model call is cut this long BEFORE the caller's budget runs out, so the loop returns
+#: the step-0 result itself instead of racing the caller's own outer timeout (which would
+#: turn a step-0 answer into a timeout row; golden gate 10 s budget, gld-053).
+LOOP_TIMEOUT_MARGIN_S = 0.75
+
 #: ``search_files`` returns at most this many file names.
 LOOP_SEARCH_MAX_FILES = 3
 
@@ -396,7 +401,7 @@ async def _run_loop(
                     thinking=READER_THINKING_CALC,
                     max_output_tokens=READER_MAX_OUTPUT_TOKENS,
                 ),
-                timeout=remaining,
+                timeout=remaining - LOOP_TIMEOUT_MARGIN_S,
             )
         except TimeoutError:
             return _stop("wall_clock", call_no)

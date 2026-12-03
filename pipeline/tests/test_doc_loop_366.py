@@ -567,6 +567,21 @@ def test_inflight_call_overrunning_the_budget_stops() -> None:
     assert len(request.calls) == 1
 
 
+def test_inflight_call_is_cut_before_the_caller_budget() -> None:
+    # the loop must hand step 0 back BEFORE the caller's own outer timeout fires
+    budget = 2.5
+    result, trace, _request, _ = _run(
+        Q_TWO_FILE,
+        _step0_miss(),
+        replies=["never returned"],
+        delay_s=10.0,
+        budget_s=budget,
+        elapsed_s=0.0,
+    )
+    assert trace["stop_reason"] == "wall_clock"
+    assert trace["loop_s"] <= budget - dl.LOOP_TIMEOUT_MARGIN_S + 0.2
+
+
 def test_relay_error_mid_loop_keeps_step0() -> None:
     async def _boom(*_a: Any, **_k: Any) -> str:
         raise RuntimeError("the relay went away")
