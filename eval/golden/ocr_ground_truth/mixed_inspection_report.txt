@@ -1,0 +1,3 @@
+Valve V-19 pressure: 6.4 bar
+Retest due: 2027-02-15
+Hydro test passed

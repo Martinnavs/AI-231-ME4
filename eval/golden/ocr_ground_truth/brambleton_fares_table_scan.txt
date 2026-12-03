@@ -1,0 +1,7 @@
+Brambleton Transit Authority - Fares
+Zone Single Monthly
+1 2.20 44.00
+2 3.10 62.00
+3 4.50 118.50
+4 5.90 152.00
+Senior discount 35%

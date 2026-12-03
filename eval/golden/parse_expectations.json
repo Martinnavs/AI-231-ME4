@@ -1,0 +1,5237 @@
+{
+  "schema_version": 1,
+  "corpus_counts": {
+    "standin": 387,
+    "extras": 19,
+    "junk_ignored": 5,
+    "corrupt_unreadable": 1
+  },
+  "files": {
+    "data/worldbank/csv/adult_literacy.csv": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Literacy",
+        "69.8279300354369",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/csv/co2_per_capita.csv": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "emissions",
+        "0.621997458350585",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/csv/electric_power_use.csv": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "Electric",
+        "444.388811977184",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/csv/gdp_current_usd.csv": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "current",
+        "67259353965.6087",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/csv/internet_users_pct.csv": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Individuals",
+        "11.10000038",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/csv/life_expectancy.csv": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Life",
+        "63.829",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/csv/population_total.csv": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Population",
+        "2017",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/csv/under5_mortality.csv": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "Mortality",
+        "46.1",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/legacy/adult_literacy.xls": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Literacy",
+        "55.0499992370605",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/legacy/co2_per_capita.xls": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "emissions",
+        "0.541462365829504",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/legacy/electric_power_use.xls": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Electric",
+        "6580.29256436905",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/legacy/internet_users_pct.xls": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Individuals",
+        "91.62984383",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/legacy/life_expectancy.xls": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Life",
+        "68.932",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/legacy/population_total.xls": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Population",
+        "2017",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/raw/adult_literacy.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "data/worldbank/raw/co2_per_capita.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "data/worldbank/raw/electric_power_use.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "data/worldbank/raw/gdp_current_usd.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "data/worldbank/raw/internet_users_pct.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "data/worldbank/raw/life_expectancy.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "data/worldbank/raw/population_total.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "data/worldbank/raw/under5_mortality.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "data/worldbank/xlsx/adult_literacy.xlsx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Literacy",
+        "69.8279300354369",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/xlsx/co2_per_capita.xlsx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "emissions",
+        "0.621997458350585",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/xlsx/electric_power_use.xlsx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "Electric",
+        "444.388811977184",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/xlsx/gdp_current_usd.xlsx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "current",
+        "67259353965.6087",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/xlsx/internet_users_pct.xlsx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Individuals",
+        "11.10000038",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/xlsx/life_expectancy.xlsx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Life",
+        "63.829",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/xlsx/population_total.xlsx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Population",
+        "2017",
+        "Russian Federation"
+      ]
+    },
+    "data/worldbank/xlsx/under5_mortality.xlsx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Mortality",
+        "60.3",
+        "Russian Federation"
+      ]
+    },
+    "decks/Ben_Gulbranson.pptx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Gulbranson",
+        "2020",
+        "Chance Nolan"
+      ]
+    },
+    "decks/Catherine_Lubetzki.pptx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Catherine",
+        "1996",
+        "Multiple Sclerosis International"
+      ]
+    },
+    "decks/New_Bedford_Museum_of_Glass.pptx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Bedford",
+        "2019",
+        "Arthur Wellesley"
+      ]
+    },
+    "decks/Nicholas_H_Wolfinger.pptx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Nicholas",
+        "2025",
+        "National Longitudinal Survey"
+      ]
+    },
+    "decks/The_Best_of_Me_David_Foster_song.pptx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Best",
+        "80",
+        "The Complete Collection"
+      ]
+    },
+    "decks/Vasily_Nebenzya.pptx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Vasily",
+        "2017",
+        "Ukrainian Representative Sergiy"
+      ]
+    },
+    "edge/.DS_Store": {
+      "expected_status": "ignored_junk",
+      "expected_status_no_ocr": "ignored_junk",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "edge/Thumbs.db": {
+      "expected_status": "ignored_junk",
+      "expected_status_no_ocr": "ignored_junk",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "edge/__MACOSX/._depot_roster.xls": {
+      "expected_status": "ignored_junk",
+      "expected_status_no_ocr": "ignored_junk",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "edge/alpha/README.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "alpha",
+        "Monday",
+        "The"
+      ]
+    },
+    "edge/beta/nested/deeper/README.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "beta",
+        "Wednesday",
+        "The"
+      ]
+    },
+    "edge/canteen_hours.odt": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "edge/corrupt.pdf": {
+      "expected_status": "unreadable",
+      "expected_status_no_ocr": "unreadable",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "edge/depot_closure.eml": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "edge/depot_roster.xls": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "Name",
+        "4471",
+        "Ines Karrow"
+      ]
+    },
+    "edge/dir with spaces/r\u00e9union notes \u00fcn\u00ef.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "comit",
+        "14",
+        "March"
+      ]
+    },
+    "edge/empty.txt": {
+      "expected_status": "ignored_junk",
+      "expected_status_no_ocr": "ignored_junk",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "edge/gamma/README.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "gamma",
+        "Friday",
+        "The"
+      ]
+    },
+    "edge/quarterly_site_notes_mixed.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 2,
+      "must_contain": [
+        "Harbor",
+        "41.7",
+        "The Zorblat"
+      ]
+    },
+    "edge/scanned_like_blank.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok_empty",
+      "requires_ocr": true,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "edge/site_log.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "edge/~$draft.docx": {
+      "expected_status": "ignored_junk",
+      "expected_status_no_ocr": "ignored_junk",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "notes/1923_24_Williams_Ephs_men_s_ice_hockey_season.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "Williams",
+        "12",
+        "Albany Country Club"
+      ]
+    },
+    "notes/1946_Ohio_State_Buckeyes_football_team.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Ohio",
+        "94.2",
+        "Joseph Whisler"
+      ]
+    },
+    "notes/2012_United_States_Senate_election_in_Wyoming.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "United",
+        "2007",
+        "United States Senate"
+      ]
+    },
+    "notes/A_G_Syjuco.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "Syjuco",
+        "2018",
+        "International Sound Future"
+      ]
+    },
+    "notes/Aleyna_Ert_rk.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Aleyna",
+        "2022",
+        "World Fencing Championships"
+      ]
+    },
+    "notes/Barbie_in_the_12_Dancing_Princesses.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 27,
+      "must_contain": [
+        "Barbie",
+        "18",
+        "Gottschalk's Grande Tarantelle"
+      ]
+    },
+    "notes/Benjamin_Scheuer.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 19,
+      "must_contain": [
+        "Benjamin",
+        "31",
+        "Outstanding Solo Performance"
+      ]
+    },
+    "notes/Blonay.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 16,
+      "must_contain": [
+        "Blonay",
+        "66",
+        "Christian Catholic Church"
+      ]
+    },
+    "notes/Brechin_Monastery.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Brechin",
+        "1014",
+        "The Irish-style Round"
+      ]
+    },
+    "notes/Carlos_Lyra.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "Carlos",
+        "1964",
+        "Magda Pereira Botafogo"
+      ]
+    },
+    "notes/Charles_Sis_Doc_Richardson.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Charles",
+        "1898",
+        "Fairview Memorial Gardens"
+      ]
+    },
+    "notes/Conflict_of_interest_editing_on_Wikipedia.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 50,
+      "must_contain": [
+        "conflict",
+        "42",
+        "Columbian Chemicals Plant"
+      ]
+    },
+    "notes/Cossack_Western_Australia.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 20,
+      "must_contain": [
+        "Cossack",
+        "1887",
+        "Cossack Japanese Cemetery"
+      ]
+    },
+    "notes/Could_It_Be_Charlie_Worsham_song.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Could",
+        "2013",
+        "Billboard Hot Country"
+      ]
+    },
+    "notes/Cyclin_B.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Cyclin",
+        "10",
+        "Medicine Medical Subject"
+      ]
+    },
+    "notes/David_Polonsky.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "David",
+        "2004",
+        "Children's Books Illustration"
+      ]
+    },
+    "notes/East_Gojjam_Zone.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "East",
+        "2012",
+        "Ethiopian Orthodox Christianity"
+      ]
+    },
+    "notes/F_Warren_McFarlan.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "Warren",
+        "1999",
+        "Corporate Information Strategy"
+      ]
+    },
+    "notes/Frances_Dickinson_prior.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Frances",
+        "1784",
+        "English Roman Catholic"
+      ]
+    },
+    "notes/Francis_Sayles.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Francis",
+        "1935",
+        "Barbara Stanwyck"
+      ]
+    },
+    "notes/Frank_Winters_basketball.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Frank",
+        "39",
+        "Illinois Interscholastic"
+      ]
+    },
+    "notes/Gabriella_Bosco.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Gabriella",
+        "2024",
+        "Nyquist-WDM Terabit Superchannels"
+      ]
+    },
+    "notes/Hina_Altaf.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Hina",
+        "2015",
+        "Geo Entertainment's Dikhawa"
+      ]
+    },
+    "notes/Home.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Home",
+        "32",
+        "Clash's Finlay Harrison"
+      ]
+    },
+    "notes/Il_mistero_di_Bellavista.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "mistero",
+        "1985",
+        "Professor Gennaro Bellavista"
+      ]
+    },
+    "notes/Irreligion_in_Egypt.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Irreligion",
+        "2023",
+        "Nonreligious Lifeworlds"
+      ]
+    },
+    "notes/James_Gardner_surveyor.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "James",
+        "105",
+        "Royal Geographical Society"
+      ]
+    },
+    "notes/Jandhyala_Papayya_Sastry.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 24,
+      "must_contain": [
+        "Jandhyala",
+        "1982",
+        "KalaPrapurna Madhunapantula Satya"
+      ]
+    },
+    "notes/John_Story_martyr.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "John",
+        "1553",
+        "Cambridge University Press"
+      ]
+    },
+    "notes/List_of_lakes_reservoirs_and_dams_in_Kansas.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "This",
+        "2,800",
+        "Woodston Diversion Dam"
+      ]
+    },
+    "notes/Merrill_Elam.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "Merrill",
+        "2020",
+        "Cooper-Hewitt National Design"
+      ]
+    },
+    "notes/Music_Hall_Center_for_the_Performing_Arts.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Music",
+        "1,800",
+        "Michigan Opera Theatre"
+      ]
+    },
+    "notes/Naz_Ar_c.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "born",
+        "41.19",
+        "Single Ladies Artistic"
+      ]
+    },
+    "notes/Neue_Anthropologie.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Neue",
+        "1978",
+        "Nazi Nationaldemokratische Partei"
+      ]
+    },
+    "notes/Neuqu_n.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 19,
+      "must_contain": [
+        "Neuqu",
+        "1604",
+        "Fotheringham Crossing Pyramid"
+      ]
+    },
+    "notes/Novoorsky_District.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Novoorsky",
+        "2008",
+        "Inhabited Localities They"
+      ]
+    },
+    "notes/Onaji_Tsuki_o_Miteiru.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Onaji",
+        "2000",
+        "Anime News Network's"
+      ]
+    },
+    "notes/Panchalimedu.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Panchalimedu",
+        "34",
+        "Tranvancore Devaswom Board"
+      ]
+    },
+    "notes/Pedro_Nu_o_Col_n_de_Portugal_6th_Duke_of_Veragua.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Pedro",
+        "20",
+        "James Fitz-James Stuart"
+      ]
+    },
+    "notes/Pooja_Sahasrabudhe.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Pooja",
+        "2006",
+        "Inter-State Table Tennis"
+      ]
+    },
+    "notes/Power_Rangers_S_P_D_video_game.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Power",
+        "55",
+        "Power Rangers SPD"
+      ]
+    },
+    "notes/Quonahalla.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Quonahalla",
+        "2016-02-17",
+        "Quonahalla Archived"
+      ]
+    },
+    "notes/Ramblin_Man_Hank_Williams_song.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Ramblin'",
+        "1967",
+        "John Philip Sousa"
+      ]
+    },
+    "notes/Relativity_Space.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 21,
+      "must_contain": [
+        "Relativity",
+        "650,000",
+        "Horizon Manufacturing Technologies"
+      ]
+    },
+    "notes/Reminders_of_Him.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 18,
+      "must_contain": [
+        "Reminders",
+        "13",
+        "Jennifer Robertson"
+      ]
+    },
+    "notes/Rip_in_Time.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Time",
+        "29",
+        "Heavy Metal Magazine"
+      ]
+    },
+    "notes/Scott_Voyles.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Scott",
+        "2008",
+        "Artist-in-Residence Jean-Guihen Queyras"
+      ]
+    },
+    "notes/Tang_Fei.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Tang",
+        "1976",
+        "General Staff Headquarters"
+      ]
+    },
+    "notes/The_Story_of_a_Disappearance_and_an_Appearance.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Story",
+        "26",
+        "Internet Speculative Fiction"
+      ]
+    },
+    "notes/Western_rock_nuthatch.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "western",
+        "1830",
+        "Populations"
+      ]
+    },
+    "notes/plain/Blumeria_americana.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Blumeria",
+        "2021",
+        "Chasmothecial"
+      ]
+    },
+    "notes/plain/Boss_video_games.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 24,
+      "must_contain": [
+        "video",
+        "1000",
+        "Professor Von Kriplespac"
+      ]
+    },
+    "notes/plain/Chiloglottis_truncata.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Chiloglottis",
+        "11",
+        "Mark Clements"
+      ]
+    },
+    "notes/plain/Compare_the_Market.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Compare",
+        "26",
+        "Competition Appeal Tribunal"
+      ]
+    },
+    "notes/plain/ECW_World_Tag_Team_Championship.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 2,
+      "must_contain": [
+        "World",
+        "1997",
+        "World Wrestling Entertainment"
+      ]
+    },
+    "notes/plain/Elba_Rivera.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 14,
+      "must_contain": [
+        "Elba",
+        "2005",
+        "University Of Pennsylvania"
+      ]
+    },
+    "notes/plain/Favrile_glass.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Favrile",
+        "1896",
+        "Curtis Publishing Company's"
+      ]
+    },
+    "notes/plain/Kelvim_Escobar.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "Kelvim",
+        "16",
+        "Shortstop Alcides Escobar"
+      ]
+    },
+    "notes/plain/Mahammad_Maharramov.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "Mahammad",
+        "26",
+        "Azerbaijan National Center"
+      ]
+    },
+    "notes/plain/Maria_Pellegrino_Park.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "Maria",
+        "1970",
+        "Environmental Impact Statement"
+      ]
+    },
+    "notes/plain/Phil_Spence.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "Phil",
+        "438",
+        "Central Intercollegiate Athletic"
+      ]
+    },
+    "notes/plain/RAF_15.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Cejudo",
+        "03",
+        "Middleweight Championship"
+      ]
+    },
+    "notes/plain/Thupten_Jinpa.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Thupten",
+        "17",
+        "Translational Neurosciences"
+      ]
+    },
+    "notes/plain/USS_Lyon.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 14,
+      "must_contain": [
+        "Lyon",
+        "1943",
+        "American Naval Fighting"
+      ]
+    },
+    "notes/plain/USS_Newberry.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Newberry",
+        "439",
+        "War Shipping Administration"
+      ]
+    },
+    "notes/plain/Window_period.txt": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "medicine",
+        "25",
+        "Incubation"
+      ]
+    },
+    "papers/astro-ph-CO/arxiv_2611.33550v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 46,
+      "must_contain": [
+        "RESCEU-33",
+        "38",
+        "Black Hole Perturbation"
+      ]
+    },
+    "papers/astro-ph-CO/arxiv_2611.34111v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 143,
+      "must_contain": [
+        "Prepared",
+        "35",
+        "Angular Momentum Reconstruction"
+      ]
+    },
+    "papers/astro-ph-CO/arxiv_2611.34172v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 73,
+      "must_contain": [
+        "Black",
+        "79",
+        "First Direct-Detection Results"
+      ]
+    },
+    "papers/astro-ph-CO/arxiv_2611.34212v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 129,
+      "must_contain": [
+        "Astronomy",
+        "4.2",
+        "Computational Astrophysics"
+      ]
+    },
+    "papers/astro-ph-CO/arxiv_2611.34332v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 94,
+      "must_contain": [
+        "Scaling",
+        "1010",
+        "Thirtieth International Joint"
+      ]
+    },
+    "papers/astro-ph-CO/arxiv_2611.34350v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 46,
+      "must_contain": [
+        "Astronomy",
+        "2.4",
+        "Planck Collaboration VI"
+      ]
+    },
+    "papers/astro-ph-CO/arxiv_2611.34439v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 109,
+      "must_contain": [
+        "RIKEN-iTHEMS-Report-26",
+        "3.4",
+        "World Premier International"
+      ]
+    },
+    "papers/astro-ph-CO/arxiv_2611.34512v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 147,
+      "must_contain": [
+        "IFT-UAM",
+        "0.3",
+        "Evolutionary Computation Conference"
+      ]
+    },
+    "papers/astro-ph-CO/arxiv_2611.34650v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 107,
+      "must_contain": [
+        "Probing",
+        "0.143",
+        "Baryon Acoustic Oscillations"
+      ]
+    },
+    "papers/cs-CL/arxiv_2611.34785v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 380,
+      "must_contain": [
+        "Preprint",
+        "18023",
+        "PER-ATTRIBUTE AUGMENTATION ANALYSIS"
+      ]
+    },
+    "papers/cs-CL/arxiv_2611.34819v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 128,
+      "must_contain": [
+        "Preprint",
+        "48.0",
+        "DeepSeek DeepSeek-V4-Pro DeepSeek-V4-Pro"
+      ]
+    },
+    "papers/cs-CL/arxiv_2611.34823v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 140,
+      "must_contain": [
+        "Linguistic",
+        "10.1177",
+        "Kiswahili Linguistic Knowledge"
+      ]
+    },
+    "papers/cs-CL/arxiv_2611.34831v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 63,
+      "must_contain": [
+        "Repairing",
+        "3.3",
+        "Preference-Based Post-hoc Model"
+      ]
+    },
+    "papers/cs-CL/arxiv_2611.34920v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 150,
+      "must_contain": [
+        "Bench",
+        "78.67",
+        "COMPLETE PARTICIPANT REGISTRATION"
+      ]
+    },
+    "papers/cs-CL/arxiv_2611.34923v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 207,
+      "must_contain": [
+        "Mixture-of-Loops",
+        "0.77",
+        "Downstream Answer-Likelihood Trajectories"
+      ]
+    },
+    "papers/cs-CL/arxiv_2611.34928v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 154,
+      "must_contain": [
+        "Diverse",
+        "19.95",
+        "American Invitational Mathematics"
+      ]
+    },
+    "papers/cs-CL/arxiv_2611.34935v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 104,
+      "must_contain": [
+        "IMAGE",
+        "42.50",
+        "Detailed Thinking-Mode Results"
+      ]
+    },
+    "papers/cs-CL/arxiv_2611.34938v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 163,
+      "must_contain": [
+        "Tokenisation",
+        "57",
+        "Unary Direct Tokenisation"
+      ]
+    },
+    "papers/cs-CV/arxiv_2611.34863v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 126,
+      "must_contain": [
+        "Focus",
+        "86.5",
+        "Fachrina Dewi Puspitasari"
+      ]
+    },
+    "papers/cs-CV/arxiv_2611.34877v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 100,
+      "must_contain": [
+        "Towards",
+        "5.3",
+        "Text-to-Text Retrieval Diagnostic"
+      ]
+    },
+    "papers/cs-CV/arxiv_2611.34884v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 64,
+      "must_contain": [
+        "FineDex",
+        "0.00",
+        "Object Configuration Generalization"
+      ]
+    },
+    "papers/cs-CV/arxiv_2611.34899v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 72,
+      "must_contain": [
+        "Enhancing",
+        "2,010",
+        "ACKNOWLEDGMENTS AND DISCLAIMER"
+      ]
+    },
+    "papers/cs-CV/arxiv_2611.34912v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 107,
+      "must_contain": [
+        "0.9",
+        "Cumulative Inference Optimizations",
+        "5.2",
+        "6.2"
+      ]
+    },
+    "papers/cs-CV/arxiv_2611.34914v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 96,
+      "must_contain": [
+        "Cairn",
+        "4,605",
+        "Hierarchical Vision-Language-Action Models"
+      ]
+    },
+    "papers/cs-CV/arxiv_2611.34935v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 104,
+      "must_contain": [
+        "IMAGE",
+        "42.50",
+        "Detailed Thinking-Mode Results"
+      ]
+    },
+    "papers/cs-RO/arxiv_2611.34764v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 59,
+      "must_contain": [
+        "Anytime-Valid",
+        "4.3",
+        "Chance-Constrained Trajectory Optimization"
+      ]
+    },
+    "papers/cs-RO/arxiv_2611.34811v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 129,
+      "must_contain": [
+        "HOG-WAM",
+        "83.47",
+        "Category FastWAM RGB-to-HOG"
+      ]
+    },
+    "papers/cs-RO/arxiv_2611.34849v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 88,
+      "must_contain": [
+        "Real2SimLab",
+        "12",
+        "Information Processing Systems"
+      ]
+    },
+    "papers/cs-RO/arxiv_2611.34884v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 64,
+      "must_contain": [
+        "FineDex",
+        "0.00",
+        "Object Configuration Generalization"
+      ]
+    },
+    "papers/cs-RO/arxiv_2611.34914v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 96,
+      "must_contain": [
+        "Cairn",
+        "4,605",
+        "Hierarchical Vision-Language-Action Models"
+      ]
+    },
+    "papers/cs-RO/arxiv_2611.34915v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 65,
+      "must_contain": [
+        "Memory",
+        "0.85",
+        "Integrated Persistent-Memory Evaluation"
+      ]
+    },
+    "papers/math-CO/arxiv_2611.34620v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 183,
+      "must_contain": [
+        "Induced",
+        "2.21",
+        "Cambridge University Press"
+      ]
+    },
+    "papers/math-CO/arxiv_2611.34697v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 155,
+      "must_contain": [
+        "SYMPLECTIC",
+        "5.18",
+        "Anders Skovsted Buch"
+      ]
+    },
+    "papers/math-CO/arxiv_2611.34710v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 755,
+      "must_contain": [
+        "Toward",
+        "6.16",
+        "Primal-Dual Approximation Algorithms"
+      ]
+    },
+    "papers/math-CO/arxiv_2611.34736v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 43,
+      "must_contain": [
+        "DENSITY",
+        "3.1",
+        "Algebra Number Theory"
+      ]
+    },
+    "papers/math-CO/arxiv_2611.34737v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 152,
+      "must_contain": [
+        "Recursive",
+        "5.1",
+        "Cambridge University Press"
+      ]
+    },
+    "papers/math-CO/arxiv_2611.34794v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 31,
+      "must_contain": [
+        "Monoid",
+        "15",
+        "McGraw-Hill International Editions"
+      ]
+    },
+    "papers/math-CO/arxiv_2611.34835v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 117,
+      "must_contain": [
+        "Full",
+        "3.1",
+        "Code-Based Cryptography Workshop"
+      ]
+    },
+    "papers/math-CO/arxiv_2611.34837v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 110,
+      "must_contain": [
+        "Vinogradov",
+        "3.3",
+        "Theoretical Computer Science"
+      ]
+    },
+    "papers/math-CO/arxiv_2611.34855v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 379,
+      "must_contain": [
+        "REAL",
+        "9.5",
+        "Theoretical Computer Science"
+      ]
+    },
+    "papers/physics-optics/arxiv_2611.34059v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 96,
+      "must_contain": [
+        "Gradient",
+        "3.2",
+        "Amplitude-Informed Gradient Optical"
+      ]
+    },
+    "papers/physics-optics/arxiv_2611.34146v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 111,
+      "must_contain": [
+        "Research",
+        "36",
+        "Minimum Effective-Susceptibility Bounds"
+      ]
+    },
+    "papers/physics-optics/arxiv_2611.34361v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 56,
+      "must_contain": [
+        "Fourier-Transform",
+        "2.2",
+        "Photothermal Spectroscopy Methods"
+      ]
+    },
+    "papers/physics-optics/arxiv_2611.34391v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 204,
+      "must_contain": [
+        "Producing",
+        "48",
+        "Acta Crystallographica Section"
+      ]
+    },
+    "papers/physics-optics/arxiv_2611.34454v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 124,
+      "must_contain": [
+        "Solitons",
+        "48",
+        "SCALES AND PROPOSED"
+      ]
+    },
+    "papers/physics-optics/arxiv_2611.34552v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 40,
+      "must_contain": [
+        "Arbitrarily",
+        "16",
+        "Optical Materials Express"
+      ]
+    },
+    "papers/physics-optics/arxiv_2611.34554v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 223,
+      "must_contain": [
+        "SciPost",
+        "95",
+        "Cambridge University Press"
+      ]
+    },
+    "papers/physics-optics/arxiv_2611.34578v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 223,
+      "must_contain": [
+        "Theory",
+        "47.7516",
+        "University Professorships Endowment"
+      ]
+    },
+    "papers/physics-optics/arxiv_2611.34883v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 122,
+      "must_contain": [
+        "Transition",
+        "2843",
+        "TRANSITION PATH SAMPLING"
+      ]
+    },
+    "papers/stat-ML/arxiv_2611.33892v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 165,
+      "must_contain": [
+        "Certifying",
+        "4.14",
+        "Creative Commons Attribution-NonCommercial-ShareAlike"
+      ]
+    },
+    "papers/stat-ML/arxiv_2611.33950v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 181,
+      "must_contain": [
+        "Graphical",
+        "0.0213",
+        "Classification Solver Returned"
+      ]
+    },
+    "papers/stat-ML/arxiv_2611.34039v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 107,
+      "must_contain": [
+        "Asymptotically",
+        "4.1",
+        "American Statistical Association"
+      ]
+    },
+    "papers/stat-ML/arxiv_2611.34228v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 60,
+      "must_contain": [
+        "Change",
+        "5000",
+        "Artificial Intelligence Research"
+      ]
+    },
+    "papers/stat-ML/arxiv_2611.34452v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 199,
+      "must_contain": [
+        "Global",
+        "3.3",
+        "Forty-first International Conference"
+      ]
+    },
+    "papers/stat-ML/arxiv_2611.34616v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 192,
+      "must_contain": [
+        "63",
+        "Electronic Communications Probability",
+        "200",
+        "36849"
+      ]
+    },
+    "papers/stat-ML/arxiv_2611.34840v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 113,
+      "must_contain": [
+        "Provably",
+        "4.1",
+        "Bernstein\u2019s Inequality"
+      ]
+    },
+    "papers/stat-ML/arxiv_2611.34888v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 332,
+      "must_contain": [
+        "Look-Elsewhere",
+        "51",
+        "Interpretable Semi-Supervised Classifier"
+      ]
+    },
+    "papers/stat-ML/arxiv_2611.34905v1.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 145,
+      "must_contain": [
+        "SLIDING-WINDOW",
+        "0.55",
+        "Neural Information Processing"
+      ]
+    },
+    "reports/Alexander_Wade_House.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Alexander",
+        "1911",
+        "National Education Association"
+      ]
+    },
+    "reports/Anders_Grubb.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "Anders",
+        "1979",
+        "Distinguished Biomedical Research"
+      ]
+    },
+    "reports/Dragan_Vujkovi.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Dragomir",
+        "16",
+        "Yugoslav Boxing Championships"
+      ]
+    },
+    "reports/G_C_ng_ng.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "commune",
+        "2025",
+        "Standing Committee"
+      ]
+    },
+    "reports/Jacqueline_Frances.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Jacqueline",
+        "2015",
+        "Motivational Bimbos"
+      ]
+    },
+    "reports/James_Stewart_Murray_9th_Duke_of_Atholl.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "James",
+        "11",
+        "First World War"
+      ]
+    },
+    "reports/List_of_San_Diego_International_Film_Festival_awar.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 21,
+      "must_contain": [
+        "Diego",
+        "2021",
+        "Artistic Directors' Award"
+      ]
+    },
+    "reports/Maria_McAneny.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Maria",
+        "2023",
+        "Women's Champions League"
+      ]
+    },
+    "reports/Rick_Smith_American_football_born_1948.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 2,
+      "must_contain": [
+        "Richard",
+        "1982",
+        "Louisiana Tech University"
+      ]
+    },
+    "reports/See_You_Later_Alligator.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Later",
+        "45",
+        "Million Dollar Quartet"
+      ]
+    },
+    "reports/Where_Do_I_Begin_Love_Story.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Where",
+        "16",
+        "Shirley Bassey"
+      ]
+    },
+    "wiki/1/1000_z_oty_note.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Banknote",
+        "1919",
+        "This Poland-related"
+      ]
+    },
+    "wiki/1/1908_United_States_presidential_election_in_Montana.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 47,
+      "must_contain": [
+        "Main",
+        "1,935",
+        "Massachusetts Michigan Minnesota"
+      ]
+    },
+    "wiki/1/1923_24_Williams_Ephs_men_s_ice_hockey_season.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 46,
+      "must_contain": [
+        "College",
+        "1904-07-03",
+        "Williams College Williamstown"
+      ]
+    },
+    "wiki/1/1943_South_Plains_Army_Air_Field_Winged_Commandoes_football_.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 25,
+      "must_contain": [
+        "American",
+        "53.0",
+        "Georgia Pre-Flight Greensboro"
+      ]
+    },
+    "wiki/1/1946_Ohio_State_Buckeyes_football_team.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 20,
+      "must_contain": [
+        "American",
+        "23",
+        "National Collegiate Athletic"
+      ]
+    },
+    "wiki/1/1974_in_Irish_television.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Overview",
+        "1961",
+        "Philippines Spain Sweden"
+      ]
+    },
+    "wiki/1/1977_Wimbledon_Championships_Girls_singles.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 21,
+      "must_contain": [
+        "Girls'",
+        "2006",
+        "International Tennis Federation"
+      ]
+    },
+    "wiki/1/1991_Georgia_Southern_Eagles_football_team.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "American",
+        "31",
+        "Georgia Southern University"
+      ]
+    },
+    "wiki/1/1997_in_baseball.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 113,
+      "must_contain": [
+        "following",
+        "1976",
+        "All-American Girls Professional"
+      ]
+    },
+    "wiki/2/2002_03_Kuwaiti_Premier_League.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Football",
+        "23",
+        "Kuwait Mishari Barrak"
+      ]
+    },
+    "wiki/2/2006_BWF_World_Junior_Championships_Boys_doubles.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 21,
+      "must_contain": [
+        "Badminton",
+        "13",
+        "Deutscher Badminton-Verband"
+      ]
+    },
+    "wiki/2/2012_Caloundra_International_Singles.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "Singles",
+        "63",
+        "Australia Nima Roshan"
+      ]
+    },
+    "wiki/2/2012_Hull_City_Council_election.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 41,
+      "must_contain": [
+        "local",
+        "1,489",
+        "Newcastle-under-Lyme North Hertfordshire"
+      ]
+    },
+    "wiki/2/2012_United_States_Senate_election_in_Wyoming.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 33,
+      "must_contain": [
+        "United",
+        "3.3",
+        "Legislative Assembly Pennsylvania"
+      ]
+    },
+    "wiki/2/2016_USAC_National_Midget_Series.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "USAC",
+        "19",
+        "Belleville Midget Nationals"
+      ]
+    },
+    "wiki/2/2022_Pac_12_Conference_women_s_basketball_tournament.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 30,
+      "must_contain": [
+        "College",
+        "4,122",
+        "PAC-12 WOMEN'S BASKETBALL"
+      ]
+    },
+    "wiki/2/2023_World_Judo_Championships_Women_s_48_kg.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 22,
+      "must_contain": [
+        "Judo",
+        "11",
+        "Mongolia Ganbaataryn Narantsetseg"
+      ]
+    },
+    "wiki/2/2024_Fiji_Senior_League.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "icon",
+        "13",
+        "Giants Inter-District Championship"
+      ]
+    },
+    "wiki/4/42nd_International_Emmy_Awards.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 14,
+      "must_contain": [
+        "awards",
+        "12",
+        "Nederlandse Bianca Krijgsman"
+      ]
+    },
+    "wiki/A/A_D_Leones_de_Occidente.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Salvadoran",
+        "1980",
+        "Juventud Independiente Juventud"
+      ]
+    },
+    "wiki/A/A_G_Syjuco.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 19,
+      "must_contain": [
+        "Music",
+        "30",
+        "Annual International Independent"
+      ]
+    },
+    "wiki/A/Akademia_e_Futbollit.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Albanian",
+        "23",
+        "Season Kategoria Superiore"
+      ]
+    },
+    "wiki/A/Alexander_Volchkov_jurist.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "icon",
+        "10",
+        "INTERNATIONAL MILITARY TRIBUNAL"
+      ]
+    },
+    "wiki/A/Alexander_Wade_House.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Historic",
+        "1911",
+        "Greenbrier Hampshire Hancock"
+      ]
+    },
+    "wiki/A/Aleyna_Ert_rk.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Turkish",
+        "2023",
+        "Islamic Solidarity Games"
+      ]
+    },
+    "wiki/A/Anders_Grubb.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 30,
+      "must_contain": [
+        "Swedish",
+        "10.1073",
+        "Atherosclerosis-Promoting Proteins"
+      ]
+    },
+    "wiki/A/Andi_Hoti.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Kosovan",
+        "150,000",
+        "Eintracht Braunschweig"
+      ]
+    },
+    "wiki/A/Andrew_Anderson_baseball.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "American",
+        "1869",
+        "United States Biography"
+      ]
+    },
+    "wiki/A/Arcadia_Victoria.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Town",
+        "13",
+        "Shepparton North Tallygaroopna"
+      ]
+    },
+    "wiki/B/Bandera_Creek.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 2,
+      "must_contain": [
+        "Stream",
+        "29",
+        "Seventy-five Years"
+      ]
+    },
+    "wiki/B/Barbie_in_the_12_Dancing_Princesses.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 43,
+      "must_contain": [
+        "film",
+        "16",
+        "Barbie Liberation Organization"
+      ]
+    },
+    "wiki/B/Ben_Gulbranson.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 22,
+      "must_contain": [
+        "American",
+        "60.7",
+        "Maybe Ben Gulbranson"
+      ]
+    },
+    "wiki/B/Benjamin_Scheuer.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 28,
+      "must_contain": [
+        "American",
+        "24",
+        "Outstanding Solo Performance"
+      ]
+    },
+    "wiki/B/Bie_dziadka.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "icon",
+        "49",
+        "Central Statistical Office"
+      ]
+    },
+    "wiki/B/Birendra_Nath_Mallick.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 28,
+      "must_contain": [
+        "Indian",
+        "71",
+        "Sankararamakrishnan Anuranjan Anand"
+      ]
+    },
+    "wiki/B/Black_Flag_Western_Australia.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Abandoned",
+        "1890",
+        "Wingellina Mantamaru Ngaanyatjarra-Giles"
+      ]
+    },
+    "wiki/B/Blonay.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 28,
+      "must_contain": [
+        "Former",
+        "770",
+        "Amtliches Gemeindeverzeichnis"
+      ]
+    },
+    "wiki/B/Blumeria_americana.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "Species",
+        "190",
+        "Molecular Plant Pathology"
+      ]
+    },
+    "wiki/B/Bonlier.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 16,
+      "must_contain": [
+        "Commune",
+        "0.386",
+        "Villers-Saint-Frambourg-Ognon Villers-Saint-Genest Villers-Saint-Paul"
+      ]
+    },
+    "wiki/B/Boss_video_games.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 46,
+      "must_contain": [
+        "Significant",
+        "33",
+        "Macromanagement Micromanagement Quest"
+      ]
+    },
+    "wiki/B/Bradford_R_Wood.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "American",
+        "1846",
+        "Minister Plenipotentiary"
+      ]
+    },
+    "wiki/B/Brechin_Monastery.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 14,
+      "must_contain": [
+        "Brechin",
+        "1272",
+        "Brechin Cathedral Website"
+      ]
+    },
+    "wiki/C/CHMA_FM.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Radio",
+        "2025",
+        "Canadian Communications Foundation"
+      ]
+    },
+    "wiki/C/Carlos_Lyra.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "Brazilian",
+        "1964",
+        "United StatesFranceBnF"
+      ]
+    },
+    "wiki/C/Catherine_Lubetzki.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 14,
+      "must_contain": [
+        "French",
+        "2008",
+        "Professor Catherine Lubetzki"
+      ]
+    },
+    "wiki/C/Chandauli_Majhwar_railway_station.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "Railway",
+        "1862",
+        "Siddharthnagar Sitapur Junction"
+      ]
+    },
+    "wiki/C/Charles_Sis_Doc_Richardson.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 16,
+      "must_contain": [
+        "American",
+        "1894",
+        "Fayetteville Daily Democrat"
+      ]
+    },
+    "wiki/C/Chiloglottis_truncata.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Species",
+        "50",
+        "Smithsonian Institution Press"
+      ]
+    },
+    "wiki/C/Clavicytherium.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 23,
+      "must_contain": [
+        "Upright",
+        "280",
+        "Fortepiano Harmonichord Harpsichord"
+      ]
+    },
+    "wiki/C/Coat_of_arms_of_Valais.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "coat",
+        "1637",
+        "Sigillum Reipublicae Vallesiae"
+      ]
+    },
+    "wiki/C/Compare_the_Market.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 17,
+      "must_contain": [
+        "price",
+        "13",
+        "Competition Appeal Tribunal"
+      ]
+    },
+    "wiki/C/Conference_of_European_Regional_Legislative_Assemblies.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "Conference",
+        "2000",
+        "Trans-Pacific Partnership Conference"
+      ]
+    },
+    "wiki/C/Conflict_of_interest_editing_on_Wikipedia.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 125,
+      "must_contain": [
+        "Wikipedia",
+        "107",
+        "Administrators AfroCrowd Arbitration"
+      ]
+    },
+    "wiki/C/Cossack_Western_Australia.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 26,
+      "must_contain": [
+        "Town",
+        "1887",
+        "Roebourne-Cossack-Point Samson Tramway"
+      ]
+    },
+    "wiki/C/Cotana_joiceyi.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Species",
+        "48",
+        "Lepidoptera Names Index"
+      ]
+    },
+    "wiki/C/Could_It_Be_Charlie_Worsham_song.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "single",
+        "60",
+        "Country Music Television"
+      ]
+    },
+    "wiki/C/Culture_of_medieval_Poland.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 24,
+      "must_contain": [
+        "Overview",
+        "40",
+        "Presidential Parliamentary Foreign"
+      ]
+    },
+    "wiki/C/Cyclin_B.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 19,
+      "must_contain": [
+        "Protein",
+        "10",
+        "Preprophase Prophase Prometaphase"
+      ]
+    },
+    "wiki/C/Cynthia_Cidre.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "American",
+        "1978",
+        "Executive Producer Cynthia"
+      ]
+    },
+    "wiki/D/DD_Mizoram.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 21,
+      "must_contain": [
+        "Indian",
+        "2007",
+        "Continental Cablevision Tele-Communications"
+      ]
+    },
+    "wiki/D/David_Atkins.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "Australian",
+        "1997",
+        "Best Theatre Choreographer"
+      ]
+    },
+    "wiki/D/David_Polonsky.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "Israeli",
+        "2012",
+        "RepublicSpainPortugalNetherlandsNorwayKoreaSwedenPolandIsraelCataloniaBelgium"
+      ]
+    },
+    "wiki/D/Deh_Mian_Lamerd.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Village",
+        "2011-09-20",
+        "Mehrabad-e Mandegari Mohammad-e"
+      ]
+    },
+    "wiki/D/Douglas_High_School_Old_Boys_A_F_C.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "Football",
+        "1964",
+        "Soccer Statistics Foundation"
+      ]
+    },
+    "wiki/D/Dr_kovce.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Village",
+        "1938",
+        "United StatesIsrael"
+      ]
+    },
+    "wiki/D/Dragan_Vujkovi.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "Yugoslav",
+        "1982",
+        "Yugoslav Boxing Championships"
+      ]
+    },
+    "wiki/E/ECW_World_Tag_Team_Championship.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "team",
+        "2016",
+        "Hammerstein Ballroom Mid-Hudson"
+      ]
+    },
+    "wiki/E/East_Gojjam_Zone.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 18,
+      "must_contain": [
+        "Zone",
+        "61",
+        "Antsokiyana Gemza Arerti"
+      ]
+    },
+    "wiki/E/Edwin_ap_Hywel.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "King",
+        "950",
+        "Predatory Nomenclature"
+      ]
+    },
+    "wiki/E/Elba_Rivera.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 16,
+      "must_contain": [
+        "Artist",
+        "1994",
+        "University Of Pennsylvania"
+      ]
+    },
+    "wiki/E/Epeiromulona_roseata.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Species",
+        "1952",
+        "This Lithosiini-related"
+      ]
+    },
+    "wiki/E/Erich_Ahrendt.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "German",
+        "1960",
+        "World AthleticsDDB"
+      ]
+    },
+    "wiki/E/estajovice_N_chod_District.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Municipality",
+        "200",
+        "Skalice Chvalkovice Dolany"
+      ]
+    },
+    "wiki/F/F_Warren_McFarlan.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "American",
+        "1962",
+        "Corporate Information Strategy"
+      ]
+    },
+    "wiki/F/Favrile_glass.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 20,
+      "must_contain": [
+        "Shiny",
+        "17",
+        "Brierley Saint-Gobain Saint-Louis"
+      ]
+    },
+    "wiki/F/Firestone_Hydroelectric_Power_Station.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Hydroelectric",
+        "4.8",
+        "Nations Development Programme"
+      ]
+    },
+    "wiki/F/First_Johnson_County_Asylum.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "United",
+        "1855",
+        "Mary's Rectory Schindhelm-Drews"
+      ]
+    },
+    "wiki/F/First_Weapon_Drawn.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "studio",
+        "24",
+        "Czartificial Intelligence Czarface"
+      ]
+    },
+    "wiki/F/Frances_Dickinson_prior.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "British",
+        "1783",
+        "National Register Information"
+      ]
+    },
+    "wiki/F/Francis_Harden_Hollis.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "Malaysian",
+        "8,215",
+        "Urusetia Persidangan Antarabangsa"
+      ]
+    },
+    "wiki/F/Francis_Sayles.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "American",
+        "13",
+        "American Film Institute"
+      ]
+    },
+    "wiki/F/Francis_W_Parker_School_Chicago.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 26,
+      "must_contain": [
+        "Private",
+        "21",
+        "British International School"
+      ]
+    },
+    "wiki/F/Frank_Winters_basketball.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 17,
+      "must_contain": [
+        "American",
+        "0.887",
+        "Clarence Whiteman"
+      ]
+    },
+    "wiki/F/Fujisaki_Line.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Railway",
+        "1,067",
+        "Kita-Kumamoto Kurokamimachi Fujisakig"
+      ]
+    },
+    "wiki/G/G_C_ng_ng.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "icon",
+        "150",
+        "Chim Trung An"
+      ]
+    },
+    "wiki/G/Gabriella_Bosco.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Italian",
+        "2024",
+        "Nyquist-WDM Terabit Superchannels"
+      ]
+    },
+    "wiki/G/Grugapark.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Public",
+        "51",
+        "Friedensreich Hundertwasser"
+      ]
+    },
+    "wiki/G/Guill.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Place",
+        "25.6",
+        "Koukinkuilga Ramongo-Tanguin Ramonkodogo"
+      ]
+    },
+    "wiki/H/Haematoxylum.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "Genus",
+        "2017",
+        "Germplasm Resources Information"
+      ]
+    },
+    "wiki/H/Halves_band.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Irish",
+        "2013",
+        "Dublin's Vicar Street"
+      ]
+    },
+    "wiki/H/Hemiargus.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Butterfly",
+        "1818",
+        "This Polyommatini-related"
+      ]
+    },
+    "wiki/H/Henry_Schmidt_American_football.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "American",
+        "1959",
+        "Marty Schottenheimer"
+      ]
+    },
+    "wiki/H/Hina_Altaf.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 20,
+      "must_contain": [
+        "Pakistani",
+        "2022",
+        "Pakistan International Screen"
+      ]
+    },
+    "wiki/H/Hitia.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "month",
+        "103",
+        "Mandaic Neo-Mandaic Alphabet"
+      ]
+    },
+    "wiki/H/Hoffmanns_s_titi_monkey.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Species",
+        "2020",
+        "Prince Bernhard's"
+      ]
+    },
+    "wiki/H/Home.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "similarly",
+        "41",
+        "ScottOluwajare OladigboluIkeoluwa OluwaTobiAdam"
+      ]
+    },
+    "wiki/H/Honey_Wheat_and_Laughter.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "studio",
+        "47",
+        "Everything's Been Changed"
+      ]
+    },
+    "wiki/I/Il_mistero_di_Bellavista.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "film",
+        "2021",
+        "Professor Gennaro Bellavista"
+      ]
+    },
+    "wiki/I/Ingrid_Michaelson_discography.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 52,
+      "must_contain": [
+        "Ingrid",
+        "2010",
+        "Recording Industry Association"
+      ]
+    },
+    "wiki/I/Irreligion_in_Egypt.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 20,
+      "must_contain": [
+        "Lack",
+        "31",
+        "International Religious Freedom"
+      ]
+    },
+    "wiki/J/Jacqueline_Frances.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Canadian",
+        "1987",
+        "Hustlers' Dance Consultant"
+      ]
+    },
+    "wiki/J/James_Gardner_surveyor.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "English",
+        "1825",
+        "The Geographical Construction"
+      ]
+    },
+    "wiki/J/James_Stewart_Murray_9th_Duke_of_Atholl.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Scottish",
+        "1900",
+        "James Thomas Stewart-Murray"
+      ]
+    },
+    "wiki/J/Jandhyala_Papayya_Sastry.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 24,
+      "must_contain": [
+        "Indian",
+        "1963",
+        "KalaPrapurna Madhunapantula Satya"
+      ]
+    },
+    "wiki/J/John_G_Cotton.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 2,
+      "must_contain": [
+        "John",
+        "2003",
+        "United States Sailor"
+      ]
+    },
+    "wiki/J/John_Story_martyr.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "English",
+        "1553",
+        "Cambridge University Press"
+      ]
+    },
+    "wiki/K/Karol_Niemczycki.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 19,
+      "must_contain": [
+        "Polish",
+        "22",
+        "Debiut Karola Niemczyckiego"
+      ]
+    },
+    "wiki/K/Kelvim_Escobar.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Venezuelan",
+        "159",
+        "Shortstop Alcides Escobar"
+      ]
+    },
+    "wiki/K/Kurseong_community_development_block.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 46,
+      "must_contain": [
+        "Community",
+        "17,828.38",
+        "Matigara-Naxalbari Siliguri Phansidewa"
+      ]
+    },
+    "wiki/L/Ladozhsky_Bridge.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Bridge",
+        "1981",
+        "Downstream Kuzminsky Railway"
+      ]
+    },
+    "wiki/L/Lard.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 48,
+      "must_contain": [
+        "Semi-solid",
+        "0.1",
+        "Cross-fostering Swineherd Feedback"
+      ]
+    },
+    "wiki/L/Laval_Two_Mountains.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 28,
+      "must_contain": [
+        "Former",
+        "12",
+        "Charlesbourg Chicoutimi Lac-Saint-Jean"
+      ]
+    },
+    "wiki/L/Lingga_state_constituency.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 38,
+      "must_contain": [
+        "State",
+        "3,700",
+        "Machap Layang-Layang Mengkibol"
+      ]
+    },
+    "wiki/L/List_of_Akron_Zips_head_football_coaches.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 24,
+      "must_contain": [
+        "John",
+        "1943",
+        "National Collegiate Athletic"
+      ]
+    },
+    "wiki/L/List_of_Romanian_football_transfers_winter_2016_17.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 62,
+      "must_contain": [
+        "icon",
+        "17",
+        "Universitatea Craiova Viitorul"
+      ]
+    },
+    "wiki/L/List_of_San_Diego_International_Film_Festival_award_winners.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 92,
+      "must_contain": [
+        "Diego",
+        "2007",
+        "Celebrity Line-Up Announced"
+      ]
+    },
+    "wiki/L/List_of_South_Korean_films_of_2025.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 60,
+      "must_contain": [
+        "Cinema",
+        "2025",
+        "Omniscient Reader's Viewpoint'"
+      ]
+    },
+    "wiki/L/List_of_lakes_reservoirs_and_dams_in_Kansas.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 21,
+      "must_contain": [
+        "Lakes",
+        "50,273",
+        "Cities Townships Census-designated"
+      ]
+    },
+    "wiki/L/Listed_buildings_in_Newbald.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Newbald",
+        "09",
+        "National Heritage List"
+      ]
+    },
+    "wiki/L/Listed_buildings_in_Tarvin.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 31,
+      "must_contain": [
+        "Tarvin",
+        "2.7630",
+        "National Heritage List"
+      ]
+    },
+    "wiki/L/Lorenzo_Robitaille.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Canadian",
+        "23",
+        "Joseph-Pierre Turcotte"
+      ]
+    },
+    "wiki/L/Lot_36_Prince_Edward_Island.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Township",
+        "14",
+        "Cardigan Ellerslie-Bideford Grand"
+      ]
+    },
+    "wiki/L/Lumbrerornis.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Extinct",
+        "89",
+        "Northwestern Argentina"
+      ]
+    },
+    "wiki/M/Mahammad_Maharramov.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 14,
+      "must_contain": [
+        "Azerbaijani",
+        "10",
+        "Paris Peace Conference"
+      ]
+    },
+    "wiki/M/Maria_McAneny.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Scottish",
+        "13",
+        "Scottish Football Association"
+      ]
+    },
+    "wiki/M/Maria_Pellegrino_Park.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 23,
+      "must_contain": [
+        "Municipal",
+        "1976",
+        "Environmental Impact Statement"
+      ]
+    },
+    "wiki/M/Maria_Roberta_Schranz.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Italian",
+        "10",
+        "Maria Roberta Schranz"
+      ]
+    },
+    "wiki/M/Marlborough_Ridge.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Settlement",
+        "14.7",
+        "Wairau-Awatere Fairhall Grovetown"
+      ]
+    },
+    "wiki/M/Marquis_Opera_House.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "United",
+        "2013",
+        "National Historic Preservation"
+      ]
+    },
+    "wiki/M/Merrill_Elam.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "American",
+        "2004",
+        "Architectural Record Announces"
+      ]
+    },
+    "wiki/M/Mettmach.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Municipality",
+        "1869",
+        "Andrichsfurt Antiesenhofen Aurolzm"
+      ]
+    },
+    "wiki/M/Mili_Vuka_inovi.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 44,
+      "must_contain": [
+        "Yugoslav",
+        "1973",
+        "Discography Kodeksi Jutro"
+      ]
+    },
+    "wiki/M/Miriam_Ram_n.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 18,
+      "must_contain": [
+        "Ecuadorian",
+        "48",
+        "South American Championships"
+      ]
+    },
+    "wiki/M/Most_Precious_Love.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "single",
+        "17",
+        "Copyright Spiritual Club"
+      ]
+    },
+    "wiki/M/Mount_Ney_Western_Australia.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "Locality",
+        "2017",
+        "Wingellina Mantamaru Ngaanyatjarra-Giles"
+      ]
+    },
+    "wiki/M/Music_Hall_Center_for_the_Performing_Arts.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 46,
+      "must_contain": [
+        "Theatre",
+        "18",
+        "Vernor-Springwells Lower Woodward"
+      ]
+    },
+    "wiki/N/Nariinteel_v_rkhangai.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "District",
+        "135",
+        "Khairkhandulaan Khujirt Nariinteel"
+      ]
+    },
+    "wiki/N/National_Highway_161G_India.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "National",
+        "301",
+        "National Expressways National"
+      ]
+    },
+    "wiki/N/Naz_Ar_c.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 18,
+      "must_contain": [
+        "Turkish",
+        "38",
+        "Yenimahalle Belediyesi Spor"
+      ]
+    },
+    "wiki/N/Neue_Anthropologie.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Academic",
+        "1978",
+        "Today's Neo-Nazi Groups"
+      ]
+    },
+    "wiki/N/Neuqu_n.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 53,
+      "must_contain": [
+        "other",
+        "5.0",
+        "Fotheringham Crossing Pyramid"
+      ]
+    },
+    "wiki/N/New_Bedford_Museum_of_Glass.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Museum",
+        "1870",
+        "The Schimmelpfeng Collection"
+      ]
+    },
+    "wiki/N/Nicholas_H_Wolfinger.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "Nicholas",
+        "1973",
+        "Intergenerational Transmission"
+      ]
+    },
+    "wiki/N/Nigel_De_ath.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "British",
+        "1986",
+        "British Newspaper Archive"
+      ]
+    },
+    "wiki/N/Novonukutsky.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "Rural",
+        "45",
+        "Administrative-Territorial Formations"
+      ]
+    },
+    "wiki/N/Novoorsky_District.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 15,
+      "must_contain": [
+        "District",
+        "2010",
+        "Krasnogvardeysky Kurmanayevsky Kuvandyksky"
+      ]
+    },
+    "wiki/O/Onaji_Tsuki_o_Miteiru.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "Japanese",
+        "1999",
+        "Fighting Beauty Wulong"
+      ]
+    },
+    "wiki/O/Oru_Kal_Oru_Kannadi_soundtrack.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "soundtrack",
+        "07",
+        "Dhruva Natchathiram"
+      ]
+    },
+    "wiki/P/Panchalimedu.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 17,
+      "must_contain": [
+        "Hill",
+        "11",
+        "Periyar Wildlife Sanctuary"
+      ]
+    },
+    "wiki/P/Pedro_Nu_o_Col_n_de_Portugal_6th_Duke_of_Veragua.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 14,
+      "must_contain": [
+        "this",
+        "1645",
+        "Montserrat Carlos Francisco"
+      ]
+    },
+    "wiki/P/Phil_Spence.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 19,
+      "must_contain": [
+        "American",
+        "438",
+        "Central Intercollegiate Athletic"
+      ]
+    },
+    "wiki/P/Poh_Siew_Wah.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Singaporean",
+        "1967",
+        "Art Outreach Singapore"
+      ]
+    },
+    "wiki/P/Pooja_Sahasrabudhe.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "Indian",
+        "22",
+        "Table Tennis Federation"
+      ]
+    },
+    "wiki/P/Portrait_of_Queen_Victoria_Archer_Shee.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Painting",
+        "1913",
+        "Songs StampsBritish Penny"
+      ]
+    },
+    "wiki/P/Power_Rangers_S_P_D_video_game.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 9,
+      "must_contain": [
+        "video",
+        "17",
+        "Superhuman Samurai Syber-Squad"
+      ]
+    },
+    "wiki/P/Putinza_District.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "District",
+        "27",
+        "Antioquia Callahuanca Carampoma"
+      ]
+    },
+    "wiki/Q/Quonahalla.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Chechen",
+        "2016-02-17",
+        "Graf Berthold Verlag"
+      ]
+    },
+    "wiki/R/RAF_15.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Upcoming",
+        "2024",
+        "RAF Featherweight Championship"
+      ]
+    },
+    "wiki/R/Radetina.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 3,
+      "must_contain": [
+        "Village",
+        "2011",
+        "Bogaje Bukovica Crnokrpe"
+      ]
+    },
+    "wiki/R/Ramblin_Man_Hank_Williams_song.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 13,
+      "must_contain": [
+        "song",
+        "11479",
+        "Copyright Office Virtual"
+      ]
+    },
+    "wiki/R/Relativity_Space.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 54,
+      "must_contain": [
+        "American",
+        "269,000",
+        "Gravity-2 Hyperbola-2 Kinetica"
+      ]
+    },
+    "wiki/R/Reminders_of_Him.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 29,
+      "must_contain": [
+        "film",
+        "2024",
+        "Freiwillige Selbstkontrolle"
+      ]
+    },
+    "wiki/R/Rhys_McConnochie.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 16,
+      "must_contain": [
+        "Zealand",
+        "13",
+        "Australian Film Institute"
+      ]
+    },
+    "wiki/R/Rick_Smith_American_football_born_1948.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "American",
+        "2002",
+        "Louisiana Tech University"
+      ]
+    },
+    "wiki/R/Rip_in_Time.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 20,
+      "must_contain": [
+        "This",
+        "54",
+        "Comic Review UK"
+      ]
+    },
+    "wiki/R/Rowley_Lambert.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Rowley",
+        "29",
+        "Associates Publishing Pty"
+      ]
+    },
+    "wiki/S/SNAC.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 16,
+      "must_contain": [
+        "Online",
+        "428",
+        "Virtual International Authority"
+      ]
+    },
+    "wiki/S/San_Joaquin_Street_station.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "Amtrak",
+        "24,470",
+        "Camarillo Carpinteria Chatsworth"
+      ]
+    },
+    "wiki/S/Sanjukta_Panigrahi.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 65,
+      "must_contain": [
+        "Indian",
+        "1977",
+        "Nadoja Pindipapanahalli Munivenkatappa"
+      ]
+    },
+    "wiki/S/Scott_Voyles.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "American",
+        "46",
+        "Internationale Ensemble Modern"
+      ]
+    },
+    "wiki/S/See_You_Later_Alligator.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 21,
+      "must_contain": [
+        "Later",
+        "11",
+        "Chicks Strictly Instrumental"
+      ]
+    },
+    "wiki/S/Sena_Jeter_Naslund.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "American",
+        "10",
+        "United StatesJapanNetherlandsGreecePolandIsraelCatalonia"
+      ]
+    },
+    "wiki/S/Shadows_in_a_Conflict.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "film",
+        "2014",
+        "The Holy Innocents"
+      ]
+    },
+    "wiki/S/Shawn_Medved.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 14,
+      "must_contain": [
+        "American",
+        "1981",
+        "League's Inaugural Draft"
+      ]
+    },
+    "wiki/S/Siml_ngsdalen.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 5,
+      "must_contain": [
+        "Place",
+        "1912",
+        "Fyllinge Getinge Gullbrandstorp"
+      ]
+    },
+    "wiki/S/Sir_David_Baird_1st_Baronet.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 20,
+      "must_contain": [
+        "British",
+        "1802",
+        "Superintendent Government Printing"
+      ]
+    },
+    "wiki/S/St_Catherine_s_College_Wellington.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "State-integrated",
+        "30",
+        "Catholic Publications Centre"
+      ]
+    },
+    "wiki/S/St_Peter_s_Church_Wintringham.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 12,
+      "must_contain": [
+        "Church",
+        "1818",
+        "Stanwick Thornton-le-Beans Chapel"
+      ]
+    },
+    "wiki/S/Super_Girl_album.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 25,
+      "must_contain": [
+        "studio",
+        "232,000",
+        "Recording Industry Association"
+      ]
+    },
+    "wiki/S/Suterkopf.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "Mountain",
+        "461.8",
+        "North Rhine-Westphalia"
+      ]
+    },
+    "wiki/S/Symbols_for_Legacy_Computing.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 46,
+      "must_contain": [
+        "Unicode",
+        "212",
+        "Official Unicode Consortium"
+      ]
+    },
+    "wiki/T/Tang_Fei.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 18,
+      "must_contain": [
+        "Premier",
+        "1953",
+        "United StatesCzech Republic"
+      ]
+    },
+    "wiki/T/The_Best_of_Me_David_Foster_song.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 27,
+      "must_contain": [
+        "song",
+        "32",
+        "Discography Songwriting"
+      ]
+    },
+    "wiki/T/The_Story_of_a_Disappearance_and_an_Appearance.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 20,
+      "must_contain": [
+        "Short",
+        "10",
+        "Internet Speculative Fiction"
+      ]
+    },
+    "wiki/T/Thupten_Jinpa.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 29,
+      "must_contain": [
+        "Tibetan",
+        "1959",
+        "RepublicSpainNetherlandsNorwayKoreaPolandIsraelBelgium"
+      ]
+    },
+    "wiki/T/Transtillaspis_armifera.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Species",
+        "1987",
+        "This Transtillaspis-related"
+      ]
+    },
+    "wiki/T/Tridecahedron.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Polyhedron",
+        "4.4",
+        "Tetradecahedron Pentadecahedron Hexadecahedron"
+      ]
+    },
+    "wiki/T/Tuncheng.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 8,
+      "must_contain": [
+        "Town",
+        "1986",
+        "International Airport Qionghai"
+      ]
+    },
+    "wiki/U/UAAP_Season_87.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 339,
+      "must_contain": [
+        "Athletics",
+        "194",
+        "ChangeYourPerspective Best Hair"
+      ]
+    },
+    "wiki/U/USS_Lyon.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 18,
+      "must_contain": [
+        "type",
+        "11",
+        "Mormacland Mormacmail Mormacpenn"
+      ]
+    },
+    "wiki/U/USS_Newberry.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 11,
+      "must_contain": [
+        "Haskell-class",
+        "1945",
+        "Buckingham Clearfield Clermont"
+      ]
+    },
+    "wiki/U/United_Nations_Security_Council_Resolution_1987.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "United",
+        "2012",
+        "Nations Security Council"
+      ]
+    },
+    "wiki/V/Valorant_Masters_Reykjav_k_2022.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 39,
+      "must_contain": [
+        "Gaming",
+        "13",
+        "Upper Bracket Quarterfinals"
+      ]
+    },
+    "wiki/V/Vasily_Nebenzya.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 19,
+      "must_contain": [
+        "Russian",
+        "2022",
+        "Permanent Representative"
+      ]
+    },
+    "wiki/W/Western_rock_nuthatch.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 7,
+      "must_contain": [
+        "Species",
+        "13.5",
+        "Collection Museum Wiesbaden"
+      ]
+    },
+    "wiki/W/Where_Do_I_Begin_Love_Story.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 35,
+      "must_contain": [
+        "Song",
+        "1979",
+        "Personal Christmas Collection"
+      ]
+    },
+    "wiki/W/Window_period.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 14,
+      "must_contain": [
+        "Period",
+        "2014",
+        "Coinfection Superinfection Reinfection"
+      ]
+    },
+    "wiki/Y/Yves_M_zard.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 6,
+      "must_contain": [
+        "France",
+        "12",
+        "Merquey Moulinas Poletti"
+      ]
+    },
+    "wiki/Z/Zarach_County.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 10,
+      "must_contain": [
+        "County",
+        "14",
+        "Silence Saghand Caravansary"
+      ]
+    },
+    "wiki/Z/Zemstvo_of_Maritime_Territory.html": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 22,
+      "must_contain": [
+        "Russian",
+        "26",
+        "Provisional Priamurye Government"
+      ]
+    },
+    "extra/alt/brambleton_dispatch.eml": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "extra/alt/kestrel_brief.odp": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "extra/alt/orchid_lab_schedule.odt": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "extra/alt/saffron_alerts.json": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "extra/alt/vespera_equipment.ods": {
+      "expected_status": "unsupported",
+      "expected_status_no_ocr": "unsupported",
+      "requires_ocr": false,
+      "needs_369": true,
+      "needs_359c": false,
+      "min_chunks": 0,
+      "must_contain": []
+    },
+    "extra/decks/kestrel_budget_2026.pptx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": true,
+      "min_chunks": 3,
+      "must_contain": [
+        "Kestrel",
+        "2026",
+        "Logistics"
+      ]
+    },
+    "extra/docs/saffron_annual_summary.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Saffron",
+        "214",
+        "Winter"
+      ]
+    },
+    "extra/docs/vespera_safety_handbook.docx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "Vespera",
+        "02",
+        "Formaldehyde"
+      ]
+    },
+    "extra/policies/travel_reimbursement_2024.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 2,
+      "must_contain": [
+        "Effective",
+        "55",
+        "Approval"
+      ]
+    },
+    "extra/policies/travel_reimbursement_2025_revised.md": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 2,
+      "must_contain": [
+        "Effective",
+        "2024",
+        "Approval"
+      ]
+    },
+    "extra/scans/brambleton_fares_table_scan.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok_empty",
+      "requires_ocr": true,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "Brambleton Transit Authority",
+        "118.50",
+        "Senior discount",
+        "35%"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/brambleton_fares_table_scan.txt",
+      "ocr_metric": "cer_uf",
+      "max_cer": 0.12,
+      "min_number_recall": 0.9
+    },
+    "extra/scans/harbor_cafe_receipt.jpg": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok_empty",
+      "requires_ocr": true,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "Harbor Cafe",
+        "HC-9042",
+        "2026-08-19",
+        "46.80",
+        "4.68",
+        "51.48"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/harbor_cafe_receipt.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.15,
+      "min_number_recall": 0.9
+    },
+    "extra/scans/kestrel_grant_clean.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok_empty",
+      "requires_ocr": true,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "Kestrel Marine Research Institute",
+        "KMR-2026-418",
+        "$184,500",
+        "Dr. Liora Vance",
+        "14 Nov 2027"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/kestrel_grant_clean.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.05,
+      "min_number_recall": 0.98
+    },
+    "extra/scans/mixed_inspection_report.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": true,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "M. Solis",
+        "Pier 7",
+        "Pass",
+        "2026-09-02"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/mixed_inspection_report.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.05,
+      "min_number_recall": 0.98
+    },
+    "extra/scans/orchid_notice_lowcontrast.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok_empty",
+      "requires_ocr": true,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "Orchid Bay Clinic",
+        "17:30",
+        "20:45",
+        "6294"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/orchid_notice_lowcontrast.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.25,
+      "min_number_recall": 0.85
+    },
+    "extra/scans/saffron_bulletin_twocol.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok_empty",
+      "requires_ocr": true,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "Saffron Ridge Observatory",
+        "2.4 meters",
+        "18 Dec to 04 Jan",
+        "2,815 m"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/saffron_bulletin_twocol.txt",
+      "ocr_metric": "cer_uf",
+      "max_cer": 0.12,
+      "min_number_recall": 0.9
+    },
+    "extra/scans/vespera_memo_noisy.pdf": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok_empty",
+      "requires_ocr": true,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 1,
+      "must_contain": [
+        "Vespera Lab",
+        "-78.5",
+        "-71.0",
+        "48 hours"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/vespera_memo_noisy.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.15,
+      "min_number_recall": 0.9
+    },
+    "extra/sheets/brambleton_ridership.xlsx": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 2,
+      "must_contain": [
+        "Brambleton",
+        "95",
+        "Airport Link"
+      ]
+    },
+    "extra/sheets/kestrel_sensor_readings.csv": {
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
+      "requires_ocr": false,
+      "needs_369": false,
+      "needs_359c": false,
+      "min_chunks": 4,
+      "must_contain": [
+        "Kestrel",
+        "2026-03-08",
+        "Note"
+      ]
+    }
+  }
+}
