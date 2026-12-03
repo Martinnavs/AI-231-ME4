@@ -71,7 +71,7 @@ for _p in (REPO_ROOT / "src", REPO_ROOT / "pipeline" / "src", SCRIPTS_DIR):
 DEFAULT_BASE_URL = os.environ.get("JUDGE_BASE_URL", "http://127.0.0.1:18080/v1")
 DEFAULT_MODEL = "Qwen/Qwen3.8-27B"
 DEFAULT_TODAY = "2026-11-28"
-DEFAULT_BUDGET_S = 60.0
+DEFAULT_BUDGET_S = float(os.environ.get("CI_GATE_BUDGET_S", "60"))
 DEFAULT_GOLDEN = REPO_ROOT / "eval" / "golden"
 DEFAULT_CORPUS_SRC = Path("/tmp/standin/corpus")
 DEFAULT_LEDGER = REPO_ROOT / "out" / "spend_ledger.csv"
