@@ -617,6 +617,48 @@ def test_main_relative_out_parse_stage(
     assert parse_s["ocr_resume"]["passed"] is True
 
 
+def test_ocr_stage_scores_mixed_pdf_on_ocr_chunks_only(tmp_path: Path) -> None:
+    """A mixed native+scan PDF is scored on its OCR chunks, not its born-digital page."""
+    golden = tmp_path / "golden"
+    (golden / "ocr_ground_truth").mkdir(parents=True)
+    truth = "Valve V-19 pressure: 6.4 bar Retest due: 2027-02-15"
+    (golden / "ocr_ground_truth" / "mixed.txt").write_text(truth, encoding="utf-8")
+    expectations = {
+        "schema_version": 1,
+        "files": {
+            "extra/scans/mixed.pdf": {
+                "expected_status": "ok",
+                "requires_ocr": True,
+                "must_contain": ["V-19"],
+                "ocr_truth_file": "ocr_ground_truth/mixed.txt",
+                "ocr_metric": "cer_f",
+                "max_cer": 0.05,
+                "min_number_recall": 0.95,
+            },
+        },
+    }
+    db = tmp_path / "mixed.db"
+    _create_fake_ingest_db(
+        db,
+        files_rows=[("extra/scans/mixed.pdf", "ok", "", 2)],
+        chunk_rows=[
+            ("m1", "extra/scans/mixed.pdf", 0, "Harbor Pipeline Inspection Report Inspector", 1),
+            ("m2", "extra/scans/mixed.pdf", 1, truth, 2),
+        ],
+    )
+    conn = sqlite3.connect(db)
+    try:
+        conn.execute("UPDATE chunk_data SET converter = 'legacy' WHERE chunk_id = 'm1'")
+        conn.execute("UPDATE chunk_data SET converter = 'ocr' WHERE chunk_id = 'm2'")
+        conn.commit()
+    finally:
+        conn.close()
+    eng = {"rapidocr_available": True, "tesseract_available": False, "tesseract_status": "SKIPPED"}
+    res = cg.evaluate_ocr_stage(db, golden, expectations, engines_info=eng)
+    assert res["passed"] is True
+    assert res["files"][0]["cer_f"] == 0.0
+
+
 # --- 6. Stage ocr (CER-F, CER-UF, number recall, no-text pages) ----------------
 def test_ocr_stage_cer_f_cer_uf_ceilings_and_failures(tmp_path: Path) -> None:
     golden = tmp_path / "golden"

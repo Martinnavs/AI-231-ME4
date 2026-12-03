@@ -1356,10 +1356,14 @@ def evaluate_ocr_stage(
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         chunks_by_file: dict[str, list[tuple[int | None, str]]] = {}
-        for rel_key, page, text in conn.execute(
-            "SELECT rel_key, page, COALESCE(text, '') FROM chunk_data ORDER BY rel_key, ord"
+        ocr_chunks_by_file: dict[str, list[tuple[int | None, str]]] = {}
+        for rel_key, page, text, converter in conn.execute(
+            "SELECT rel_key, page, COALESCE(text, ''), converter "
+            "FROM chunk_data ORDER BY rel_key, ord"
         ):
             chunks_by_file.setdefault(str(rel_key), []).append((page, str(text)))
+            if converter == "ocr":
+                ocr_chunks_by_file.setdefault(str(rel_key), []).append((page, str(text)))
 
         images_rows = conn.execute(
             "SELECT rel_key, locator, status, kind, COALESCE(error, '') "
@@ -1391,7 +1395,9 @@ def evaluate_ocr_stage(
             raise SchemaError(f"missing ocr_truth_file for {rel_key!r}: {truth_path}")
 
         ref_text = truth_path.read_text(encoding="utf-8")
-        hyp_chunks = chunks_by_file.get(rel_key, [])
+        # Truth files hold only the scanned pages' text: a mixed native+scan PDF must be
+        # scored on its OCR chunks, not on the born-digital page as well.
+        hyp_chunks = ocr_chunks_by_file.get(rel_key) or chunks_by_file.get(rel_key, [])
         hyp_text = "\n".join(txt for _pg, txt in hyp_chunks if txt)
 
         cer_strict = round(ocr_mod.cer(hyp_text, ref_text, fold=False, order_free=False), 4)
