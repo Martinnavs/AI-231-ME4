@@ -1412,7 +1412,8 @@ def evaluate_ocr_stage(
         min_num_rec = spec.get("min_number_recall")
 
         must_list = list(spec.get("must_contain", []))
-        mc_found, mc_total = ocr_mod.gold_recall(must_list, hyp_text)
+        all_text = "\n".join(txt for _pg, txt in chunks_by_file.get(rel_key, []) if txt)
+        mc_found, mc_total = ocr_mod.gold_recall(must_list, all_text)
 
         file_fails: list[str] = []
         if not hyp_text.strip():

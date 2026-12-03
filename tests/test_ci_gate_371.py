@@ -629,7 +629,7 @@ def test_ocr_stage_scores_mixed_pdf_on_ocr_chunks_only(tmp_path: Path) -> None:
             "extra/scans/mixed.pdf": {
                 "expected_status": "ok",
                 "requires_ocr": True,
-                "must_contain": ["V-19"],
+                "must_contain": ["V-19", "Harbor Pipeline"],
                 "ocr_truth_file": "ocr_ground_truth/mixed.txt",
                 "ocr_metric": "cer_f",
                 "max_cer": 0.05,
