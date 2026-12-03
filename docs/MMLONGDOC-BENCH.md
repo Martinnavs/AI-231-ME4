@@ -1469,3 +1469,60 @@ generated file cards (aliases/tickers/summaries - the next lever in the practice
 hallucinated or generic terms that lexical scoring cannot discount. The flags (`--query-rewrite`/`--rewrite-mode`/`--rewrite-variant`) and
 `scripts/gen_query_rewrites.py` stay in the repo for future re-testing; the rewrite cache lives under gitignored `out/routing/hyde/`.
 Tests: `tests/test_eval_routing_345.py` (13 tests: mode semantics, RRF ordering, missing-rewrite fallback, CLI validation).
+
+## Vision OCR backend (ticket 336)
+
+A third OCR backend, `OCR_BACKEND=vision`: for the images/pages the ingest
+already flags for OCR, the SAME bytes the local path would have read (an
+embedded-object crop or the 200-dpi `pdf_page` render) are sent to a hosted
+vision model through OpenRouter (`src/voice_agent/rag/vision_ocr.py`), and the
+model's transcription + figure description becomes the OCR chunk text through
+the existing `filter_lines`/`chunk_ocr_text` path (the line filter is bypassed
+for this backend only, so table rows and "Figure:" lines are never dropped).
+Which items are flagged is unchanged; the Pi keeps parsing, FTS5 and routing —
+the vision model is just a model call used for preprocessing. Default stays
+`local` and the existing backends are byte-identical.
+
+Run (offline-safe until it actually spends):
+
+```bash
+export OCR_BACKEND=vision
+export VISION_OCR_MAX_USD=0.50            # REQUIRED — no default
+# optional:
+# export VISION_OCR_MODEL=google/gemini-3.1-flash-lite   # the default
+# export VISION_OCR_LEDGER=out/vision_ocr_ledger.csv     # the default
+# export VISION_OCR_CACHE=out/vision_ocr_cache.sqlite    # the default
+# export VISION_OCR_WORKERS=4                            # prefetch parallelism
+python -m voice_agent.rag.ingest <src> <out.db> --ocr ...
+```
+
+The key is read from `~/.secrets/openrouter/api-key.txt` at call time (never
+logged, never in any exception). The request is one chat-completions POST to
+OpenRouter: system prompt = the module constant `VISION_PROMPT` (transcribe
+all readable text in reading order, one table row per line with cells
+separated by " | ", then "Figure:" lines for charts/figures with title, axes,
+series and readable values; never invent numbers; plain text only; reply
+exactly `NO_TEXT` when there is nothing readable), temperature 0,
+`max_tokens` 1500, and `"usage": {"include": true}` so the reply carries the
+exact `usage.cost`. `NO_TEXT` yields no chunk. Vision chunks store a fixed
+`ocr_confidence` of 0.9 and the provenance engine_version `vision:<model>`.
+
+Cost rails (all enforced client-side, all testable offline):
+
+- hard spend cap: `$VISION_OCR_MAX_USD` is required in vision mode; the
+  append-only CSV ledger (`timestamp,model,tokens_in,tokens_out,cost_usd,
+  sha256_16,cached`) carries its total over between runs, and a call is
+  refused — item skipped with a note, ingest continues — when the total plus a
+  0.002 USD pre-call estimate would pass the cap
+- content-addressed cache: key = sha256(image bytes + model + VISION_PROMPT);
+  a hit costs nothing and is recorded with `cached=1`
+- 60 s per-call timeout, one retry on 429/5xx/timeout with 2 s backoff, then
+  the item is skipped (never the ingest)
+- `engine_available()` in vision mode is an offline check (key file exists and
+  the cap is valid); if it fails the existing "no engine" skip path applies
+
+`vision_ocr.prefetch(items)` issues up to `$VISION_OCR_WORKERS` (4) calls in
+parallel threads and serves the results from the cache; the ingest loop itself
+stays sequential (see the ticket's Execution Log). No results yet: the
+measurement is to rebuild the dev corpus with this backend and re-run the dev
+lane against `dev-reader-2a` (no OCR) and `dev-reader-301d` (RapidOCR O-1).
