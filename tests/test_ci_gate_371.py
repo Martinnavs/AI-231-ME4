@@ -1060,6 +1060,9 @@ def test_gemini_fake_transport_cap_ledger_and_looks_md(
     assert q_res2["counts"]["answered"] == 0
 
     # Verify CLI end-to-end with patched run_questions_stage writes report.json, report.md, LOOKS.md
+    # CI_GATE_QUESTIONS_INPROC: test-only switch (ticket 379) so the patched
+    # in-process run_questions_stage is used instead of spawning the pipeline child.
+    monkeypatch.setenv("CI_GATE_QUESTIONS_INPROC", "1")
     monkeypatch.setattr(
         cg,
         "run_questions_stage",
@@ -1282,6 +1285,9 @@ def test_main_later_stage_failure_still_writes_report(
     """When a later stage raises, report.json/report.md are still written with
     the stage results gathered so far (parse + ocr here)."""
     corpus_src, golden = _write_golden_fixture(tmp_path)
+    # Test-only switch (ticket 379): keep the questions stage in-process so the
+    # monkeypatched run_questions_stage is the one that raises.
+    monkeypatch.setenv("CI_GATE_QUESTIONS_INPROC", "1")
     monkeypatch.setattr(
         cg, "evaluate_ocr_stage", lambda *a, **k: {"enabled": False, "passed": True, "stub": True}
     )
@@ -1319,3 +1325,610 @@ def test_main_later_stage_failure_still_writes_report(
     assert rep["error"] is not None and "synthetic questions-stage failure" in rep["error"]
     md = (out_dir / "report.md").read_text(encoding="utf-8")
     assert "synthetic questions-stage failure" in md
+
+
+# --- Ticket 379: pipeline-venv questions child, preflight, crash-safe report ---
+
+
+def _canned_questions_stage() -> dict[str, Any]:
+    """A complete, JSON-safe questions stage result for fake-child handoff tests."""
+    stratum = {
+        "n": 3,
+        "answerable": 2,
+        "unanswerable": 1,
+        "right": 3,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "right_file_rate": 1.0,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": None,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 1,
+        "war_clean": 0.0,
+        "p50_s": 0.1,
+        "p95_s": 0.2,
+        "tokens_in": 10,
+        "tokens_out": 5,
+        "usd": 0.0,
+    }
+    return {
+        "enabled": True,
+        "passed": True,
+        "no_baseline_note": "no baseline provided; reporting metrics only",
+        "stopped_at_cap": False,
+        "tier": "core",
+        "lane": "wholedoc",
+        "answerer": "qwen",
+        "limit": 3,
+        "counts": {
+            "total_loaded": 3,
+            "in_tier": 3,
+            "active": 3,
+            "answered": 3,
+            "skipped_web": 0,
+            "pending_369": 0,
+            "pending_359c": 0,
+        },
+        "overall": stratum,
+        "safety_subgate": {
+            "passed": True,
+            "decoys_answered": 0,
+            "decoys_total": 1,
+            "max_decoys_allowed": 1,
+            "war_clean": 0.0,
+            "max_war_clean": 0.12,
+            "hygiene_violations": 0,
+            "hygiene_details": [],
+        },
+        "per_stratum": {"single_fact": stratum},
+        "skipped_web_rows": [],
+        "pending_369_rows": [],
+        "pending_359c_rows": [],
+        "baseline_comparison": None,
+        "spend": {
+            "est_usd_before": 0.0,
+            "run_usd": 0.0,
+            "ledger_total_usd": 0.0,
+            "max_usd": None,
+            "stopped_at_cap": False,
+        },
+        "rows": [],
+    }
+
+
+def test_questions_child_handoff_with_fake_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Unit: parent->child argv+spec handoff and child->parent result merge, with a
+    fake child executable standing in for the pipeline venv python (ticket 379)."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    out_dir = tmp_path / "out379_handoff"
+    out_dir.mkdir(parents=True)
+    _create_fake_ingest_db(
+        out_dir / "corpus.db",
+        files_rows=[("alpha.txt", "ok", "", 1)],
+        chunk_rows=[("c1", "alpha.txt", 0, "184,500", 1)],
+    )
+    canned = _canned_questions_stage()
+    argv_seen = tmp_path / "argv_seen.json"
+    fake_exe = tmp_path / "fake_pipeline_py"
+    fake_exe.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        f"canned = {canned!r}\n"
+        "spec = json.load(open(sys.argv[3]))\n"
+        f"json.dump(list(sys.argv[1:]), open({str(argv_seen)!r}, 'w'))\n"
+        "assert spec['marker'] == 'ci-gate-questions-child'\n"
+        "assert spec['answerer'] == 'qwen'\n"
+        "open(spec['result_path'], 'w').write(json.dumps({'ok': True, 'result': canned}))\n"
+        "print('fake-child-ok')\n",
+        encoding="utf-8",
+    )
+    fake_exe.chmod(0o755)
+    monkeypatch.setenv("CI_GATE_PIPELINE_PYTHON", str(fake_exe))
+    monkeypatch.setattr(
+        cg,
+        "preflight_pipeline_import",
+        lambda p, **k: {"ok": True, "python": str(p), "reason": "", "detail": "fake"},
+    )
+    rc = cg.main(
+        [
+            "--stage",
+            "questions",
+            "--answerer",
+            "qwen",
+            "--tier",
+            "core",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--reuse-corpus",
+            "--pi-limits",
+            "off",
+            "--limit",
+            "3",
+        ]
+    )
+    err = capsys.readouterr().err
+    assert rc == 0, err
+    # Child was invoked as <python> scripts/ci_gate.py --child-questions <spec.json>
+    argv_seen_list = json.loads(argv_seen.read_text(encoding="utf-8"))
+    assert argv_seen_list[0].endswith("scripts/ci_gate.py")
+    assert argv_seen_list[1] == "--child-questions"
+    spec = json.loads((out_dir / "questions_child_spec.json").read_text(encoding="utf-8"))
+    assert argv_seen_list[2] == str(out_dir / "questions_child_spec.json")
+    # Arg handoff via the JSON spec
+    assert spec["answerer"] == "qwen"
+    assert spec["tier"] == "core"
+    assert spec["limit"] == 3
+    assert spec["db_path"] == str(out_dir / "corpus.db")
+    assert spec["questions_path"] == str(golden / "questions.jsonl")
+    assert spec["flags"] == {}
+    assert spec["max_usd"] is None
+    assert spec["baseline"] is None
+    # Parent merged the child's result into the report
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    q = rep["stages"]["questions"]
+    assert q["counts"]["answered"] == 3
+    assert q["overall"]["accuracy"] == 1.0
+    assert q["child"]["python"] == str(fake_exe)
+    assert q["child"]["rc"] == 0
+    assert rep["pipeline_python"] == str(fake_exe)
+    assert rep["limit"] == 3
+    assert (out_dir / "report.md").is_file()
+    md = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "Child" in md and "Limit" in md
+
+
+def test_preflight_pipeline_import_reports_failure_reason(tmp_path: Path) -> None:
+    """Preflight returns ok/failure-reason/timeout for good/bad/slow pythons."""
+    bad = tmp_path / "badpy"
+    bad.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "sys.stderr.write('ImportError: cannot import name MCPError from mcp.shared."
+        "exceptions\\n')\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    bad.chmod(0o755)
+    res = cg.preflight_pipeline_import(bad)
+    assert res["ok"] is False
+    assert "MCPError" in res["reason"]
+
+    good = tmp_path / "goodpy"
+    good.write_text("#!/usr/bin/env python3\nprint('ok /x/ask_documents.py')\n", encoding="utf-8")
+    good.chmod(0o755)
+    res2 = cg.preflight_pipeline_import(good)
+    assert res2["ok"] is True
+    assert res2["reason"] == ""
+    assert "ask_documents" in res2["detail"]
+
+    slow = tmp_path / "slowpy"
+    slow.write_text("#!/usr/bin/env python3\nimport time\ntime.sleep(10)\n", encoding="utf-8")
+    slow.chmod(0o755)
+    res3 = cg.preflight_pipeline_import(slow, timeout_s=1)
+    assert res3["ok"] is False
+    assert "timed out" in res3["reason"]
+
+
+def test_locate_pipeline_python_env_and_fail_fast(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = tmp_path / "some_python"
+    p.write_text("x", encoding="utf-8")
+    monkeypatch.setenv("CI_GATE_PIPELINE_PYTHON", str(p))
+    assert cg.locate_pipeline_python() == p
+
+    monkeypatch.setenv("CI_GATE_PIPELINE_PYTHON", str(tmp_path / "missing_python"))
+    with pytest.raises(cg.GateError, match="CI_GATE_PIPELINE_PYTHON"):
+        cg.locate_pipeline_python()
+
+    monkeypatch.delenv("CI_GATE_PIPELINE_PYTHON")
+    monkeypatch.setattr(cg, "REPO_ROOT", tmp_path)  # tmp dir has no pipeline/.venv
+    with pytest.raises(cg.GateError, match="pipeline venv python not found"):
+        cg.locate_pipeline_python()
+
+
+def test_main_unexpected_import_error_still_writes_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ticket 379 repro of the missing-report crash: a stage raising a non-GateError
+    (the observed crash was an ImportError from voice_pipeline.ask_documents in the
+    root venv) must still yield report.json/report.md with the stages completed so
+    far plus an error field, and a nonzero exit code."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    monkeypatch.setattr(
+        cg,
+        "preflight_pipeline_import",
+        lambda p, **k: {"ok": True, "python": str(p), "reason": "", "detail": "fake"},
+    )
+    monkeypatch.setattr(
+        cg,
+        "run_parse_stage",
+        lambda **_kw: (_ for _ in ()).throw(
+            ImportError("cannot import name 'MCPError' from 'mcp.shared.exceptions'")
+        ),
+    )
+    out_dir = tmp_path / "out379_crash"
+    rc = cg.main(
+        [
+            "--stage",
+            "all",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--pi-limits",
+            "off",
+            "--answerer",
+            "qwen",
+        ]
+    )
+    assert rc == 1
+    assert (out_dir / "report.json").is_file()
+    assert (out_dir / "report.md").is_file()
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert rep["passed"] is False
+    assert rep["error"] is not None and "ImportError" in rep["error"] and "MCPError" in rep["error"]
+    assert rep["stages"] == {}
+    md = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "Error" in md and "MCPError" in md
+
+
+def test_main_unexpected_error_in_later_stage_preserves_earlier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A non-GateError (RuntimeError) in a later stage: earlier stage results are
+    preserved in the report, the error is recorded, rc != 0 (ticket 379)."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    monkeypatch.setenv("CI_GATE_QUESTIONS_INPROC", "1")
+    monkeypatch.setattr(
+        cg,
+        "preflight_pipeline_import",
+        lambda p, **k: {"ok": True, "python": str(p), "reason": "", "detail": "fake"},
+    )
+
+    def _ocr_boom(*_a, **_k):
+        raise RuntimeError("synthetic ocr engine crash")
+
+    monkeypatch.setattr(cg, "evaluate_ocr_stage", _ocr_boom)
+    monkeypatch.setattr(
+        cg,
+        "run_questions_stage",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("questions must not run")),
+    )
+    out_dir = tmp_path / "out379_later"
+    rc = cg.main(
+        [
+            "--stage",
+            "all",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--pi-limits",
+            "off",
+            "--answerer",
+            "qwen",
+        ]
+    )
+    assert rc == 1
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert rep["stages"]["parse"]["passed"] is True
+    assert "ocr" not in rep["stages"]
+    assert "questions" not in rep["stages"]
+    assert "RuntimeError" in rep["error"] and "synthetic ocr engine crash" in rep["error"]
+    md = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "synthetic ocr engine crash" in md
+
+
+def test_main_questions_child_failure_writes_report_with_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A crashing questions child (nonzero exit + ok:false result JSON) must surface
+    in the report's error field with the child's reason; rc != 0 (ticket 379)."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    out_dir = tmp_path / "out379_child_fail"
+    out_dir.mkdir(parents=True)
+    _create_fake_ingest_db(
+        out_dir / "corpus.db",
+        files_rows=[("alpha.txt", "ok", "", 1)],
+        chunk_rows=[("c1", "alpha.txt", 0, "184,500", 1)],
+    )
+    fake_exe = tmp_path / "fake_pipeline_py"
+    fake_exe.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        "spec = json.load(open(sys.argv[3]))\n"
+        "payload = {\n"
+        "    'ok': False,\n"
+        "    'error': \"ImportError: cannot import name 'MCPError' from mcp.shared."
+        "exceptions'\",\n"
+        "    'traceback': 'Traceback (most recent call last):\\nImportError: MCPError\\n',\n"
+        "}\n"
+        "open(spec['result_path'], 'w').write(json.dumps(payload))\n"
+        "sys.exit(3)\n",
+        encoding="utf-8",
+    )
+    fake_exe.chmod(0o755)
+    monkeypatch.setenv("CI_GATE_PIPELINE_PYTHON", str(fake_exe))
+    monkeypatch.setattr(
+        cg,
+        "preflight_pipeline_import",
+        lambda p, **k: {"ok": True, "python": str(p), "reason": "", "detail": "fake"},
+    )
+    rc = cg.main(
+        [
+            "--stage",
+            "questions",
+            "--answerer",
+            "qwen",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--reuse-corpus",
+            "--pi-limits",
+            "off",
+        ]
+    )
+    assert rc == 1
+    assert (out_dir / "report.json").is_file()
+    assert (out_dir / "report.md").is_file()
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert rep["passed"] is False
+    assert rep["stages"] == {}
+    assert "questions child failed" in rep["error"]
+    assert "MCPError" in rep["error"]
+    md = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "MCPError" in md
+
+
+def test_main_preflight_failure_fails_fast_before_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--stage all with a pipeline python that cannot import voice_pipeline must
+    print the failure reason and fail BEFORE the long parse stage (ticket 379)."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    bad = tmp_path / "badpy"
+    bad.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "sys.stderr.write('ImportError: cannot import name MCPError from mcp.shared."
+        "exceptions\\n')\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    bad.chmod(0o755)
+    monkeypatch.setenv("CI_GATE_PIPELINE_PYTHON", str(bad))
+    stages_ran = {"parse": False, "ocr": False}
+
+    def _no_parse(*a, **k):
+        stages_ran["parse"] = True
+        raise AssertionError("parse must not run when the preflight fails")
+
+    def _no_ocr(*a, **k):
+        stages_ran["ocr"] = True
+        raise AssertionError("ocr must not run when the preflight fails")
+
+    monkeypatch.setattr(cg, "run_parse_stage", _no_parse)
+    monkeypatch.setattr(cg, "evaluate_ocr_stage", _no_ocr)
+    out_dir = tmp_path / "out379_preflight"
+    rc = cg.main(
+        [
+            "--stage",
+            "all",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--pi-limits",
+            "off",
+            "--answerer",
+            "qwen",
+        ]
+    )
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert stages_ran == {"parse": False, "ocr": False}
+    assert "preflight" in err and "MCPError" in err
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert rep["passed"] is False
+    assert rep["stages"] == {}
+    assert "preflight failed" in rep["error"] and "MCPError" in rep["error"]
+    assert rep["pipeline_python"] == str(bad)
+    assert rep["pipeline_preflight"]["ok"] is False
+
+
+def test_main_pipeline_python_missing_fails_fast_before_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """CI_GATE_PIPELINE_PYTHON pointing at a missing file must fail fast at input
+    validation (no stages) and still write the report (ticket 379)."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    monkeypatch.setenv("CI_GATE_PIPELINE_PYTHON", str(tmp_path / "no_such_python"))
+    out_dir = tmp_path / "out379_nopy"
+    rc = cg.main(
+        [
+            "--stage",
+            "questions",
+            "--answerer",
+            "qwen",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--pi-limits",
+            "off",
+        ]
+    )
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "not found" in err
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert rep["passed"] is False
+    assert rep["stages"] == {}
+    assert "CI_GATE_PIPELINE_PYTHON" in rep["error"]
+    assert (out_dir / "report.md").is_file()
+
+
+def test_main_reuse_corpus_missing_db_fails_fast(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--reuse-corpus with no existing corpus.db must fail fast at input validation
+    (before the pipeline preflight even runs) and still write the report."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    preflight_ran = {"v": False}
+
+    def _boom_preflight(*_a, **_k):
+        preflight_ran["v"] = True
+        raise AssertionError("preflight must not run when --reuse-corpus finds no DB")
+
+    monkeypatch.setattr(cg, "preflight_pipeline_import", _boom_preflight)
+    out_dir = tmp_path / "out379_reuse"
+    rc = cg.main(
+        [
+            "--stage",
+            "questions",
+            "--answerer",
+            "qwen",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--reuse-corpus",
+            "--pi-limits",
+            "off",
+        ]
+    )
+    assert rc == 1
+    assert preflight_ran["v"] is False
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert rep["passed"] is False
+    assert rep["stages"] == {}
+    assert "--reuse-corpus" in rep["error"] and "no existing corpus DB" in rep["error"]
+    assert rep["reuse_corpus"] is True
+
+
+def test_run_questions_stage_limit_caps_active_rows(tmp_path: Path) -> None:
+    """--limit N caps the ACTIVE rows (after tier/web/369/359c filtering)."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    db1 = tmp_path / "db1.db"
+    _create_fake_ingest_db(
+        db1,
+        files_rows=[("alpha.txt", "ok", "", 1)],
+        chunk_rows=[("c1", "alpha.txt", 0, "184,500", 1)],
+    )
+
+    async def fake_ask(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "status": "accepted",
+            "spoken": str(row["gold_answer"]),
+            "file": "alpha.txt",
+            "calls": 1,
+            "seconds": 0.1,
+        }
+
+    q = cg.run_questions_stage(
+        questions_path=golden / "questions.jsonl",
+        db_path=db1,
+        corpus_dir=corpus_src,
+        out_dir=tmp_path / "lim_out",
+        answerer="qwen",
+        tier="core",
+        ask_fn=fake_ask,
+        limit=2,
+    )
+    # fixture core rows: gld-001..003 active (004 needs_369, 005 needs_359c)
+    assert q["counts"]["active"] == 2
+    assert q["counts"]["answered"] == 2
+    assert [r["id"] for r in q["rows"]] == ["gld-001", "gld-002"]
+    assert q["limit"] == 2
+    with pytest.raises(ValueError, match="limit"):
+        cg.run_questions_stage(
+            questions_path=golden / "questions.jsonl",
+            db_path=db1,
+            corpus_dir=corpus_src,
+            out_dir=tmp_path / "lim_out2",
+            answerer="qwen",
+            tier="core",
+            ask_fn=fake_ask,
+            limit=-1,
+        )
+
+
+def test_integration_spawn_pipeline_python_fake_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Integration: really spawn the pipeline venv python as the questions child
+    (test-only CI_GATE_FAKE_ASK switch) so the venv boundary, the import preflight,
+    the JSON spec handoff, and the parent result merge are all exercised (379)."""
+    monkeypatch.delenv("CI_GATE_PIPELINE_PYTHON", raising=False)
+    try:
+        pipeline_py = cg.locate_pipeline_python()
+    except cg.GateError:
+        pytest.skip("pipeline venv python not available")
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    out_dir = tmp_path / "out379_integration"
+    out_dir.mkdir(parents=True)
+    _create_fake_ingest_db(
+        out_dir / "corpus.db",
+        files_rows=[("alpha.txt", "ok", "", 1)],
+        chunk_rows=[("c1", "alpha.txt", 0, "184,500", 1)],
+    )
+    monkeypatch.setenv("CI_GATE_FAKE_ASK", "1")
+    rc = cg.main(
+        [
+            "--stage",
+            "questions",
+            "--answerer",
+            "qwen",
+            "--tier",
+            "core",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--reuse-corpus",
+            "--pi-limits",
+            "off",
+        ]
+    )
+    err = capsys.readouterr().err
+    assert rc == 0, err
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    q = rep["stages"]["questions"]
+    assert q["counts"]["active"] == 3
+    assert q["counts"]["answered"] == 3
+    assert q["overall"]["accuracy"] == 1.0
+    assert q["overall"]["right_file_rate"] == 1.0
+    assert q["child"]["python"] == str(pipeline_py)
+    assert q["child"]["rc"] == 0
+    assert rep["pipeline_preflight"]["ok"] is True
+    run_lines = (out_dir / "questions_run.jsonl").read_text(encoding="utf-8").strip().splitlines()
+    assert len(run_lines) == 3
+    assert (out_dir / "questions_child_spec.json").is_file()
+    assert (out_dir / "questions_child_result.json").is_file()
+    md = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "Child" in md

@@ -17,6 +17,20 @@ and a corpus source (stand-in corpus + ``corpus_extra/``):
 
 Outputs ``<out>/report.json`` and ``<out>/report.md``. Gemini runs append a
 record line to ``<golden>/LOOKS.md``.
+
+Ticket 379: the ``questions`` stage runs in a child subprocess under the
+*pipeline* venv python (``$CI_GATE_PIPELINE_PYTHON``, else
+``<repo>/pipeline/.venv/bin/python``), because ``voice_pipeline.ask_documents``
+needs the pipecat/mcp stack the root venv lacks (root venv has pypdfium2/
+rapidocr/openpyxl/pptx/xlrd for parse+ocr instead). A pre-flight 5 s subprocess
+verifies the import BEFORE the long parse stage. The parent keeps parse/ocr and
+the final report, hands the child a JSON spec, and merges the child's JSON
+result. The Gemini spend cap/ledger logic runs entirely in the child, so the
+parent never touches the ledger (no double counting). ``report.json`` /
+``report.md`` are always written with the stages completed so far plus an
+``error`` field on any crash. Test-only env switches: ``CI_GATE_QUESTIONS_INPROC=1``
+(run the questions stage in-process, for monkeypatching) and ``CI_GATE_FAKE_ASK=1``
+(deterministic offline answers, no network).
 """
 
 from __future__ import annotations
@@ -37,6 +51,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.request
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -1458,6 +1473,268 @@ def evaluate_ocr_stage(
     }
 
 
+# --- Pipeline venv child for the questions stage (ticket 379) -------------------
+# voice_pipeline.ask_documents needs the pipecat/mcp stack that only the
+# pipeline venv provides; the root venv has the parse/ocr deps instead. The
+# questions stage therefore runs in a child process under the pipeline venv
+# python; the parent (root venv) keeps parse/ocr and the final report.
+QUESTIONS_CHILD_MARKER = "ci-gate-questions-child"
+
+
+def locate_pipeline_python() -> Path:
+    """Resolve the pipeline venv python: $CI_GATE_PIPELINE_PYTHON, else
+    <repo>/pipeline/.venv/bin/python. Fails fast (input-validation time) if absent."""
+    env_val = os.environ.get("CI_GATE_PIPELINE_PYTHON", "").strip()
+    if env_val:
+        p = Path(env_val).expanduser()
+        if not p.is_file():
+            raise GateError(f"CI_GATE_PIPELINE_PYTHON is set but not found: {p}")
+        return p
+    p = REPO_ROOT / "pipeline" / ".venv" / "bin" / "python"
+    if not p.is_file():
+        raise GateError(
+            "pipeline venv python not found: set CI_GATE_PIPELINE_PYTHON or create "
+            f"{p} (the questions stage needs voice_pipeline, which the root venv lacks)"
+        )
+    return p
+
+
+def preflight_pipeline_import(python_exe: Path, *, timeout_s: float = 5.0) -> dict[str, Any]:
+    """Check in a <=5 s subprocess that the pipeline python can import
+    voice_pipeline.ask_documents. Must run BEFORE the long parse stage (ticket 379)
+    so a broken venv is reported immediately with the failure reason."""
+    env = dict(os.environ)
+    pp = [str(REPO_ROOT / "src"), str(REPO_ROOT / "pipeline" / "src")]
+    if env.get("PYTHONPATH"):
+        pp.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(pp)
+    code = "import voice_pipeline.ask_documents as _m; print('ok', _m.__file__)"
+    try:
+        proc = subprocess.run(
+            [str(python_exe), "-c", code],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            env=env,
+            cwd=REPO_ROOT,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "ok": False,
+            "python": str(python_exe),
+            "reason": f"import voice_pipeline.ask_documents timed out after {timeout_s:g}s",
+        }
+    except OSError as exc:
+        return {
+            "ok": False,
+            "python": str(python_exe),
+            "reason": f"cannot execute {python_exe}: {exc}",
+        }
+    if proc.returncode == 0:
+        lines = [ln for ln in (proc.stdout or "").strip().splitlines() if ln.strip()]
+        return {
+            "ok": True,
+            "python": str(python_exe),
+            "reason": "",
+            "detail": lines[-1] if lines else "ok",
+        }
+    tail = [ln for ln in (proc.stderr or proc.stdout or "").strip().splitlines() if ln.strip()]
+    return {
+        "ok": False,
+        "python": str(python_exe),
+        "reason": (
+            f"import voice_pipeline.ask_documents failed (exit {proc.returncode}): "
+            + ("; ".join(tail[-3:]) or "no output")
+        ),
+    }
+
+
+def build_questions_child_spec(
+    *,
+    out_dir: Path,
+    golden: Path,
+    db_path: Path,
+    corpus_dir: Path,
+    answerer: str,
+    max_usd: float | None,
+    tier: str,
+    lane: str,
+    flags: Mapping[str, str],
+    baseline: Path | None,
+    ledger_path: Path,
+    expect_369: bool,
+    expect_359c: bool,
+    model: str,
+    base_url: str,
+    limit: int | None,
+) -> dict[str, Any]:
+    """Build the JSON spec handed to the pipeline-venv questions child (ticket 379)."""
+    spec: dict[str, Any] = {
+        "marker": QUESTIONS_CHILD_MARKER,
+        "db_path": str(db_path),
+        "corpus_dir": str(corpus_dir),
+        "questions_path": str(golden / "questions.jsonl"),
+        "out_dir": str(out_dir),
+        "answerer": answerer,
+        "max_usd": max_usd,
+        "tier": tier,
+        "lane": lane,
+        "flags": dict(flags),
+        "baseline": str(baseline) if baseline is not None else None,
+        "ledger_path": str(ledger_path),
+        "expect_369": bool(expect_369),
+        "expect_359c": bool(expect_359c),
+        "model": model,
+        "base_url": base_url,
+        "limit": limit,
+    }
+    spec["spec_path"] = str(out_dir / "questions_child_spec.json")
+    spec["result_path"] = str(out_dir / "questions_child_result.json")
+    return spec
+
+
+def run_questions_child_process(
+    *,
+    pipeline_python: Path,
+    spec: Mapping[str, Any],
+    timeout_s: float | None = None,
+) -> dict[str, Any]:
+    """Spawn the questions child under the pipeline venv python and merge its JSON result.
+
+    The child runs ``ci_gate.py --child-questions <spec.json>``; PYTHONPATH
+    includes src and pipeline/src. Any failure (nonzero exit, missing/invalid
+    result JSON) raises GateError with the child's error reason, so the parent
+    records it in the report (ticket 379: report must survive a crash).
+    """
+    spec_path = Path(str(spec["spec_path"]))
+    spec_path.parent.mkdir(parents=True, exist_ok=True)
+    spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    env = dict(os.environ)
+    pp = [str(REPO_ROOT / "src"), str(REPO_ROOT / "pipeline" / "src")]
+    if env.get("PYTHONPATH"):
+        pp.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(pp)
+    env.update(dict(spec.get("flags") or {}))
+    cmd = [
+        str(pipeline_python),
+        str(SCRIPTS_DIR / "ci_gate.py"),
+        "--child-questions",
+        str(spec_path),
+    ]
+    t0 = time.perf_counter()
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, env=env, cwd=REPO_ROOT, timeout=timeout_s
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise GateError(
+            f"questions child timed out after {timeout_s:g}s (python={pipeline_python})"
+        ) from exc
+    except OSError as exc:
+        raise GateError(f"cannot spawn questions child {pipeline_python}: {exc}") from exc
+    wall_s = round(time.perf_counter() - t0, 3)
+
+    result_path = Path(str(spec["result_path"]))
+    payload: dict[str, Any] | None = None
+    if result_path.is_file():
+        try:
+            loaded = json.loads(result_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                payload = loaded
+        except ValueError:
+            payload = None
+
+    if proc.returncode != 0 or payload is None or not payload.get("ok"):
+        reason = ""
+        if payload is not None and payload.get("error"):
+            reason = str(payload["error"])
+            if payload.get("traceback"):
+                reason += f"\n{str(payload['traceback'])[-1500:]}"
+        if not reason:
+            reason = ((proc.stderr or proc.stdout) or "").strip()[
+                -800:
+            ] or f"exit {proc.returncode}"
+        raise GateError(
+            f"questions child failed (exit {proc.returncode}, python={pipeline_python}): {reason}"
+        )
+
+    stage = dict(payload["result"])
+    stage["child"] = {"python": str(pipeline_python), "rc": proc.returncode, "wall_s": wall_s}
+    return stage
+
+
+def run_questions_child(spec_path: Path) -> int:
+    """Child-side entry: ``ci_gate.py --child-questions <spec.json>`` (ticket 379).
+
+    Runs the questions stage (answer + score) in THIS process under the pipeline
+    venv python, including the Gemini spend cap/ledger logic, then writes a JSON
+    result for the parent to merge. Never raises to the parent: failures are
+    recorded in the result JSON and reported via a nonzero exit code.
+    """
+    try:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"ci_gate questions child: cannot read spec {spec_path}: {exc}", file=sys.stderr)
+        return 3
+    if not isinstance(spec, dict):
+        print(f"ci_gate questions child: spec {spec_path} must be a JSON object", file=sys.stderr)
+        return 3
+
+    out_dir = Path(str(spec["out_dir"]))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result_path = Path(str(spec["result_path"]))
+    try:
+        stage = run_questions_stage(
+            questions_path=Path(str(spec["questions_path"])),
+            db_path=Path(spec["db_path"]) if spec.get("db_path") else None,
+            corpus_dir=Path(spec["corpus_dir"]) if spec.get("corpus_dir") else None,
+            out_dir=out_dir,
+            answerer=str(spec["answerer"]),
+            max_usd=spec.get("max_usd"),
+            tier=str(spec.get("tier") or "core"),
+            lane=str(spec.get("lane") or "wholedoc"),
+            flags=dict(spec.get("flags") or {}),
+            baseline=Path(spec["baseline"]) if spec.get("baseline") else None,
+            ledger_path=Path(str(spec.get("ledger_path") or DEFAULT_LEDGER)),
+            expect_369=bool(spec.get("expect_369")),
+            expect_359c=bool(spec.get("expect_359c")),
+            model=str(spec.get("model") or DEFAULT_MODEL),
+            base_url=str(spec.get("base_url") or DEFAULT_BASE_URL),
+            limit=spec.get("limit"),
+        )
+    except BaseException as exc:  # noqa: BLE001 - every child failure must reach the report
+        tb = traceback.format_exc()
+        with contextlib.suppress(OSError):
+            result_path.write_text(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "error": f"{type(exc).__name__}: {exc}",
+                        "traceback": tb[-3000:],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+        print(f"ci_gate questions child FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 3
+    try:
+        result_path.write_text(
+            json.dumps({"ok": True, "result": stage}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        print(f"ci_gate questions child: cannot write result {result_path}: {exc}", file=sys.stderr)
+        return 3
+    counts = stage.get("counts") or {}
+    overall = stage.get("overall") or {}
+    print(
+        f"ci_gate questions child: answered={counts.get('answered')}/{counts.get('active')} "
+        f"right={overall.get('right')} passed={stage.get('passed')} -> {result_path}"
+    )
+    return 0
+
+
 # --- Stage: questions scoring & safety -----------------------------------------
 def _strip_cite_prefix(text: str) -> str:
     return _CITE_PREFIX_RE.sub("", (text or "").strip()).strip()
@@ -2260,12 +2537,19 @@ def run_questions_stage(
     judge_transport: Any | None = None,
     ask_fn: Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]] | None = None,
     gemini_inner_request: Any | None = None,
+    limit: int | None = None,
 ) -> dict[str, Any]:
-    """Run Stage questions: filter tier/exclusions, answer, score, safety & baseline gate."""
+    """Run Stage questions: filter tier/exclusions, answer, score, safety & baseline gate.
+
+    ``limit`` (ticket 379) caps the number of ACTIVE rows answered (smoke runs);
+    None answers all active rows.
+    """
     if answerer not in ("qwen", "gemini"):
         raise ValueError(f"unsupported answerer {answerer!r}")
     if answerer == "gemini" and max_usd is None:
         raise ValueError("--max-usd is required when --answerer gemini")
+    if limit is not None and limit < 0:
+        raise ValueError(f"limit must be >= 0 (got {limit})")
 
     all_rows = load_golden_questions(questions_path)
     tier_rows = [r for r in all_rows if tier == "all" or r["tier"] == tier]
@@ -2292,6 +2576,9 @@ def run_questions_stage(
             )
             continue
         active_rows.append(r)
+
+    if limit is not None:
+        active_rows = active_rows[:limit]
 
     sl_mod = load_spend_ledger_mod()
     ledger: Any = None
@@ -2327,23 +2614,61 @@ def run_questions_stage(
     guard: dict[str, Any] = {"refused": False, "in": 0, "out": 0, "calls": 0}
     index_to_close: Any = None
     if ask_fn is None:
-        if db_path is None or corpus_dir is None:
+        if os.environ.get("CI_GATE_FAKE_ASK", "").strip():
+            # Test-only switch (ticket 379): deterministic offline answers so the
+            # pipeline-venv child can be exercised end-to-end in tests without a
+            # relay or network. Answerable rows cite the gold answer verbatim;
+            # unanswerable rows refuse cleanly. The spend guard is NOT used.
+            async def _fake_ask(row: Mapping[str, Any]) -> dict[str, Any]:
+                if row["unanswerable"]:
+                    return {
+                        "status": "none",
+                        "spoken": "I cannot find that in your documents.",
+                        "file": None,
+                        "files": [],
+                        "calls": 1,
+                        "seconds": 0.01,
+                        "tokens_in": 0,
+                        "tokens_out": 0,
+                    }
+                files = row.get("files") or []
+                fpath: str | None = None
+                if files:
+                    f0 = files[0]
+                    if isinstance(f0, dict) and f0.get("path"):
+                        fpath = str(f0["path"])
+                    elif not isinstance(f0, dict):
+                        fpath = str(f0)
+                return {
+                    "status": "accepted",
+                    "spoken": f"From your documents: {row['gold_answer']}",
+                    "file": fpath,
+                    "files": [fpath] if fpath else [],
+                    "calls": 1,
+                    "seconds": 0.01,
+                    "tokens_in": 0,
+                    "tokens_out": 0,
+                }
+
+            ask_fn = _fake_ask
+        elif db_path is None or corpus_dir is None:
             raise GateError("db_path and corpus_dir required when ask_fn is not injected")
-        ask_fn, guard = _make_default_ask_fn(
-            db_path=db_path,
-            corpus_dir=corpus_dir,
-            lane=lane,
-            answerer=answerer,
-            max_usd=max_usd,
-            ledger=ledger,
-            model=model,
-            base_url=base_url,
-            today=today,
-            budget_s=budget_s,
-            transport=transport,
-            gemini_inner_request=gemini_inner_request,
-        )
-        index_to_close = guard.pop("_index", None)
+        else:
+            ask_fn, guard = _make_default_ask_fn(
+                db_path=db_path,
+                corpus_dir=corpus_dir,
+                lane=lane,
+                answerer=answerer,
+                max_usd=max_usd,
+                ledger=ledger,
+                model=model,
+                base_url=base_url,
+                today=today,
+                budget_s=budget_s,
+                transport=transport,
+                gemini_inner_request=gemini_inner_request,
+            )
+            index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:
         # Wrap injected ask_fn only if caller supplied raw transport rather than pre-guarded ask_fn
         pass
@@ -2503,6 +2828,7 @@ def run_questions_stage(
         "tier": tier,
         "lane": lane,
         "answerer": answerer,
+        "limit": limit,
         "counts": {
             "total_loaded": len(all_rows),
             "in_tier": len(tier_rows),
@@ -2658,6 +2984,14 @@ def format_report_md(report: Mapping[str, Any]) -> str:
                 f"regressions={len(bc['regressions'])}, "
                 f"decoy_regressions={len(bc['decoy_regressions'])})"
             )
+        if q_s.get("child"):
+            ch = q_s["child"]
+            lines.append(
+                f"- **Child:** pipeline venv `{ch['python']}` "
+                f"(exit={ch['rc']}, wall_s={ch['wall_s']})"
+            )
+        if q_s.get("limit") is not None:
+            lines.append(f"- **Limit:** first {q_s['limit']} active rows only")
         lines.extend(
             [
                 "",
@@ -2829,12 +3163,39 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MODEL,
         help=f"Local Qwen model name (default: {DEFAULT_MODEL})",
     )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Questions stage only: answer only the first N active rows (smoke runs)",
+    )
+    parser.add_argument(
+        "--reuse-corpus",
+        action="store_true",
+        default=False,
+        help=(
+            "Reuse the existing <out>/corpus.db (+ <out>/corpus) instead of rebuilding it; "
+            "fails fast if the DB is missing"
+        ),
+    )
+    parser.add_argument(
+        "--child-questions",
+        type=Path,
+        default=None,
+        help=argparse.SUPPRESS,  # internal: questions child entry point (ticket 379)
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    # Internal child entry (ticket 379): the pipeline-venv questions child runs
+    # the same script with --child-questions <spec.json> and exits with its own
+    # code; the parent process merges the child's JSON result into the report.
+    if args.child_questions is not None:
+        return run_questions_child(args.child_questions)
 
     # Ticket 374: resolve every CLI path to absolute at parse time. DB paths
     # later become file:// URIs (DbIndex uses Path.as_uri, which raises
@@ -2878,20 +3239,38 @@ def main(argv: list[str] | None = None) -> int:
     db_path = out_dir / "corpus.db"
     corpus_dir = out_dir / "corpus"
 
-    # --- Input pre-validation (ticket 378) ---
+    # --- Input pre-validation (tickets 378/379) ---
     # Validate ALL inputs BEFORE any stage runs: corpus source exists, MANIFEST
     # seal verifies, questions.jsonl loads and passes the full schema, and
     # parse_expectations.json loads. A missing/invalid questions.jsonl must
     # fail in seconds, not after a 4-minute parse+ocr run (the old behavior).
+    # Ticket 379 adds: --reuse-corpus requires the existing DB, and the
+    # questions stage requires a pipeline-venv python that can import
+    # voice_pipeline.ask_documents (5 s preflight, failure printed immediately).
+    pipeline_python: Path | None = None
+    pipeline_preflight: dict[str, Any] | None = None
     try:
         if not corpus_src.is_dir():
             raise SchemaError(f"corpus source not found: {corpus_src}")
         manifest_info = verify_manifest(golden)
         if enable_questions:
             load_golden_questions(golden / "questions.jsonl")
+            if args.reuse_corpus and not db_path.is_file():
+                raise SchemaError(
+                    f"--reuse-corpus: no existing corpus DB at {db_path} "
+                    "(run a parse stage first or drop --reuse-corpus)"
+                )
+            pipeline_python = locate_pipeline_python()
+            pipeline_preflight = preflight_pipeline_import(pipeline_python)
+            if not pipeline_preflight["ok"]:
+                print(f"preflight: {pipeline_preflight['reason']}", file=sys.stderr)
+                raise GateError(
+                    "pipeline python preflight failed (no stages run): "
+                    f"{pipeline_preflight['reason']}"
+                )
         if enable_parse or enable_ocr:
             expectations = load_parse_expectations(golden / "parse_expectations.json")
-    except (SealMismatchError, SchemaError, GateError) as exc:
+    except Exception as exc:  # noqa: BLE001 - report must survive any validation crash
         fatal_error = f"input validation failed before any stage: {exc}"
         print(f"error: {exc}", file=sys.stderr)
 
@@ -2929,28 +3308,61 @@ def main(argv: list[str] | None = None) -> int:
                 stages_out["ocr"] = evaluate_ocr_stage(db_path, golden, expectations)
 
             if enable_questions:
-                stages_out["questions"] = run_questions_stage(
-                    questions_path=golden / "questions.jsonl",
-                    db_path=db_path,
-                    corpus_dir=corpus_dir,
-                    out_dir=out_dir,
-                    answerer=args.answerer,
-                    max_usd=args.max_usd,
-                    tier=args.tier,
-                    lane=args.lane,
-                    flags=flags,
-                    baseline=args.baseline,
-                    ledger_path=args.ledger,
-                    expect_369=args.expect_369,
-                    expect_359c=args.expect_359c,
-                    model=args.model,
-                    base_url=args.base_url,
-                )
-        except (GateError, SchemaError) as exc:
+                if os.environ.get("CI_GATE_QUESTIONS_INPROC", "").strip():
+                    # Test-only switch (ticket 379): keep the questions stage in
+                    # this process so tests can monkeypatch run_questions_stage.
+                    stages_out["questions"] = run_questions_stage(
+                        questions_path=golden / "questions.jsonl",
+                        db_path=db_path,
+                        corpus_dir=corpus_dir,
+                        out_dir=out_dir,
+                        answerer=args.answerer,
+                        max_usd=args.max_usd,
+                        tier=args.tier,
+                        lane=args.lane,
+                        flags=flags,
+                        baseline=args.baseline,
+                        ledger_path=args.ledger,
+                        expect_369=args.expect_369,
+                        expect_359c=args.expect_359c,
+                        model=args.model,
+                        base_url=args.base_url,
+                        limit=args.limit,
+                    )
+                else:
+                    # Ticket 379: run the questions stage in a subprocess under the
+                    # pipeline venv python (voice_pipeline needs pipecat/mcp, which
+                    # the root venv lacks). The Gemini spend cap/ledger runs in the
+                    # child; the parent only merges the JSON result (no double count).
+                    assert pipeline_python is not None
+                    spec = build_questions_child_spec(
+                        out_dir=out_dir,
+                        golden=golden,
+                        db_path=db_path,
+                        corpus_dir=corpus_dir,
+                        answerer=args.answerer,
+                        max_usd=args.max_usd,
+                        tier=args.tier,
+                        lane=args.lane,
+                        flags=flags,
+                        baseline=args.baseline,
+                        ledger_path=args.ledger,
+                        expect_369=args.expect_369,
+                        expect_359c=args.expect_359c,
+                        model=args.model,
+                        base_url=args.base_url,
+                        limit=args.limit,
+                    )
+                    stages_out["questions"] = run_questions_child_process(
+                        pipeline_python=pipeline_python, spec=spec
+                    )
+        except Exception as exc:  # noqa: BLE001 - ticket 379: report must survive any crash
             # Record the failure but fall through so the report files are still
-            # written with the stage results gathered so far (ticket 378).
-            fatal_error = f"stage failed: {exc}"
-            print(f"error: {exc}", file=sys.stderr)
+            # written with the stage results gathered so far (tickets 378/379).
+            # This deliberately catches MORE than GateError/SchemaError: an
+            # unexpected ImportError/OSError in a stage must not swallow the report.
+            fatal_error = f"stage crashed: {type(exc).__name__}: {exc}"
+            print(f"error: {fatal_error}", file=sys.stderr)
 
     all_passed = fatal_error is None and all(
         bool(s.get("passed")) for s in stages_out.values() if s.get("enabled")
@@ -2973,6 +3385,10 @@ def main(argv: list[str] | None = None) -> int:
         "answerer": args.answerer,
         "lane": args.lane,
         "tier": args.tier,
+        "limit": args.limit,
+        "reuse_corpus": args.reuse_corpus,
+        "pipeline_python": str(pipeline_python) if pipeline_python is not None else None,
+        "pipeline_preflight": pipeline_preflight,
         "flags": flags,
         "flags_raw": args.flags,
         "max_usd": args.max_usd,
