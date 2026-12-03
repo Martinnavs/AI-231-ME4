@@ -10,6 +10,21 @@ Testing policy (owner, 2026-12-03): dev and testing use Qwen as the stand-in for
 
 Rules in force: sealed sets are run once per system version (`eval/multifile/final_set.jsonl` is the only set written blind of all results; rep40 and disjoint60 are soft dev sets now); every accuracy number is quoted with its right-file rate (`scripts/gate_report.py`); free Qwen runs first, paid runs capped (under $1 per experiment unless raised); Qwen at most 2 at once; push only on the owner's word; paid runs: ask first, give the estimate and the `--max-usd` cap.
 
+## 0. Status board (updated 2026-12-03, late afternoon)
+
+| Ticket | State | Notes |
+|---|---|---|
+| 349, 367 multi-file reader | **merged to `v2/main`** (flag `DOC_MULTIFILE`, default off) | Qwen dev: 12 of 16 answerable right (flag off 2), 0 wrong, decoys 2 of 2, tokens 0.96x the flag-off baseline, p50 3.2 s, max 7.3 s. Gemini promotion P2 pending. Arm B (tool loop) stays a negative record. |
+| 350 provider failover | **merged** | Offline-verified; live test is promotion P3 (about $0.02). Brain not covered. |
+| 360 per-file cards | **merged** (flag `DOC_CARDS_V2`, default off) | Qwen gate passed narrowly; promotion P1 (Gemini cards, about $0.55). |
+| 370 golden gate design (neon) | design done, **fixtures not materialized** (neon's sandbox could not write) | `docs/research/GOLDEN-SET-NEON-2026-12-03.md`. |
+| 372 fixtures builder (Qwen) | running | extras, parse expectations, OCR ground truth, gold_calc, verify_golden. |
+| golden question wave 1 (Sonnet, blind) | 24 rows written | `eval/golden/questions_wave1.jsonl`; verification is ticket 373 (Qwen, running). |
+| golden question wave 2 | waits for 372 | the strata that need the synthetic extras (OCR scans, charts, alt formats, extras aggregates, follow-ups, web, spoken noise). |
+| 371 CI gate runner (agy hydrogen) | running | built offline against the schemas. |
+| 368 intent parser, 366 loop, 357, 353, 355, 356, 359, 361 to 365, 369 | queued | order: 368 then 366; 369 readers independent. |
+| Promotions P1 to P4 | **waiting** | start after the CI gate and the golden fixtures exist (policy section 3). |
+
 ## 1. Done since the freeze (all on `v2/main` unless noted)
 
 | Ticket | What | Result | Where |
