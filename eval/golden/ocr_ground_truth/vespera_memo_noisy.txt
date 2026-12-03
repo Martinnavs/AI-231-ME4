@@ -1,0 +1,4 @@
+Vespera Lab - Internal Memo
+Cryo-vault target temperature: -78.5 C
+Alarm threshold: -71.0 C
+Backup generator run time: 48 hours
