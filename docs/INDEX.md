@@ -32,6 +32,7 @@ Start with **`HANDOFF.md`**. Everything else is linked from there; this is the f
 | `RAG-PI.md` | RAG on the Raspberry Pi (2026-11-19): the `pi-rag` group (rank-bm25, pypdf, openpyxl, python-pptx, lxml, defusedxml), all nine formats via direct readers, `scripts/pi_rag_check.py` and how to read it |
 | `RAG-PI-HANDOFF.md` | Raspberry Pi test handoff (2026-11-20): hypotheses, install, caveats, a 10-step test plan with exact commands, x86 reference numbers and a report format |
 | `RAG-EXPERIMENTS.md` | RAG experiment log E1-E12 (2026-11-18..20): protocol, every measurement with numbers and conclusions, open hypotheses; reference per-query results in `rag-reference/` |
+| `TICKET-QUEUE-2026-12-03.md` | The single list of done, queued and parked tickets since the freeze, with the owner decisions needed |
 | `RAG-PRACTICES-VS-ME4-2026-12-03.md` | Common RAG advice (relevance floor, metadata, chunking, hybrid, HyDE, conversion evals) checked against what ME4 has already done, with the five things worth taking |
 | `ME4-SPEC.md` | The ME4 specification as given (verbatim), requirement-by-requirement status (R1-R10), critic-driven latency work and the ranked gaps for the day of checking |
 | `ME4-NEXT-PLAN.md` | Work-package plan for ME4 (WP0-WP11): zip ingestion, cold start, documents-first multi-quote answers, act-then-critique (OnIt-style) validation, tables, tokenizer, formats; owner decisions and the day-of dry run |

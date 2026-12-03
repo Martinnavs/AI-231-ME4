@@ -1,0 +1,59 @@
+# ME4 ticket queue (2026-12-03)
+
+Single source of truth for what is done, what is queued and what is parked. Canonical branch: `v2/main`. The frozen release (`1421c7c`, tag `me4-rc-2026-11-27`) is the fallback and changes only for crash-class fixes. All new work and every evaluation runs on `v2/main`.
+
+Rules in force: sealed sets are run once per system version (`eval/multifile/final_set.jsonl` is the only set written blind of all results; rep40 and disjoint60 are soft dev sets now); every accuracy number is quoted with its right-file rate (`scripts/gate_report.py`); free Qwen runs first, paid runs capped (under $1 per experiment unless raised); Qwen at most 2 at once; push only on the owner's word.
+
+## 1. Done since the freeze (all on `v2/main` unless noted)
+
+| Ticket | What | Result | Where |
+|---|---|---|---|
+| 320-334 | Wholedoc reader, score-clean, baselines, Gemini backend | Wholedoc ties legacy on the sealed sets; more reckless on disjoint60 | in the base |
+| 335 | Bounded second look in the reader | Negative | `exp/h335`, not merged |
+| 336 | Vision OCR backend at ingest | Flat on the benchmark; optional scan-only backend | `exp/h336`, not merged (decision open) |
+| 337 | Error taxonomy of 25 right-file failures | 7 truly chart/figure; about a quarter is measurement noise | merged |
+| 338 | Retrieval-only routing eval harness | Done | merged |
+| 339 | Lexical routing v2 (length, fuzzy, title) | Unsealed100 R@1 0.91 to 0.95; dev gate missed; default off | merged |
+| 340 | Scorer rules for wrapped values | Done | merged |
+| 341 | Qwen verification of the 24 blind multi-file rows | 24 of 24 OK | merged |
+| 342 | Qwen check of the revised web rows' folder halves | 17 of 17 OK | merged |
+| 343 | Hydrogen judge of the web halves | 8 OK, 9 FIX, applied | merged |
+| 344 | Relevance floor sweep | Negative: retrieval scores cannot separate decoys; candidate rule off | merged |
+| 345 | Query expansion / HyDE for routing | Negative (12 of 12 configs); eval flags kept | merged |
+| 346 | Hydrogen research: lighter alternatives to ColBERT | No local neural arm before the demo; static embeddings the only fit | merged (doc) |
+| 347 | Qwen deep-research baseline (6 questions, web reachable) | 6 of 6 pass the rubric on a read-through, 300 to 500 s each | merged (file) |
+| 348 | Qwen verification of the 18-row multi-file dev set | 18 of 18 OK | merged |
+| baselines | Docs-only multi-file baselines (Gemini) | Legacy 2 of 14, v2 wholedoc 0 of 14, both refuse 4 of 4 decoys | `docs/MMLONGDOC-BENCH.md` |
+
+Nothing is running now. Every Qwen run has finished.
+
+## 2. Queue (in order)
+
+| # | Ticket | What | Depends on | Cost | Done when |
+|---|---|---|---|---|---|
+| 1 | 349 | **Multi-file on v2**, two arms behind flags. Arm A: 2 to 3 file reader context when the question names two things, and computed answers accepted when each cited quote verifies. Arm B: a bounded tool loop (find files, read values, calculator, 2 to 3 steps). Tune on `eval/multifile_dev` (18 rows), then run the sealed set once per arm. | dev set verified (done) | Qwen free for tuning; Gemini under $1 for the sealed run | 14 answerable sealed rows: at least 7 right, no decoy answered, p95 latency recorded |
+| 2 | 350 | **Provider failover**: on Gemini 402 or 5xx, retry the same call on OpenRouter `google/gemini-3.1-flash-lite`, behind a flag on v2. A crash-class copy for the release branch only if the owner decides the frozen build ships. | owner approval for the release-branch copy | 2 to 4 h | With the Gemini key broken, a document, a web and a plain question each still answer |
+| 3 | 351 | **Full-agent run of the 17 web, compound and deep-research blind rows** on v2 with Gemini and live web, rubric graded. Compare with the Qwen baseline (ticket 347). | none; do before and after ticket 349 | under $1, capped | Rubric scores for 17 rows; latency per row |
+| 4 | 352 | **Spoken-form and empty-answer fixes**: the empty "As per file:" answer (mf-020), URLs and file extensions read aloud, honest miss wording that names the documents, the `[OCR]` title bug (`file_cards.py:141`). | none | 2 to 4 h, free | The 35 blind rows plus the Pi rehearsal list read naturally; no empty answer |
+| 5 | 353 | **Answer-side abstention** for decoys (since retrieval-score floors failed): evaluate a cheap verifier on the answer (required second quote, or the sufficiency verdict) against decoy rows. | ticket 349 | free, then capped | Decoys refused with at most 1 answerable lost, on dev; sealed set once |
+| 6 | 354 | **Conversion-fidelity score per file type**: a reader answers verified questions from the converted text alone (csv, xlsx, xls, docx, pptx, html, md, pdf). | none | free (Qwen) | A table of right/wrong per format; the worst format named |
+| 7 | 355 | **Wide-csv chunking check** on the stand-in sheets (row label kept with each row). | none | free | Spreadsheet rows keep their headers; sheet_math rows unchanged or better |
+| 8 | 356 | **Free retrieval probes** from the ColBERT research: FTS5 `porter` tokenizer paired test, and a 40-line static-embedding plus FTS5 RRF probe on the 112-row external set and unsealed100. | none | free | Paired result with counts; adopt only if at least 4 of ColBERT's 6 gains are recovered |
+| 9 | owner | **Pi rehearsal with the real 509-file zip**, about 25 spoken questions, on v2: ingest time and memory at full size, p95 latency, confident wrong answers. | tickets 350 and 352 help | half a day, under $1 | No crash, p95 first answer at most 6 s, at most 1 confident wrong answer |
+| 10 | 357 | **Evaluate the left-out branches on v2**: ticket 277 compute-plan (`exp/mmld-answering`), the vision-OCR backend (336), the OCR S-1 commit review. | owner decision | free to start | Keep or drop each, with numbers |
+| 11 | 358 | **Housekeeping**: diagnose the 13 pre-existing failing tests (6 pipeline, 7 root), `bench_mmlongdoc_wholedoc.py:436` truncation bug, harness bucket table missing R-noisy/R-typeform, `up.sh` quoting, Pi firewall rule, stash and worktree cleanup. | none | free | Suites green or each failure documented |
+
+## 3. Parked (owner side or deferred)
+
+- Pi stuff: the 509-file ingest, S-3 hardware bench, Pi disk cleanup, live rehearsal, the professor question about OCR off the Pi.
+- OCR service S-4 and S-5 (deferred); OCR close-out scope: local Tesseract and RapidOCR stays as the offline fallback, vision backend optional and scan-only, PowerPoint `shape.has_chart` extractor.
+- Paid retrieval layers: LLM file cards v2 (about $0.03 per 25 files), hosted embeddings plus RRF, margin-gated card router. Only after tickets 349 to 353.
+- Real-Gemini tuned-lane run on the full disjoint60 (about $0.70): low value now that it is a soft set.
+- Hydrogen answerer test (30-row slice about $2): parked.
+
+## 4. Decisions needed from the owner
+
+1. Which build ships on demo day: frozen, or v2 once ticket 349 and the rehearsal pass?
+2. May the failover (ticket 350) also go on the release branch as a crash-class fix?
+3. Evaluate or drop the ticket 277 branch and the vision-OCR backend (ticket 357)?
+4. Raise the per-experiment spend cap above $1 for the sealed runs of ticket 349?
