@@ -63,7 +63,7 @@ End-to-end promotion and CI gate over `eval/golden/` for local document parsing 
 4. **Stage `parse`:**
    - Ingests `<out>/corpus` into `<out>/corpus.db` with OCR enabled.
    - Verifies per-file `status`, `min_chunks`, and `must_contain` against `parse_expectations.json` (plus `ignored_junk` absence and expected `unreadable` handling).
-   - Verifies warm re-ingest determinism (chunk-for-chunk equality) and interrupted-OCR resumability.
+   - Verifies warm re-ingest determinism and interrupted-OCR resumability. The warm check compares per-file chunk content (id, text, chunk_sha256, page, converter, ocr_confidence) in within-file order plus the files table and file_cards; the absolute `ord` value is a renumbered position index (a cold build appends a file's OCR chunks after all text chunks, a warm rebuild keeps them in the file's block) and is intentionally not compared (ticket 374).
    - Files tagged `needs_369` or `needs_359c` are reported separately unless `--expect-369` / `--expect-359c` is set.
 5. **Stage `ocr`:**
    - RapidOCR is mandatory; Tesseract is conditional (`SKIPPED (binary absent)` when missing).

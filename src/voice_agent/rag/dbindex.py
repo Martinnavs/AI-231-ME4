@@ -617,13 +617,18 @@ class DbIndex:
 
     def __init__(
         self,
-        db: Path,
+        db: Path | str,
         *,
         raw_root: Path | None = None,
         route_v2: bool | str | None = None,
         cards_v2: bool | str | Path | float | None = None,
         cards_weight: float | None = None,
     ) -> None:
+        # Ticket 374: accept relative DB paths — the path is later turned into
+        # a file:// URI (Path.as_uri raises ValueError for relative paths).
+        db = Path(db)
+        if not db.is_absolute():
+            db = db.resolve()
         self.folder = db.parent
         self._raw_root = raw_root
         #: v2 routing switches (ticket 339); empty = today's behaviour.
@@ -634,7 +639,6 @@ class DbIndex:
         self._cards_v2: dict[str, frozenset[str]] | None = None
         self._cards_v2_weight = 1.0
         self._cards_v2_source: str | None = None
-        db = Path(db)
         fts_db = db.with_name(db.name + ".fts")
 
         if not db.exists():
@@ -1970,7 +1974,11 @@ class DbIndex:
             self._fts.close()
 
     @staticmethod
-    def _read_meta(db: Path) -> dict[str, str]:
+    def _read_meta(db: Path | str) -> dict[str, str]:
+        # Ticket 374: relative paths cannot be expressed as file URIs.
+        db = Path(db)
+        if not db.is_absolute():
+            db = db.resolve()
         uri = db.as_uri() + "?mode=ro"
         conn = sqlite3.connect(uri, uri=True)
         try:

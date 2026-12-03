@@ -772,16 +772,35 @@ def run_ingest_subprocess(
     }
 
 
+# Content columns compared across a warm re-ingest (ticket 374): chunk_id,
+# text (and its chunk_sha256), page, converter, ocr_confidence. Absolute `ord`
+# is deliberately excluded — see compare_db_snapshots.
+_CHUNK_SNAP_COLS = (
+    "chunk_id",
+    "rel_key",
+    "ord",
+    "page",
+    "converter",
+    "chunk_sha256",
+    "text",
+    "ocr_confidence",
+)
+
+
 def snapshot_db_state(db_path: Path) -> dict[str, Any]:
-    """Capture deterministic snapshot of files, chunks, and file_cards for warm re-ingest checks."""
+    """Capture a snapshot of files, chunks, and file_cards for warm re-ingest checks.
+
+    Chunk rows carry the stable content columns (see ``_CHUNK_SNAP_COLS``) and
+    are ordered by (rel_key, ord, chunk_id) so each file's list is in
+    within-file ord order (ticket 374).
+    """
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         files = conn.execute(
             "SELECT rel_key, status, COALESCE(n_chunks, 0) FROM files ORDER BY rel_key"
         ).fetchall()
         chunks = conn.execute(
-            "SELECT chunk_id, rel_key, ord, chunk_sha256, ocr_confidence "
-            "FROM chunk_data ORDER BY rel_key, ord, chunk_id"
+            f"SELECT {', '.join(_CHUNK_SNAP_COLS)} FROM chunk_data ORDER BY rel_key, ord, chunk_id"
         ).fetchall()
         cards = conn.execute(
             "SELECT rel_key, card_text FROM file_cards ORDER BY rel_key"
@@ -789,6 +808,64 @@ def snapshot_db_state(db_path: Path) -> dict[str, Any]:
     finally:
         conn.close()
     return {"files": files, "chunks": chunks, "cards": cards}
+
+
+def _chunk_content_by_file(rows: list[tuple]) -> dict[str, list[tuple]]:
+    """Map rel_key -> (chunk_id, page, converter, chunk_sha256, text,
+    ocr_confidence) tuples, preserving within-file ord order."""
+    by_file: dict[str, list[tuple]] = {}
+    for chunk_id, rel_key, _ord, page, converter, c_sha, text, conf in rows:
+        by_file.setdefault(rel_key, []).append((chunk_id, page, converter, c_sha, text, conf))
+    return by_file
+
+
+def _brief(value: Any, limit: int = 120) -> str:
+    s = str(value)
+    return s if len(s) <= limit else s[: limit - 3] + "..."
+
+
+def compare_db_snapshots(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """Compare two ``snapshot_db_state`` dicts; return a list of diff messages.
+
+    Ticket 374: a warm re-ingest must be a content no-op, but it is *not*
+    required to reproduce the absolute ``ord`` values. Ingest renumbers
+    ``ord`` on every pass, and a cold build appends a file's OCR chunks after
+    every file's text chunks while a warm rebuild re-inserts each file's stored
+    chunks (text followed by its OCR chunks) in folder-walk order — so the
+    global ord layout legitimately differs between the two. The check therefore
+    compares per-file chunk content (chunk_id, page, converter, chunk_sha256,
+    text, ocr_confidence) in within-file ord order, plus chunk row counts, the
+    files table, and file_cards.
+    """
+    diffs: list[str] = []
+    if before["files"] != after["files"]:
+        diffs.append(f"files table changed ({len(before['files'])} vs {len(after['files'])})")
+
+    n_b, n_a = len(before["chunks"]), len(after["chunks"])
+    if n_b != n_a:
+        diffs.append(f"chunk_data changed ({n_b} vs {n_a} rows)")
+
+    content_b = _chunk_content_by_file(before["chunks"])
+    content_a = _chunk_content_by_file(after["chunks"])
+    bad_files = sorted(
+        rk for rk in set(content_b) | set(content_a) if content_b.get(rk) != content_a.get(rk)
+    )
+    for rk in bad_files[:5]:
+        b, a = content_b.get(rk, []), content_a.get(rk, [])
+        msg = f"chunk_data content changed for {rk!r} ({len(b)} vs {len(a)} chunks)"
+        for i in range(max(len(b), len(a))):
+            eb = b[i] if i < len(b) else None
+            ea = a[i] if i < len(a) else None
+            if eb != ea:
+                msg += f"; first diff at position {i}: {_brief(eb)} -> {_brief(ea)}"
+                break
+        diffs.append(msg)
+    if len(bad_files) > 5:
+        diffs.append(f"... {len(bad_files) - 5} more files with changed chunk content")
+
+    if before["cards"] != after["cards"]:
+        diffs.append("file_cards changed on warm re-ingest")
+    return diffs
 
 
 def verify_warm_reingest(
@@ -800,7 +877,7 @@ def verify_warm_reingest(
     ocr_deadline_min: float = 15.0,
     flags: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run warm re-ingest and assert chunk-for-chunk, file-for-file equality."""
+    """Run warm re-ingest and assert per-file chunk-content equality (ticket 374)."""
     before = snapshot_db_state(db_path)
     run_info = run_ingest_subprocess(
         corpus_dir,
@@ -811,13 +888,7 @@ def verify_warm_reingest(
         flags=flags,
     )
     after = snapshot_db_state(db_path)
-    diffs: list[str] = []
-    if before["files"] != after["files"]:
-        diffs.append(f"files table changed ({len(before['files'])} vs {len(after['files'])})")
-    if before["chunks"] != after["chunks"]:
-        diffs.append(f"chunk_data changed ({len(before['chunks'])} vs {len(after['chunks'])} rows)")
-    if before["cards"] != after["cards"]:
-        diffs.append("file_cards changed on warm re-ingest")
+    diffs = compare_db_snapshots(before, after)
     return {
         "passed": len(diffs) == 0,
         "wall_s": run_info["wall_s"],
@@ -2755,6 +2826,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    # Ticket 374: resolve every CLI path to absolute at parse time. DB paths
+    # later become file:// URIs (DbIndex uses Path.as_uri, which raises
+    # ValueError for relative paths), and ingest subprocesses run with
+    # cwd=REPO_ROOT, so a relative --out would otherwise mean different
+    # locations in the parent process versus its children.
+    for _attr in ("out", "golden", "corpus_src", "baseline", "ledger"):
+        _val = getattr(args, _attr)
+        if _val is not None and not Path(_val).is_absolute():
+            setattr(args, _attr, Path(_val).resolve())
 
     # Validate --answerer gemini requires --max-usd BEFORE any call or work
     if args.answerer == "gemini" and args.max_usd is None:

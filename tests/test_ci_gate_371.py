@@ -474,6 +474,149 @@ def test_parse_stage_real_ingest_tiny_corpus(tmp_path: Path) -> None:
     assert res["ignored_junk_ok"] == 1
 
 
+def test_warm_reingest_ignores_global_ord_relayout(tmp_path: Path) -> None:
+    """Ticket 374: identical per-file chunk content must pass the warm check
+    even when the absolute `ord` layout differs (cold builds append a file's
+    OCR chunks after all text chunks; a warm rebuild keeps them inside the
+    file's block)."""
+    # Cold layout: alpha c1(0) c2(1), memo c3(2), then alpha's OCR chunk c4(3)
+    # appended at the end of the table.
+    cold_db = tmp_path / "cold.db"
+    _create_fake_ingest_db(
+        cold_db,
+        files_rows=[("alpha.txt", "ok", "", 3), ("extra/scans/memo.txt", "ok", "", 1)],
+        chunk_rows=[
+            ("alpha.txt#0", "alpha.txt", 0, "alpha one", 1),
+            ("alpha.txt#1", "alpha.txt", 1, "alpha two", 1),
+            ("extra/scans/memo.txt#0", "extra/scans/memo.txt", 2, "memo text", 1),
+            ("alpha.txt#ocr-abc12345-0", "alpha.txt", 3, "alpha ocr page", 2),
+        ],
+    )
+    # Warm layout: same content, OCR chunk re-inserted inside alpha's block.
+    warm_db = tmp_path / "warm.db"
+    _create_fake_ingest_db(
+        warm_db,
+        files_rows=[("alpha.txt", "ok", "", 3), ("extra/scans/memo.txt", "ok", "", 1)],
+        chunk_rows=[
+            ("alpha.txt#0", "alpha.txt", 0, "alpha one", 1),
+            ("alpha.txt#1", "alpha.txt", 1, "alpha two", 1),
+            ("alpha.txt#ocr-abc12345-0", "alpha.txt", 2, "alpha ocr page", 2),
+            ("extra/scans/memo.txt#0", "extra/scans/memo.txt", 3, "memo text", 1),
+        ],
+    )
+    before = cg.snapshot_db_state(cold_db)
+    after = cg.snapshot_db_state(warm_db)
+    assert cg.compare_db_snapshots(before, after) == []
+
+
+def test_warm_reingest_detects_content_and_count_changes(tmp_path: Path) -> None:
+    """Ticket 374: the warm check must still fail on real content changes."""
+    good_db = tmp_path / "good.db"
+    _create_fake_ingest_db(
+        good_db,
+        files_rows=[("alpha.txt", "ok", "", 2)],
+        chunk_rows=[
+            ("alpha.txt#0", "alpha.txt", 0, "alpha one", 1),
+            ("alpha.txt#1", "alpha.txt", 1, "alpha two", 1),
+        ],
+    )
+    before = cg.snapshot_db_state(good_db)
+
+    # text changed -> per-file content diff naming the file
+    bad_text_db = tmp_path / "bad_text.db"
+    _create_fake_ingest_db(
+        bad_text_db,
+        files_rows=[("alpha.txt", "ok", "", 2)],
+        chunk_rows=[
+            ("alpha.txt#0", "alpha.txt", 0, "alpha one", 1),
+            ("alpha.txt#1", "alpha.txt", 1, "alpha CHANGED", 1),
+        ],
+    )
+    diffs = cg.compare_db_snapshots(before, cg.snapshot_db_state(bad_text_db))
+    assert any("chunk_data content changed for 'alpha.txt'" in d for d in diffs)
+    assert any("alpha CHANGED" in d for d in diffs)
+
+    # within-file order changed -> diff
+    bad_order_db = tmp_path / "bad_order.db"
+    _create_fake_ingest_db(
+        bad_order_db,
+        files_rows=[("alpha.txt", "ok", "", 2)],
+        chunk_rows=[
+            ("alpha.txt#1", "alpha.txt", 0, "alpha two", 1),
+            ("alpha.txt#0", "alpha.txt", 1, "alpha one", 1),
+        ],
+    )
+    assert cg.compare_db_snapshots(before, cg.snapshot_db_state(bad_order_db)) != []
+
+    # row count changed -> diff naming both counts
+    bad_count_db = tmp_path / "bad_count.db"
+    _create_fake_ingest_db(
+        bad_count_db,
+        files_rows=[("alpha.txt", "ok", "", 1)],
+        chunk_rows=[("alpha.txt#0", "alpha.txt", 0, "alpha one", 1)],
+    )
+    diffs = cg.compare_db_snapshots(before, cg.snapshot_db_state(bad_count_db))
+    assert any("chunk_data changed (2 vs 1 rows)" in d for d in diffs)
+
+    # files table changed -> diff
+    bad_files_db = tmp_path / "bad_files.db"
+    _create_fake_ingest_db(
+        bad_files_db,
+        files_rows=[("alpha.txt", "ok", "", 99)],
+        chunk_rows=[
+            ("alpha.txt#0", "alpha.txt", 0, "alpha one", 1),
+            ("alpha.txt#1", "alpha.txt", 1, "alpha two", 1),
+        ],
+    )
+    diffs = cg.compare_db_snapshots(before, cg.snapshot_db_state(bad_files_db))
+    assert any("files table changed" in d for d in diffs)
+
+    # file_cards changed -> diff
+    conn = sqlite3.connect(bad_files_db)
+    try:
+        conn.execute("UPDATE file_cards SET card_text = ? WHERE rel_key = 'alpha.txt'", ("{}",))
+        conn.commit()
+    finally:
+        conn.close()
+    diffs = cg.compare_db_snapshots(before, cg.snapshot_db_state(bad_files_db))
+    assert any("file_cards changed" in d for d in diffs)
+
+
+def test_main_relative_out_parse_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Ticket 374: ``--out`` as a relative path must run the full parse stage.
+
+    Before the fix this crashed with
+    ``ValueError: relative path can't be expressed as a file URI`` (DbIndex
+    as_uri) once the interrupted-OCR resume check opened the relative DB path.
+    """
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    rc = cg.main(
+        [
+            "--stage",
+            "parse",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            "rel_out_374",
+            "--pi-limits",
+            "off",
+        ]
+    )
+    assert rc == 0, capsys.readouterr().err
+    out_dir = tmp_path / "rel_out_374"
+    assert (out_dir / "report.json").is_file()
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    parse_s = rep["stages"]["parse"]
+    assert parse_s["passed"] is True
+    assert parse_s["warm_reingest"]["passed"] is True
+    assert parse_s["ocr_resume"]["passed"] is True
+
+
 # --- 6. Stage ocr (CER-F, CER-UF, number recall, no-text pages) ----------------
 def test_ocr_stage_cer_f_cer_uf_ceilings_and_failures(tmp_path: Path) -> None:
     golden = tmp_path / "golden"

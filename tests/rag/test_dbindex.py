@@ -433,3 +433,24 @@ class TestOverview:
             assert len(dbi.enumerate_files("zephyr", limit=2)) == 2
         finally:
             dbi.close()
+
+
+def test_dbindex_relative_db_path(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ticket 374: DbIndex and _read_meta accept relative DB paths.
+
+    Before the fix, a relative path hit ``Path.as_uri()`` and raised
+    ``ValueError: relative path can't be expressed as a file URI``.
+    """
+    monkeypatch.chdir(db.parent)
+    meta = DbIndex._read_meta("test.db")
+    assert meta.get("complete") == "1"
+
+    dbi = DbIndex("test.db")
+    try:
+        assert dbi.folder == db.parent
+        assert (dbi.folder / "test.db").is_file()
+        hits = dbi.search("widget", k=2)
+        assert hits, "relative-path index should serve searches"
+        assert all(h["source"] == "data.csv" for h in hits)
+    finally:
+        dbi.close()
