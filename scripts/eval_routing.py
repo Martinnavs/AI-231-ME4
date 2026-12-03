@@ -43,6 +43,20 @@ Ticket 339: ``--route SPEC`` passes a v2 routing switch spec to ``DbIndex``
 exact ticket 338 ranking). The active switches are recorded in the run JSON
 under ``route_v2``.
 
+Ticket 345: ``--query-rewrite JSONL --rewrite-mode M --rewrite-variant V``
+scores a precomputed model rewrite of each question instead of (or alongside)
+the original query. The JSONL is a cache file written by
+scripts/gen_query_rewrites.py (one line per id + variant: id, question,
+variant, rewrite, tokens). Modes: ``original`` (default, exactly today's
+behaviour - the rewrite file is ignored), ``rewrite`` (the rewrite text as
+the whole query), ``concat`` (question + space + rewrite), ``rrf`` (reciprocal
+rank fusion, k=60, of the original query's top-10 file ranking and the
+rewrite's top-10 file ranking). A row with no rewrite line (or an empty
+rewrite) falls back to the original query in every mode. The mode, variant,
+file and the used/fallback row counts are recorded in the run JSON under
+``rewrite``. The rewrite is always truncated to QUERY_MAX_CHARS, the same cap
+the original question gets.
+
 The sealed sets (disjoint60, rep40) are OBSERVATION ONLY: their sha256 seal
 is verified first (refused on mismatch, the ticket 330 convention), the
 banner "SEALED SET - observation only, do not tune on it" is printed, and
@@ -97,6 +111,50 @@ K_VALUES = (1, 3, 5, 10)
 SEALED_BANNER = "SEALED SET - observation only, do not tune on it"
 DEFAULT_OUT_DIR = REPO_ROOT / "out" / "routing"
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+
+# --- ticket 345: query rewrites (HyDE / keyword expansion) -----------------------
+#: RRF constant: score(doc) = sum over lists of 1 / (k + rank), rank 1-based.
+RRF_K = 60
+REWRITE_MODES = ("original", "rewrite", "concat", "rrf")
+REWRITE_VARIANTS = ("hyde", "terms")
+
+
+def load_rewrites(path: Path, variant: str) -> dict[str, str]:
+    """id -> rewrite text for one variant of a cache file
+    (scripts/gen_query_rewrites.py output); lines of other variants are
+    skipped, a missing/empty rewrite keeps the id out of the map (that row
+    falls back to the original query)."""
+    out: dict[str, str] = {}
+    for r in load_jsonl_rows(path):
+        rid = str(r.get("id") or "").strip()
+        if not rid:
+            raise RuntimeError(f"{path}: a rewrite line is missing id")
+        if str(r.get("variant") or "").strip() != variant:
+            continue
+        rw = str(r.get("rewrite") or "").strip()
+        if rw:
+            out[rid] = rw
+    return out
+
+
+def rrf_fuse(a: list[str], b: list[str], *, k: int = RRF_K, n: int = TOP_N_FILES) -> list[str]:
+    """Reciprocal rank fusion (k=60) of two file lists (best-first, 1-based
+    ranks): score(f) = sum over the lists of 1/(k + rank_of_f) (a file absent
+    from a list contributes 0 there). Deterministic: ties break on the
+    rel_key; the best ``n`` files are returned."""
+    score: dict[str, float] = {}
+    for lst in (a, b):
+        for i, rk in enumerate(lst):
+            score[rk] = score.get(rk, 0.0) + 1.0 / (k + i + 1)
+    return [rk for rk, _ in sorted(score.items(), key=lambda p: (-p[1], p[0]))[:n]]
+
+
+def rank_gold_query(index: Any, row: EvalRow, query: str) -> tuple[int | None, list[str]]:
+    """``rank_gold`` for an explicit query (ticket 345 rewrite modes): the
+    gold file's rank (1-based) in the query's top-10 file ranking, or None."""
+    ranked = index.rank_files(query[:QUERY_MAX_CHARS], n_files=TOP_N_FILES)
+    top = [rk for rk, _ in ranked]
+    return next((i + 1 for i, rk in enumerate(top) if Path(rk).name == row.gold_file), None), top
 
 
 @dataclass(frozen=True)
@@ -342,7 +400,15 @@ def bucket_metrics(rows: tuple[EvalRow, ...], ranks_by_id: dict[str, int | None]
     return out
 
 
-def run(resolved: ResolvedSet, route_v2: bool | str | None = None) -> dict[str, Any]:
+def run(
+    resolved: ResolvedSet,
+    route_v2: bool | str | None = None,
+    rewrite: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """One measurement pass. ``rewrite`` (ticket 345, None = off) carries
+    ``mode`` (original|rewrite|concat|rrf), ``variant`` (hyde|terms), ``file``
+    (the cache path, recorded only) and ``map`` (id -> rewrite text); the
+    original mode never reads the map."""
     if resolved.sealed:
         print(SEALED_BANNER, flush=True)
     # ticket 339: the v2 switches are only forwarded when explicitly given, so
@@ -351,11 +417,48 @@ def run(resolved: ResolvedSet, route_v2: bool | str | None = None) -> dict[str, 
         index = DbIndex(resolved.db, raw_root=resolved.raw_root, route_v2=route_v2)
     else:
         index = DbIndex(resolved.db, raw_root=resolved.raw_root)
+    mode = str(rewrite.get("mode") or "original") if rewrite else "original"
+    rmap: dict[str, str] = dict(rewrite.get("map") or {}) if rewrite else {}
     try:
         active = sorted(getattr(index, "route_v2", frozenset()))
         per: list[dict[str, Any]] = []
+        n_used = n_fallback = 0
         for row in resolved.rows:
-            rank, top = rank_gold(index, row)
+            if mode == "original":
+                rank, top = rank_gold(index, row)
+            elif mode == "rewrite":
+                rw = rmap.get(row.id)
+                if rw is None:
+                    n_fallback += 1
+                    rank, top = rank_gold(index, row)
+                else:
+                    n_used += 1
+                    rank, top = rank_gold_query(index, row, rw)
+            elif mode == "concat":
+                rw = rmap.get(row.id)
+                if rw is None:
+                    n_fallback += 1
+                    rank, top = rank_gold(index, row)
+                else:
+                    n_used += 1
+                    rank, top = rank_gold_query(index, row, f"{row.question} {rw}")
+            elif mode == "rrf":
+                rw = rmap.get(row.id)
+                orig = row.question[:QUERY_MAX_CHARS]
+                top_orig = [rk for rk, _ in index.rank_files(orig, n_files=TOP_N_FILES)]
+                if rw is None:
+                    n_fallback += 1
+                    top = top_orig
+                else:
+                    n_used += 1
+                    rwq = rw[:QUERY_MAX_CHARS]
+                    top_rw = [rk for rk, _ in index.rank_files(rwq, n_files=TOP_N_FILES)]
+                    top = rrf_fuse(top_orig, top_rw)
+                rank = next(
+                    (i + 1 for i, rk in enumerate(top) if Path(rk).name == row.gold_file), None
+                )
+            else:
+                raise RuntimeError(f"unknown rewrite mode {mode!r}")
             entry: dict[str, Any] = {
                 "id": row.id,
                 "gold_file": row.gold_file,
@@ -364,10 +467,12 @@ def run(resolved: ResolvedSet, route_v2: bool | str | None = None) -> dict[str, 
             }
             if row.routability is not None:
                 entry["routability"] = row.routability
+            if mode != "original":
+                entry["rewrite"] = "fallback" if rmap.get(row.id) is None else "used"
             per.append(entry)
     finally:
         index.close()
-    return {
+    payload: dict[str, Any] = {
         "ticket": 338,
         "set": resolved.name,
         "sealed": resolved.sealed,
@@ -381,6 +486,15 @@ def run(resolved: ResolvedSet, route_v2: bool | str | None = None) -> dict[str, 
         "buckets": bucket_metrics(resolved.rows, {e["id"]: e["rank"] for e in per}),
         "rows": per,
     }
+    if rewrite is not None:
+        payload["rewrite"] = {
+            "mode": mode,
+            "variant": rewrite.get("variant"),
+            "file": str(rewrite.get("file") or ""),
+            "used": n_used,
+            "fallback": n_fallback,
+        }
+    return payload
 
 
 # --- reporting --------------------------------------------------------------------------
@@ -414,6 +528,12 @@ def render_markdown(resolved: ResolvedSet, tag: str, payload: dict[str, Any]) ->
         "| --- | --- | --- | --- | --- | --- | --- |",
         _metrics_row(m),
     ]
+    rw = payload.get("rewrite")
+    if rw:
+        lines.append(
+            f"- rewrite: mode {rw['mode']} / variant {rw.get('variant') or '-'} "
+            f"({rw['used']} used, {rw['fallback']} fell back to the original query)"
+        )
     buckets = payload.get("buckets") or {}
     if buckets:
         lines += [
@@ -515,12 +635,52 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--db", help="corpus DB path (--set file:<jsonl> only)")
     ap.add_argument("--raw-root", help="raw root path (--set file:<jsonl>, optional)")
+    ap.add_argument(
+        "--query-rewrite",
+        metavar="JSONL",
+        help=(
+            "ticket 345: cached rewrite file (out/routing/hyde/<set>.jsonl, "
+            "written by scripts/gen_query_rewrites.py); needs --rewrite-variant "
+            "when --rewrite-mode is not original"
+        ),
+    )
+    ap.add_argument(
+        "--rewrite-mode",
+        choices=REWRITE_MODES,
+        default="original",
+        help=(
+            "ticket 345: original (default, the baseline; the rewrite file is "
+            "ignored) | rewrite (the rewrite as the whole query) | concat "
+            "(question + rewrite) | rrf (reciprocal rank fusion, k=60, of the "
+            "original and rewrite top-10 rankings)"
+        ),
+    )
+    ap.add_argument(
+        "--rewrite-variant",
+        choices=REWRITE_VARIANTS,
+        default=None,
+        help="ticket 345: which cached variant to use (default: required when "
+        "--rewrite-mode is not original)",
+    )
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR), help="default: out/routing")
     ap.add_argument("--compare", metavar="OTHER_JSON", help="another run JSON: print the diff")
     args = ap.parse_args(argv)
     try:
         resolved = resolve_set(args.set, args.db, args.raw_root)
-        payload = run(resolved, route_v2=args.route)
+        rewrite = None
+        if args.rewrite_mode != "original":
+            if not args.query_rewrite:
+                raise RuntimeError(f"--rewrite-mode {args.rewrite_mode} needs --query-rewrite")
+            if not args.rewrite_variant:
+                raise RuntimeError(f"--rewrite-mode {args.rewrite_mode} needs --rewrite-variant")
+            rw_path = Path(args.query_rewrite).expanduser().absolute()
+            rewrite = {
+                "mode": args.rewrite_mode,
+                "variant": args.rewrite_variant,
+                "file": str(rw_path),
+                "map": load_rewrites(rw_path, args.rewrite_variant),
+            }
+        payload = run(resolved, route_v2=args.route, rewrite=rewrite)
         payload["tag"] = args.tag
         md = render_markdown(resolved, args.tag, payload)
         out_dir = Path(args.out_dir)

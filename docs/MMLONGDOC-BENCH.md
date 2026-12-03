@@ -1297,3 +1297,175 @@ was already going to answer from the wrong file; refusing there is arguably a mi
 refused on the selection sets (4/6 rep40, 1/24 dev) — the rep40 unanswerables whose top file is clearly off-topic (coverage 0.167–0.6).
 
 Raw artifacts: `out/floor/{dev,rep40,disjoint60}.features.json` (per-row features) and `out/floor/sweep.json` (full 219-rule tables).
+
+## Query expansion / HyDE (ticket 345)
+
+**Verdict: negative.** No rewrite variant or mode improves file routing: all 12 (variant x mode) configs fail the ticket's acceptance gate
+(unsealed100 R@1 +>=2pp over the same routing baseline AND dev R@1 not lost AND no set loses >1pp R@1). The one config that reached the
+unsealed100 bar (v2 routing + terms-rrf, R@1 0.950 -> 0.970) does it by rescuing exactly two rows (ur-041, ur-063) while losing 3.7pp on dev
+(0.732 -> 0.695). Lexical routing v2 (ticket 339) already does what the rewrites were supposed to add; the rewrites only break rows.
+
+Setup:
+- Two rewrite variants, precomputed ONCE at temperature 0 (free Qwen relay) and cached to `out/routing/hyde/<set>.jsonl`
+  (504 rewrites = 252 rows x 2): `hyde` = a 2-sentence document-style passage that would answer the question (no invented numbers or names);
+  `terms` = 8-12 comma-separated search terms (synonyms, likely headings, units).
+- `scripts/eval_routing.py --query-rewrite <jsonl> --rewrite-mode original|rewrite|concat|rrf --rewrite-variant hyde|terms`.
+  `original` is byte-identical to baseline (rewrite file ignored); `rewrite` ranks on the rewrite alone; `concat` on question + rewrite;
+  `rrf` = reciprocal rank fusion (k=60) of the original top-10 and the rewrite top-10. A row with a missing/empty rewrite falls back to the
+  original query (0 of 504 rows fell back).
+- 56 runs = 4 sets (unsealed100, dev, disjoint60, rep40) x 2 routing (baseline, v2 all-switches) x 7 configs (original + 6).
+  Full per-row detail: `out/routing/t345-*.json` and `out/routing/t345-analysis.md` (gitignored).
+
+### Results (R@1 / R@3 / never-in-top-10, % of gold rows)
+
+unsealed100 (n=100, 456-file corpus):
+
+| routing | config | R@1 | R@3 | not-in-top-10 |
+| --- | --- | ---: | ---: | ---: |
+| baseline | original | 91.0 | 95.0 | 1 |
+| baseline | hyde-rewrite | 90.0 | 96.0 | 1 |
+| baseline | hyde-concat | 89.0 | 96.0 | 0 |
+| baseline | hyde-rrf | 88.0 | 95.0 | 0 |
+| baseline | terms-rewrite | 90.0 | 95.0 | 0 |
+| baseline | terms-concat | 90.0 | 96.0 | 1 |
+| baseline | terms-rrf | 90.0 | 95.0 | 0 |
+| v2 | original | 95.0 | 97.0 | 0 |
+| v2 | hyde-rewrite | 92.0 | 94.0 | 1 |
+| v2 | hyde-concat | 92.0 | 96.0 | 0 |
+| v2 | hyde-rrf | 93.0 | 96.0 | 0 |
+| v2 | terms-rewrite | 89.0 | 93.0 | 1 |
+| v2 | terms-concat | 90.0 | 94.0 | 0 |
+| v2 | terms-rrf | 97.0 | 98.0 | 0 |
+
+dev (n=82):
+
+| routing | config | R@1 | R@3 | not-in-top-10 |
+| --- | --- | ---: | ---: | ---: |
+| baseline | original | 72.0 | 81.7 | 10 |
+| baseline | hyde-rewrite | 64.6 | 80.5 | 9 |
+| baseline | hyde-concat | 63.4 | 81.7 | 10 |
+| baseline | hyde-rrf | 67.1 | 80.5 | 11 |
+| baseline | terms-rewrite | 58.5 | 79.3 | 9 |
+| baseline | terms-concat | 62.2 | 79.3 | 10 |
+| baseline | terms-rrf | 70.7 | 80.5 | 11 |
+| v2 | original | 73.2 | 84.1 | 9 |
+| v2 | hyde-rewrite | 67.1 | 81.7 | 9 |
+| v2 | hyde-concat | 68.3 | 82.9 | 9 |
+| v2 | hyde-rrf | 70.7 | 82.9 | 10 |
+| v2 | terms-rewrite | 58.5 | 80.5 | 10 |
+| v2 | terms-concat | 58.5 | 81.7 | 9 |
+| v2 | terms-rrf | 69.5 | 84.1 | 10 |
+
+disjoint60 (n=50, observation only):
+
+| routing | config | R@1 | R@3 | not-in-top-10 |
+| --- | --- | ---: | ---: | ---: |
+| baseline | original | 78.0 | 94.0 | 2 |
+| baseline | hyde-rewrite | 66.0 | 88.0 | 2 |
+| baseline | hyde-concat | 68.0 | 90.0 | 2 |
+| baseline | hyde-rrf | 76.0 | 92.0 | 2 |
+| baseline | terms-rewrite | 68.0 | 90.0 | 3 |
+| baseline | terms-concat | 68.0 | 92.0 | 3 |
+| baseline | terms-rrf | 70.0 | 90.0 | 2 |
+| v2 | original | 80.0 | 94.0 | 2 |
+| v2 | hyde-rewrite | 72.0 | 92.0 | 2 |
+| v2 | hyde-concat | 74.0 | 94.0 | 2 |
+| v2 | hyde-rrf | 78.0 | 94.0 | 2 |
+| v2 | terms-rewrite | 70.0 | 90.0 | 2 |
+| v2 | terms-concat | 74.0 | 92.0 | 2 |
+| v2 | terms-rrf | 72.0 | 90.0 | 2 |
+
+rep40 (n=20, observation only):
+
+| routing | config | R@1 | R@3 | not-in-top-10 |
+| --- | --- | ---: | ---: | ---: |
+| baseline | original | 55.0 | 65.0 | 2 |
+| baseline | hyde-rewrite | 50.0 | 70.0 | 3 |
+| baseline | hyde-concat | 55.0 | 65.0 | 5 |
+| baseline | hyde-rrf | 60.0 | 65.0 | 2 |
+| baseline | terms-rewrite | 35.0 | 70.0 | 2 |
+| baseline | terms-concat | 35.0 | 65.0 | 2 |
+| baseline | terms-rrf | 55.0 | 70.0 | 2 |
+| v2 | original | 55.0 | 70.0 | 2 |
+| v2 | hyde-rewrite | 50.0 | 70.0 | 2 |
+| v2 | hyde-concat | 50.0 | 70.0 | 2 |
+| v2 | hyde-rrf | 65.0 | 70.0 | 2 |
+| v2 | terms-rewrite | 40.0 | 70.0 | 2 |
+| v2 | terms-concat | 40.0 | 70.0 | 2 |
+| v2 | terms-rrf | 55.0 | 70.0 | 2 |
+
+### Rows each variant breaks (R@1 losses vs the same-routing baseline; ids only, full per-row detail in t345-analysis.md)
+
+unsealed100:
+- baseline hyde: ur-003 ur-013 ur-015 ur-023 ur-054 ur-061 (rewrite, concat); ur-003 ur-013 ur-015 ur-023 ur-054 (rrf). Gains: ur-004 ur-010 ur-027 ur-043 ur-063.
+- baseline terms: ur-013 ur-015 ur-018 ur-034 ur-065 (rewrite); ur-013 ur-015 ur-017 ur-034 ur-065 (concat); ur-018 ur-065 (rrf). Gains: ur-004 ur-010 ur-043 ur-063.
+- v2 hyde: ur-003 ur-013 ur-015 ur-054 ur-061 ur-096 (rewrite); ur-003 ur-013 ur-015 ur-054 ur-056 ur-061 (concat); ur-003 ur-013 ur-015 ur-054 (rrf). Gains: ur-035 ur-043 ur-063.
+- v2 terms: ur-013 ur-015 ur-027 ur-034 ur-056 ur-065 ur-097 (rewrite, concat); NONE (rrf, the only config with zero losses on this set; gains ur-041 ur-063).
+
+dev:
+- baseline hyde: q0142 q0299 q0398 q0507 q0639 q0993 q0994 q1025 q1055 (rewrite); +q0286 q1061 (concat); q0142 q0299 q0398 q0994 q1055 (rrf). Gains: q0140 q0829 q1038.
+- baseline terms: 13 rows (rewrite: q0142 q0299 q0304 q0370 q0386 q0634 q0639 q0822 q0941 q0993 q1043 q1055 q1070); 11 (concat); q0142 q0299 q0993 (rrf). Gains: q0836 q1038 (plus q0140/q0297 under the other modes).
+- v2 hyde: q0142 q0299 q0398 q0993 q0994 q1055 (rewrite); q0142 q0299 q0398 q0993 q0994 q1061 (concat); q0299 q0994 q1055 (rrf). Gains: q0140 (+q0297 under concat).
+- v2 terms: 13 rows (rewrite); 13 (concat); q0142 q0299 q0993 q0994 (rrf). Gains: q0836 (q0140 under rrf).
+
+disjoint60: hyde breaks q0007 q0130 q0182 q0658 q0680 q0888 (baseline rewrite; fewer under concat/rrf, v2); terms breaks
+q0007 q0126 q0658 q0680 q0887 q0888 (baseline rewrite/concat), q0126 q0680 q0887 q0888 (rrf), q0001 added under v2 rewrite. Gains: q0097 (terms).
+rep40: hyde breaks rep-012 rep-020 rep-039 (rewrite), rep-012 rep-020 (concat), rep-012 (rrf); terms breaks rep-012 rep-020 rep-026 rep-039
+(rewrite/concat), rep-012 (rrf). Gains: rep-031 rep-040 (hyde-rrf), rep-031 (hyde rewrite/concat), rep-002 (terms-rrf).
+The two rep40 hyde-rrf "gains" (rep-031 Tang_Fei.md, rep-040 Benjamin_Scheuer.md) pulled the .md note back ahead of the same-content
+wiki .html twin it had been beaten by at baseline - a format-twin flip, not a semantic rescue.
+
+### Why it fails (the failure modes the ticket asked to name)
+
+1. **Generic boilerplate pulls in sibling files.** A financial question ("Amazon's FY2017 effective tax rate") gets a hyde passage that reads
+   like every 10-K's boilerplate ("the document details the financial obligations..."), so NIKE_2021_10K, BESTBUY_2023_10K and
+   COSTCO_2021_10K jump to rank 1 (dev q1025/q1055/q1061, q0993). The rewrite ADDED exactly the high-frequency words (10-K, financial
+   statements, millions) that the lexical ranking already scores well.
+2. **Hallucinated terms pull wrong files.** `terms`: ur-061's rewrite invented "MIMIC-IV, clinical data" (MIMICIT is an instruction dataset),
+   ur-013 invented "P625" (a specific Wikidata property), ur-054 invented "vector database". `hyde`: dev q0836 ("what's the topic of UNIT 14?")
+   got the confident hallucination "Unit 14 is dedicated to the topic of advanced analytical methods" - an invented topic matching a file the
+   question never named.
+3. **Vague questions get vaguer, not better.** dev q0142 ("how many pages include figures which have humans") -> "page inventory, figure
+   statistics, human representation": generic to every file in the corpus; lost at R@1 under all six configs in both routings.
+4. **Format twins flip.** rep-020 (Panchalimedu .md vs .html) and rep-039 (Alexander_Wade_House .docx vs .html): the rewritten passage
+   matches the SIBLING file's header slightly better, swapping rank 1 and 2.
+5. **What the rewrites did rescue** (v2 terms-rrf: ur-041 "Democrats pandemic handling", ur-063 "active learning ... without labels"; dev:
+   q0140 "last 4 chapters in the table of contents", q1038 "Netfilx") are exactly the rows whose original question carries no distinctive
+   term at all - but the rescue count (2 on unsealed100) is always smaller than the break count, and RRF, which keeps the original ranking in
+   the fusion, is uniformly the least-harmful mode (dev terms: rrf -1.3pp vs rewrite -13.5pp). If this is ever retried, rrf + a
+   low-confidence trigger is the only defensible shape.
+
+### Cost proxy (Qwen relay tokens, measured; 504 rewrites total)
+
+| set | rows | hyde in/out (total) | terms in/out (total) | mean total/rewrite |
+| --- | ---: | ---: | ---: | ---: |
+| unsealed100 | 100 | 14558 / 4045 (18603) | 15458 / 5295 (20753) | 186 / 208 |
+| dev | 82 | 12134 / 3295 (15429) | 12872 / 4390 (17262) | 188 / 211 |
+| disjoint60 | 50 | 7466 / 2137 (9603) | 7916 / 2407 (10323) | 192 / 206 |
+| rep40 | 20 | 2848 / 752 (3600) | 3028 / 999 (4027) | 180 / 201 |
+
+About 180-210 tokens per rewrite -> on a hosted Flash-Lite-class model that is an ESTIMATED 0.5-1 s per question (estimate, not a
+measurement; the relay calls here ran ~1 s each on Qwen3.8-27B).
+
+### Gate outcome
+
+| config | unsealed100 dR@1 (need >=+2pp) | dev dR@1 (need >=0) | worst other-set dR@1 | verdict |
+| --- | ---: | ---: | ---: | --- |
+| baseline+hyde-rewrite | -1.0 | -7.4 | -12.0 | negative |
+| baseline+hyde-concat | -2.0 | -8.6 | -10.0 | negative |
+| baseline+hyde-rrf | -3.0 | -4.9 | -4.9 | negative |
+| baseline+terms-rewrite | -1.0 | -13.5 | -20.0 | negative |
+| baseline+terms-concat | -1.0 | -9.8 | -20.0 | negative |
+| baseline+terms-rrf | -1.0 | -1.3 | -8.0 | negative |
+| v2+hyde-rewrite | -3.0 | -6.1 | -8.0 | negative |
+| v2+hyde-concat | -3.0 | -4.9 | -6.0 | negative |
+| v2+hyde-rrf | -2.0 | -2.5 | -2.5 | negative |
+| v2+terms-rewrite | -6.0 | -14.7 | -15.0 | negative |
+| v2+terms-concat | -5.0 | -14.7 | -15.0 | negative |
+| v2+terms-rrf | +2.0 | -3.7 | -8.0 | negative (passes u100 only, fails dev) |
+
+Conclusion: query expansion / HyDE is NOT adopted for file routing. The 0.5-1 s a 10 s answer budget could afford is better spent on
+generated file cards (aliases/tickers/summaries - the next lever in the practices doc) than on rewrites, which on this corpus inject
+hallucinated or generic terms that lexical scoring cannot discount. The flags (`--query-rewrite`/`--rewrite-mode`/`--rewrite-variant`) and
+`scripts/gen_query_rewrites.py` stay in the repo for future re-testing; the rewrite cache lives under gitignored `out/routing/hyde/`.
+Tests: `tests/test_eval_routing_345.py` (13 tests: mode semantics, RRF ordering, missing-rewrite fallback, CLI validation).
