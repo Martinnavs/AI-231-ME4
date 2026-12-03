@@ -115,13 +115,19 @@ def _answer_reply_single(answer: str, file_: str, quote: str) -> str:
     )
 
 
-def _answer_reply_multi(answer: str, quotes: list[tuple[str, str]], calc: str | None = None) -> str:
+def _answer_reply_multi(
+    answer: str,
+    quotes: list[tuple[str, str]],
+    calc: str | None = None,
+    comparison: dict | None = None,
+) -> str:
     return json.dumps(
         {
             "status": "answer",
             "answer": answer,
             "quotes": [{"file": f, "quote": q} for f, q in quotes],
             "calc": calc,
+            "comparison": comparison,
         }
     )
 
@@ -318,6 +324,25 @@ class TestMultifileReader:
                         ("betacorp.txt", "Betacorp revenue grew to 95.1 million dollars"),
                     ],
                     calc="95.1 - 24.5",
+                    # ticket 367 (stage 2): the reader returns the two operands;
+                    # the CODE picks the winner and speaks the difference
+                    comparison={
+                        "kind": "higher",
+                        "operands": [
+                            {
+                                "entity": "Alphacorp",
+                                "value": "24.5",
+                                "file": "alphacorp.txt",
+                                "quote": "Alphacorp revenue was 24.5 million dollars",
+                            },
+                            {
+                                "entity": "Betacorp",
+                                "value": "95.1",
+                                "file": "betacorp.txt",
+                                "quote": "Betacorp revenue grew to 95.1 million dollars",
+                            },
+                        ],
+                    },
                 )
             ]
         )
@@ -339,6 +364,37 @@ class TestMultifileReader:
         assert res.quote_files == ["alphacorp.txt", "betacorp.txt"]
         assert res.calc == "95.1 - 24.5"
         assert res.file == "alphacorp.txt"  # the first quote's file
+        # ticket 367 (stage 2): the code-built comparison answer (direction in
+        # code) replaces the reader's own pick
+        assert res.answer == "Betacorp is higher, by 70.6 (24.5 versus 95.1)."
+
+    async def test_comparison_reply_without_comparison_object_is_vetoed(self) -> None:
+        # a comparison question ("higher") whose reply has no comparison object
+        # cannot have its direction verified: an honest miss, never a guess
+        passages = [_p("alphacorp.txt", ALPHA), _p("betacorp.txt", BETA)]
+        req = _FakeRequest(
+            [
+                _answer_reply_multi(
+                    "Betacorp, by 70.6 million dollars",
+                    [
+                        ("alphacorp.txt", "Alphacorp revenue was 24.5 million dollars"),
+                        ("betacorp.txt", "Betacorp revenue grew to 95.1 million dollars"),
+                    ],
+                    calc="95.1 - 24.5",
+                )
+            ]
+        )
+        res = await read_documents(
+            "Which had higher revenue, Alphacorp or Betacorp, and by how much?",
+            context=_ctx(passages),
+            request=req,
+            file_names=NAMES,
+            now=NOW,
+            budget_s=60.0,
+            multifile=True,
+        )
+        assert res.status == "none"
+        assert res.rejected == {"check": "comparison_missing"}
 
     async def test_quote_attributed_to_wrong_file_is_vetoed(self) -> None:
         passages = [_p("alphacorp.txt", ALPHA), _p("betacorp.txt", BETA)]
@@ -772,3 +828,304 @@ class TestToolLoop:
         )
         assert res.status == "none"
         assert len(req.payloads) == 0
+
+
+# --- ticket 367 (stage 2): the comparison direction is computed in CODE ----------
+# The reader returns the two operands (each verbatim-backed in its file) plus the
+# kind; the code picks the winner and speaks the difference, and ANY broken
+# comparison is a refusal (an honest miss), never a guess.
+
+_G = {
+    "a.txt": "Anders Grubb was born in 1944 in Gothenburg. He won the 1968 prize.",
+    "b.txt": (
+        "Phil Spence (March 13, 1954) played for the NC State champions. "
+        "The program ran 1944 to 1968."
+    ),
+}
+_GN = ["a.txt", "b.txt"]
+
+
+def _comp(kind: str, a: str, b: str, *, inverted: bool = False) -> dict:
+    return {
+        "kind": kind,
+        "inverted": inverted,
+        "operands": [
+            {"entity": "A", "value": a, "file": "a.txt", "quote": "born in 1944"},
+            {"entity": "B", "value": b, "file": "b.txt", "quote": "Spence (March 13, 1954)"},
+        ],
+    }
+
+
+class TestComparisonInCode367:
+    def test_mfd005_flip_killed_deterministically(self) -> None:
+        # Anders (1944) vs Spence (March 13, 1954): the code, not the reader,
+        # picks the older one and the difference
+        v, spoken = dr.resolve_multifile_comparison(
+            "Who is older, Anders Grubb or Phil Spence, and by roughly how many years?",
+            _comp("older", "1944", "March 13, 1954"),
+            _G,
+            _GN,
+        )
+        assert v is None
+        assert spoken == "A is older, by about 10 years (1944 versus March 13, 1954)."
+
+    @pytest.mark.parametrize(
+        ("kind", "winner"),
+        [
+            ("older", "A"), ("younger", "B"),
+            ("earlier", "A"), ("later", "B"),
+        ],
+    )
+    def test_every_date_comparison_word_picks_its_polarity(self, kind: str, winner: str) -> None:
+        v, spoken = dr.resolve_multifile_comparison(
+            f"Which is {kind}, A or B?",
+            _comp(kind, "1944", "1954"),
+            _G,
+            _GN,
+        )
+        assert v is None
+        assert spoken is not None
+        assert spoken.startswith(f"{winner} is {kind}")
+        assert "10 years" in spoken
+
+    @pytest.mark.parametrize(
+        ("kind", "winner", "verb"),
+        [
+            ("larger", "B", "is"), ("smaller", "A", "is"),
+            ("bigger", "B", "is"), ("higher", "B", "is"),
+            ("lower", "A", "is"), ("greater", "B", "is"),
+            ("more", "B", "has"), ("fewer", "A", "has"),
+            ("less", "A", "has"),
+        ],
+    )
+    def test_every_number_comparison_word_picks_its_polarity(
+        self, kind: str, winner: str, verb: str
+    ) -> None:
+        files = {"a.txt": "A measured 5 units.", "b.txt": "B measured 8 units."}
+        v, spoken = dr.resolve_multifile_comparison(
+            f"Which is {kind}, A or B?",
+            {
+                "kind": kind,
+                "inverted": False,
+                "operands": [
+                    {"entity": "A", "value": "5", "file": "a.txt", "quote": "A measured 5 units"},
+                    {"entity": "B", "value": "8", "file": "b.txt", "quote": "B measured 8 units"},
+                ],
+            },
+            files,
+            ["a.txt", "b.txt"],
+        )
+        assert v is None
+        assert spoken is not None
+        assert spoken.startswith(f"{winner} {verb} {kind}")
+        assert "by 3" in spoken
+
+    def test_inverted_polarity(self) -> None:
+        # chart positions: the smaller number is the higher chart rank
+        v, spoken = dr.resolve_multifile_comparison(
+            "Which song climbed higher, A or B?",
+            {
+                "kind": "higher",
+                "inverted": True,
+                "operands": [
+                    {"entity": "A", "value": "6", "file": "a.txt", "quote": "reached no. 6"},
+                    {"entity": "B", "value": "9", "file": "b.txt", "quote": "reached no. 9"},
+                ],
+            },
+            {
+                "a.txt": "It reached no. 6 on the chart in 1954.",
+                "b.txt": "It reached no. 9 on the chart in 1954.",
+            },
+            _GN,
+        )
+        assert v is None
+        assert spoken == "A is higher, by 3 (6 versus 9)."
+
+    def test_tie_is_a_refusal(self) -> None:
+        # both operands back the SAME date (1944) in their own files
+        v, spoken = dr.resolve_multifile_comparison(
+            "Which is older, A or B?",
+            {
+                "kind": "older",
+                "inverted": False,
+                "operands": [
+                    {"entity": "A", "value": "1944", "file": "a.txt", "quote": "born in 1944"},
+                    {"entity": "B", "value": "1944", "file": "b.txt", "quote": "program ran 1944"},
+                ],
+            },
+            _G,
+            _GN,
+        )
+        assert v == "comparison_tie"
+        assert spoken is None
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            None,  # no comparison object at all
+            {  # one operand only
+                "kind": "older",
+                "inverted": False,
+                "operands": [
+                    {"entity": "A", "value": "1944", "file": "a.txt", "quote": "born in 1944"}
+                ],
+            },
+            {  # an operand's quote is not verbatim in its file
+                "kind": "older",
+                "inverted": False,
+                "operands": [
+                    {"entity": "A", "value": "1944", "file": "a.txt", "quote": "born in 1944"},
+                    {"entity": "B", "value": "1954", "file": "b.txt", "quote": "NOT IN THE FILE"},
+                ],
+            },
+            {  # a value the quote does not state
+                "kind": "older",
+                "inverted": False,
+                "operands": [
+                    {"entity": "A", "value": "1944", "file": "a.txt", "quote": "born in 1944"},
+                    {"entity": "B", "value": "1947", "file": "b.txt", "quote": "(March 13, 1954)"},
+                ],
+            },
+            {  # unknown kind
+                "kind": "nicer",
+                "inverted": False,
+                "operands": [
+                    {"entity": "A", "value": "1944", "file": "a.txt", "quote": "born in 1944"},
+                    {"entity": "B", "value": "1954", "file": "b.txt", "quote": "(March 13, 1954)"},
+                ],
+            },
+        ],
+    )
+    def test_every_broken_comparison_is_a_refusal(
+        self, bad: dict | None
+    ) -> None:
+        v, spoken = dr.resolve_multifile_comparison(
+            "Which is older, A or B?",
+            bad,
+            _G,
+            _GN,
+        )
+        assert v is not None  # a refusal, never a guess
+        assert spoken is None
+
+    def test_type_mismatch_is_a_refusal(self) -> None:
+        # a full date against a small count: not reconcilable, refuse
+        files = {"a.txt": "Home released 2 May 2025.", "b.txt": "It measured 5 units."}
+        v, _ = dr.resolve_multifile_comparison(
+            "Which is older, A or B?",
+            {
+                "kind": "older",
+                "inverted": False,
+                "operands": [
+                    {"entity": "A", "value": "2 May 2025", "file": "a.txt", "quote": "2 May 2025"},
+                    {"entity": "B", "value": "5", "file": "b.txt", "quote": "measured 5 units"},
+                ],
+            },
+            files,
+            ["a.txt", "b.txt"],
+        )
+        assert v == "comparison_type_mismatch"
+
+    def test_non_comparison_question_passes_through(self) -> None:
+        # no comparison cue: the reader's own answer stands (the decoys' path)
+        v, spoken = dr.resolve_multifile_comparison(
+            "What seed was the school?",
+            _comp("older", "1944", "1954"),
+            _G,
+            _GN,
+        )
+        assert v is None
+        assert spoken is None
+
+    def test_parse_reply_requires_complete_operands(self) -> None:
+        good = {
+            "comparison": {
+                "kind": "older",
+                "operands": [
+                    {"entity": "A", "value": "1944", "file": "a.txt", "quote": "born in 1944"},
+                    {"entity": "B", "value": "1954", "file": "b.txt", "quote": "(March 13, 1954)"},
+                ],
+            }
+        }
+        assert dr._parse_multifile_comparison(good) is not None
+        broken = json.loads(json.dumps(good))
+        broken["comparison"]["operands"][1]["file"] = ""
+        assert dr._parse_multifile_comparison(broken) is None
+
+
+# --- ticket 367 (stage 3): date arithmetic in the safe calculator ----------------
+# days_between / years_between join the safe AST calc; every date an expression
+# uses must appear in the verified quotes.
+
+
+class TestDateCalc367:
+    @pytest.mark.parametrize(
+        ("s", "want"),
+        [
+            ("26 February 1962", (1962, 2, 26, False)),
+            ("March 13, 1948", (1948, 3, 13, False)),
+            ("March 13 1948", (1948, 3, 13, False)),
+            ("2 May 2025", (2025, 5, 2, False)),
+            ("1944", (1944, 1, 1, True)),
+            ("2025-05-02", (2025, 5, 2, False)),
+            ("30 February 1962", None),
+            ("next year sometime", None),
+            ("", None),
+        ],
+    )
+    def test_parse_date(self, s: str, want: tuple[int, int, int, bool] | None) -> None:
+        got = dr.parse_date(s)
+        if want is None:
+            assert got is None
+        else:
+            assert got is not None
+            d, year_only = got
+            assert (d.year, d.month, d.day, year_only) == want
+
+    def test_days_between_in_safe_calc(self) -> None:
+        # mfd-008: Home (2 May 2025) -> RAF 15 (28 November 2026) = 575 days
+        assert dr.safe_calc('days_between("2 May 2025", "28 November 2026")') == 575.0
+        assert dr.safe_calc('days_between("2025-05-02", "2026-11-28")') == 575.0
+        assert dr.safe_calc("days_between(2025, 2026)") == 365.0
+        # a date function is just arithmetic to the rest of the expression
+        assert dr.safe_calc('days_between("2025-05-02", "2026-11-28") - 5') == 570.0
+
+    def test_years_between_in_safe_calc(self) -> None:
+        assert dr.safe_calc('years_between("1944", "1954")') == 10.0
+        assert dr.safe_calc("years_between(1832, 1879)") == 47.0
+
+    def test_bad_dates_and_shapes_rejected(self) -> None:
+        assert dr.safe_calc('days_between("nope", "2025-05-02")') is None
+        assert dr.safe_calc('days_between("2025-05-02")') is None  # needs exactly two args
+        assert dr.safe_calc('days_between("2025-05-02", "2026-11-28", "1944")') is None
+        assert dr.safe_calc('days_between("2025-05-02", 2)') is None  # 2 is not a year
+        assert dr.safe_calc("abs(2)") is None  # still no non-date functions
+        assert dr.safe_calc('__import__("os")') is None
+
+    def test_guard_vetoes_an_invented_date(self) -> None:
+        # the calc's date must appear in the VERIFIED quotes
+        v, _ = multifile_guard(
+            "How many days passed between the two events?",
+            "575 days",
+            [("a.txt", "Home was released on 2 May 2025.")],
+            'days_between("2 May 2025", "28 November 2026")',
+            {"a.txt": "Home was released on 2 May 2025."},
+            file_names=["a.txt"],
+        )
+        assert v == "date_operand_absent"
+        v, answer = multifile_guard(
+            "How many days passed between the two events?",
+            "575 days",
+            [
+                ("a.txt", "Home was released on 2 May 2025."),
+                ("b.txt", "The RAF 15 event ran on 28 November 2026."),
+            ],
+            'days_between("2 May 2025", "28 November 2026")',
+            {
+                "a.txt": "Home was released on 2 May 2025.",
+                "b.txt": "The RAF 15 event ran on 28 November 2026.",
+            },
+            file_names=["a.txt", "b.txt"],
+        )
+        assert v is None
+        assert "575" in answer

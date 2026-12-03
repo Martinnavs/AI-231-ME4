@@ -28,7 +28,7 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -226,23 +226,115 @@ QUOTE_OVERLAP_MIN = 0.60
 _ACRONYM_RE = re.compile(r"\b[A-Z]{2,}[0-9]*\b")
 _STOP_ACRONYMS = frozenset({"FY", "US", "UK", "GDP", "PDF", "URL", "FAQ", "CEO", "CFO", "EBITDA"})
 
-#: The calc expression's allowed grammar: arithmetic (+ - * /, unary, parentheses) over
-#: numeric constants only - nothing else evaluates.
-_CALC_NODES = (
-    ast.Expression,
-    ast.BinOp,
-    ast.UnaryOp,
-    ast.Constant,
-    ast.Add,
-    ast.Sub,
-    ast.Mult,
-    ast.Div,
-    ast.USub,
-    ast.UAdd,
-)
+#: The calc expression's allowed grammar: arithmetic (+ - * /, unary, parentheses)
+#: over numeric constants, plus the two ticket-367 date functions (each called with
+#: exactly two constant arguments) - nothing else evaluates. The check is the
+#: recursive :func:`_calc_expr_ok` (a flat node whitelist can't say where the
+#: strings may sit, so it walks the shape instead).
 
-#: Unit/conversion constants a calc may use without appearing in the document.
+#: The unit/conversion constants a calc may use without appearing in the document.
 _CALC_CONSTANTS = frozenset({0, 1, 2, 10, 12, 100, 365, 1000})
+
+#: The calc's date functions (ticket 367, stage 3): each takes exactly two constant
+#: arguments (date strings or 4-digit years) and nothing else.
+_CALC_DATE_FUNCS = ("days_between", "years_between")
+
+#: Month names for the calc's date parsing (full + 3-letter abbreviations).
+_MONTH_NUMBERS: dict[str, int] = {
+    "january": 1, "jan": 1,
+    "february": 2, "feb": 2,
+    "march": 3, "mar": 3,
+    "april": 4, "apr": 4,
+    "may": 5,
+    "june": 6, "jun": 6,
+    "july": 7, "jul": 7,
+    "august": 8, "aug": 8,
+    "september": 9, "sep": 9, "sept": 9,
+    "october": 10, "oct": 10,
+    "november": 11, "nov": 11,
+    "december": 12, "dec": 12,
+}
+_MONTH_NAMES_FULL = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+_ISO_DATE_RE = re.compile(r"^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$")
+_DAY_MONTH_YEAR_RE = re.compile(r"^\s*(\d{1,2})\s+([A-Za-z]+)\.?,?\s+(\d{4})\s*$")
+_MONTH_DAY_YEAR_RE = re.compile(r"^\s*([A-Za-z]+)\.?,?\s+(\d{1,2}),?\s+(\d{4})\s*$")
+_YEAR_ONLY_RE = re.compile(r"^\s*(\d{4})\s*$")
+
+
+def parse_date(text: str) -> tuple[date, bool] | None:
+    """Parse a document date string (ticket 367, stage 3) into ``(date, year_only)``.
+    Accepted forms: ISO ('1944-05-06'), day-month-year ('26 February 1962',
+    '2 May 2025', month full or 3-letter abbreviated), month-day-year ('March 13,
+    1948', comma optional), and a bare 4-digit year ('1944', year_only - it stands
+    for January 1, so day/month differences that need the true day are never
+    silently invented). None when the string is not a date or the date is invalid
+    (February 30 included)."""
+    s = str(text or "")
+    m = _ISO_DATE_RE.match(s)
+    if m:
+        y, mon, d = (int(g) for g in m.groups())
+        year_only = False
+    else:
+        m = _DAY_MONTH_YEAR_RE.match(s)
+        if m:
+            d = int(m.group(1))
+            mon = _MONTH_NUMBERS.get(m.group(2).lower())
+            y = int(m.group(3))
+            year_only = False
+        else:
+            m = _MONTH_DAY_YEAR_RE.match(s)
+            if m:
+                mon = _MONTH_NUMBERS.get(m.group(1).lower())
+                d = int(m.group(2))
+                y = int(m.group(3))
+                year_only = False
+            else:
+                m = _YEAR_ONLY_RE.match(s)
+                if not m:
+                    return None
+                y, mon, d = int(m.group(1)), 1, 1
+                year_only = True
+        if mon is None:
+            return None
+    try:
+        return date(y, mon, d), year_only
+    except ValueError:
+        return None
+
+
+def _calc_date_arg(value: Any) -> date | None:
+    """One date-function argument: a date string via :func:`parse_date`, or a bare
+    4-digit number (1000-2999) as a year-only date. None when it is neither."""
+    if isinstance(value, str):
+        parsed = parse_date(value)
+        return parsed[0] if parsed else None
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and 1000 <= int(value) <= 2999
+    ):
+        try:
+            return date(int(value), 1, 1)
+        except ValueError:
+            return None
+    return None
+
+
+def _calc_days_between(a: Any, b: Any) -> int:
+    d1, d2 = _calc_date_arg(a), _calc_date_arg(b)
+    if d1 is None or d2 is None:
+        raise ValueError("days_between: not a date")
+    return (d2 - d1).days
+
+
+def _calc_years_between(a: Any, b: Any) -> int:
+    d1, d2 = _calc_date_arg(a), _calc_date_arg(b)
+    if d1 is None or d2 is None:
+        raise ValueError("years_between: not a date")
+    return d2.year - d1.year
 
 _NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _DECIMAL_PLACES_RE = re.compile(r"(\d+)\s*(?:decimal|significant)\s*places?", re.IGNORECASE)
@@ -287,21 +379,61 @@ def acronym_present(acronym: str, document_no_spaces: str) -> bool:
     return acronym.lower() in document_no_spaces
 
 
+def _calc_expr_ok(node: ast.AST) -> bool:
+    """The calc grammar check (ticket 367, stage 3): arithmetic (+ - * /, unary,
+    parentheses) over numeric constants, plus the two date functions called with
+    exactly two constant arguments (date strings or bare 4-digit years). Nothing
+    else evaluates."""
+    if isinstance(node, ast.Expression):
+        return _calc_expr_ok(node.body)
+    if isinstance(node, ast.Call):
+        if not (
+            isinstance(node.func, ast.Name)
+            and node.func.id in _CALC_DATE_FUNCS
+            and len(node.args) == 2
+            and not node.keywords
+        ):
+            return False
+        return all(_calc_arg_ok(a) for a in node.args)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+        return _calc_expr_ok(node.left) and _calc_expr_ok(node.right)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        return _calc_expr_ok(node.operand)
+    return (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, (int, float))
+        and not isinstance(node.value, bool)
+    )
+
+
+def _calc_arg_ok(node: ast.AST) -> bool:
+    """A date-function argument: a string or numeric constant, nothing else."""
+    return (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, (str, int, float))
+        and not isinstance(node.value, bool)
+    )
+
+
 def safe_calc(expr: str) -> float | None:
     """Evaluate ``expr`` as a ``+ - * / ( )`` expression over numeric constants, via
-    Python ast with no builtins. None when the expression is outside that grammar or
-    does not evaluate (division by zero included)."""
+    Python ast with no builtins, plus the ticket-367 date functions
+    ``days_between(a, b)`` (signed day difference) and ``years_between(a, b)``
+    (year difference) over date strings / 4-digit years. None when the expression
+    is outside that grammar or does not evaluate (division by zero, an unparsable
+    date included)."""
     try:
         tree = ast.parse(expr, mode="eval")
     except (SyntaxError, ValueError, MemoryError, RecursionError):
         return None
-    for node in ast.walk(tree):
-        if not isinstance(node, _CALC_NODES):
-            return None
-        if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float)):
-            return None
+    if not _calc_expr_ok(tree):
+        return None
     try:
-        value = eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}}, {})  # noqa: S307
+        value = eval(  # noqa: S307 - grammar-checked above, no builtins in scope
+            compile(tree, "<calc>", "eval"),
+            {"__builtins__": {}},
+            {"days_between": _calc_days_between, "years_between": _calc_years_between},
+        )
     except Exception:
         return None
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
@@ -324,6 +456,53 @@ def calc_operands(expr: str) -> list[float]:
         ):
             out.append(float(node.value))
     return out
+
+
+def calc_date_args(expr: str) -> list[str]:
+    """The date strings a calc expression passes to its date functions (ast; [] when
+    it does not parse). Bare 4-digit numeric arguments are numeric constants and are
+    checked by the ordinary operand-presence check instead."""
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return []
+    out: list[str] = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in _CALC_DATE_FUNCS
+        ):
+            for a in node.args:
+                if isinstance(a, ast.Constant) and isinstance(a.value, str):
+                    out.append(a.value)
+    return out
+
+
+def dates_in_quotes(date_strs: Sequence[str], quote_texts: Sequence[str]) -> bool:
+    """Every date a calc expression uses must appear in the verified quotes
+    (ticket 367, stage 3): each parses, its year and (when given) day digits occur
+    in the quotes' digits, and its month - name or number - occurs in the quotes'
+    text. A year-only date needs only its year. Empty ``date_strs`` is True."""
+    if not date_strs:
+        return True
+    joined = " ".join(str(t) for t in quote_texts)
+    digits = re.sub(r"[^0-9]", "", joined)
+    lower = joined.lower()
+    for s in date_strs:
+        parsed = parse_date(s)
+        if parsed is None:
+            return False
+        d, year_only = parsed
+        if str(d.year) not in digits:
+            return False
+        if year_only:
+            continue
+        if str(d.day) not in digits:
+            return False
+        if _MONTH_NAMES_FULL[d.month - 1].lower() not in lower and str(d.month) not in digits:
+            return False
+    return True
 
 
 def operands_in_doc(
@@ -423,6 +602,10 @@ def l1b_guard(
                 extra.update({float(now.month), float(now.day)})
         if not operands_in_doc(operands, re.sub(r"[^0-9]", "", document), extra=extra):
             return "calc_operand_absent", answer
+        # 3b. (ticket 367, stage 3) every date the calc passes to a date function
+        #     appears in the document (the date's year, and day + month when given).
+        if not dates_in_quotes(calc_date_args(calc_expr), [document]):
+            return "date_operand_absent", answer
         answer = _correct_calc_number(question, answer, value)
     return None, answer
 
@@ -539,10 +722,28 @@ READER_SYSTEM_MULTIFILE = (
     'the file the quote came from, copied exactly from its header, "quote": one '
     "verbatim phrase of 3-30 words from that file stating the fact} - one quote per "
     "fact you use, so an answer that combines two files carries one quote from each. "
-    "calc: an arithmetic expression over numbers from the quotes when the answer needs "
-    "arithmetic - the expression, not the result, required when the answer is a "
-    "difference, sum, count, ratio or a comparison that is not written in the files "
-    "(null otherwise)."
+    "calc: an arithmetic expression over numbers from the quotes when the answer "
+    "needs arithmetic - the expression, not the result, required when the answer is "
+    "a difference, sum, count, ratio or a comparison that is not written in the "
+    "files (null otherwise). calc also has two date functions: "
+    "days_between('start date', 'end date') and years_between('a', 'b') - use them "
+    "for date differences, never plain-number arithmetic over the years; dates may "
+    "be written '26 February 1962', 'March 13, 1948', '2 May 2025', '1944' or "
+    "'2026-11-28', and every date you use must appear in one of your quotes. When "
+    "the question compares two named things (older/younger, larger/smaller, "
+    "earlier/later, more/fewer, higher/lower, born first) and the files state both "
+    "values: do NOT pick the winner yourself - add a 'comparison' object: {\"kind\": "
+    "the comparison word as asked (e.g. 'older', 'higher', 'more', 'born first'), "
+    "\"inverted\": true when a SMALLER number is the better one (chart positions and "
+    "ranks where number 1 is the top) and false or omitted otherwise, \"operands\": "
+    "exactly two objects {\"entity\": the thing's name as the question asks it, "
+    "\"value\": the compared value exactly as the file states it - a number, a "
+    "date, or (when the compared quantity is a difference stated in the file, like "
+    "a gain) the arithmetic expression over the file's numbers, e.g. '95.1 - 24.5', "
+    "\"file\": the file the value comes from, \"quote\": one verbatim phrase of "
+    "3-30 words from that file stating the value}}. The two operand quotes must "
+    "also appear in your quotes array. The system computes the winner and the "
+    "difference from the two operands."
 )
 
 READER_SCHEMA_MULTIFILE: dict[str, Any] = {
@@ -564,6 +765,29 @@ READER_SCHEMA_MULTIFILE: dict[str, Any] = {
             "maxItems": 4,
         },
         "calc": {"type": ["string", "null"]},
+        "comparison": {
+            "type": ["object", "null"],
+            "properties": {
+                "kind": {"type": "string"},
+                "inverted": {"type": "boolean"},
+                "operands": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "entity": {"type": "string"},
+                            "value": {"type": "string"},
+                            "file": {"type": "string"},
+                            "quote": {"type": "string"},
+                        },
+                        "required": ["entity", "value", "file", "quote"],
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                },
+            },
+            "required": ["kind", "operands"],
+        },
     },
     "required": ["status"],
 }
@@ -646,6 +870,11 @@ def multifile_guard(
         quote_digits = "".join(re.sub(r"[^0-9]", "", q) for _, q in quotes)
         if not operands_in_doc(operands, quote_digits, extra=extra):
             return "calc_operand_absent", answer
+        # ticket 367 (stage 3): every date the calc passes to a date function must
+        # appear in the VERIFIED quotes (the date's year, and day + month when
+        # given) - a date invented by the model fails here, not at eval time
+        if not dates_in_quotes(calc_date_args(calc_expr), [q for _, q in quotes]):
+            return "date_operand_absent", answer
         answer = _correct_calc_number(question, answer, value)
     return None, answer
 
@@ -704,6 +933,28 @@ def finalize_multifile_answer(
             calc=calc_expr,
             quote_found=False,
         )
+    # ticket 367 (stage 2): the comparison direction is computed in CODE - the
+    # reader's comparison object (two operands, each verbatim-backed, plus the kind)
+    # is resolved deterministically; the code-built answer replaces the reader's
+    # own pick (the mfd-005 flip class), and a broken comparison is a refusal,
+    # never a guess
+    comparison = _parse_multifile_comparison(reply)
+    comp_veto, comp_answer = resolve_multifile_comparison(
+        question, comparison, files_text, file_names
+    )
+    if comp_veto is not None:
+        return DocResult(
+            "none",
+            sources=list(sources),
+            calls=calls,
+            rejected={"check": comp_veto},
+            quotes=quote_texts,
+            quote_files=quote_files,
+            calc=calc_expr,
+            quote_found=False,
+        )
+    if comp_answer:
+        answer = comp_answer
     first_file = quote_files[0] if quote_files else ""
     spoken = format_citation(
         answer, quote_texts[0] if quote_texts else "", {"file": first_file}, list(file_names)
@@ -734,6 +985,337 @@ def finalize_multifile_answer(
         quote_found=True,
         quote_files=quote_files,
     )
+
+
+# --- comparison direction in code (ticket 367, stage 2) -------------------------
+#
+# A comparison question (older/younger, larger/smaller, earlier/later, more/fewer,
+# higher/lower, born first) names two things and asks which one wins. The reader
+# used to pick the winner itself and flipped the direction (mfd-005: born 1944 vs
+# 1954 - answered the 1954 person). Now the reader returns the two operands with
+# their entities, the comparison kind, and a verbatim quote per operand; CODE picks
+# the winner and the difference deterministically (no model call). A broken
+# comparison is a refusal, never a guess.
+
+#: A question asks a comparison when it carries one of the closed comparison words
+#: (ticket 367, stage 2). The words are chosen so the dev set's non-comparison rows
+#: (e.g. "in the first round") do not fire: bare "first" is not a cue, "born first"
+#: is.
+_COMPARISON_CUE_RE = re.compile(
+    r"\b(?:older|younger|larger|smaller|bigger|greater|earlier|later|higher|lower"
+    r"|more|fewer|less)\b|born\s+first\b",
+    re.IGNORECASE,
+)
+
+#: The comparison word -> which value wins: "min" the smaller, "max" the larger.
+#: "inverted" (chart positions, ranks: smaller is better) flips the polarity.
+_COMPARISON_POLARITY: dict[str, str] = {
+    "older": "min",
+    "younger": "max",
+    "earlier": "min",
+    "later": "max",
+    "first": "min",
+    "born first": "min",
+    "last": "max",
+    "born last": "max",
+    "larger": "max",
+    "bigger": "max",
+    "greater": "max",
+    "higher": "max",
+    "smaller": "min",
+    "less": "min",
+    "fewer": "min",
+    "lower": "min",
+    "more": "max",
+    "longer": "max",
+    "shorter": "min",
+}
+
+#: A question about time/birth: two bare 4-digit numbers are then year-only dates
+#: ("1832" and "1879" for a born-first question), not plain numbers.
+_TEMPORAL_CUE_RE = re.compile(
+    r"\b(?:born|birth|age|ages|years?|built|released|founded|died|established|opened"
+    r"|debuted|published|premiered|inaugurated|formed|created|constructed|completed"
+    r"|started|launched|opened)\b",
+    re.IGNORECASE,
+)
+
+
+def _parse_multifile_comparison(reply: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The reply's comparison object as ``{kind, inverted, operands}`` (each operand
+    ``{entity, value, file, quote}``), or None when it is missing or not shaped
+    right (wrong kind type, a non-object operand, not exactly two operands)."""
+    raw = reply.get("comparison")
+    if not isinstance(raw, Mapping):
+        return None
+    kind = str(raw.get("kind") or "").strip().lower()
+    if not kind:
+        return None
+    raw_ops = raw.get("operands")
+    if not isinstance(raw_ops, list):
+        return None
+    ops: list[dict[str, str]] = []
+    for item in raw_ops:
+        if not isinstance(item, Mapping):
+            return None
+        op = {
+            "entity": str(item.get("entity") or "").strip(),
+            "value": str(item.get("value") or "").strip(),
+            "file": str(item.get("file") or "").strip(),
+            "quote": str(item.get("quote") or "").strip(),
+        }
+        if not (op["entity"] and op["value"] and op["file"] and op["quote"]):
+            return None
+        ops.append(op)
+    if len(ops) != 2:
+        return None
+    return {"kind": kind, "inverted": bool(raw.get("inverted")), "operands": ops}
+
+
+#: English number words, zero to ninety, for values the file states in words
+#: ("number nine on the Hot 100") instead of digits (ticket 367, stage 2).
+_NUMBER_WORDS: dict[str, int] = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
+    "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_ONES_WORDS = {i: w for w, i in _NUMBER_WORDS.items() if i < 10 or 10 <= i <= 19}
+_TENS_WORDS = {i // 10: w for w, i in _NUMBER_WORDS.items() if i >= 20}
+
+
+def _number_words_value(s: str) -> float | None:
+    """English number words 0-99 as a value ('nine', 'twenty one', 'twenty-one').
+    None when the string is not made of (at most two) number words."""
+    tokens = re.findall(r"[a-z]+", str(s or "").lower())
+    if not tokens or len(tokens) > 2:
+        return None
+    total = 0
+    for t in tokens:
+        if t not in _NUMBER_WORDS:
+            return None
+        total += _NUMBER_WORDS[t]
+    return float(total)
+
+
+def _int_in_words(n: int) -> str | None:
+    """n (0-99) in English words (zero returns 'zero')."""
+    if n < 0 or n > 99:
+        return None
+    tens, ones = divmod(n, 10)
+    parts = []
+    if tens:
+        parts.append(_TENS_WORDS[tens])
+    if ones:
+        parts.append(_ONES_WORDS[ones])
+    return " ".join(parts) if parts else "zero"
+
+
+def _parse_operand_value(value: str) -> tuple[str, float | date] | None:
+    """An operand's value: a date (full or year-only - ``parse_date``), a plain
+    number (commas allowed), number words 0-99, or an arithmetic expression over
+    numbers (a gain the file states as a difference, e.g. '95.1 - 24.5'). Returns
+    ``("date" | "number", value)``; None when it is none of those."""
+    s = str(value or "").strip()
+    if not s:
+        return None
+    parsed = parse_date(s)
+    if parsed is not None:
+        return "date", parsed[0]
+    if re.fullmatch(r"[\d,]+(?:\.\d+)?", s.replace(" ", "")):
+        try:
+            return "number", float(s.replace(",", ""))
+        except ValueError:
+            return None
+    wv = _number_words_value(s)
+    if wv is not None:
+        return "number", wv
+    v = safe_calc(s)
+    if v is not None:
+        return "number", v
+    return None
+
+
+def _value_backed_by_quote(value: str, quote: str) -> bool:
+    """The operand's value is backed by its quote: a date's year (and day + month
+    when given) appear in the quote; a number/expression's constants appear in the
+    quote's digits - or in words, when the file states the number in words
+    ("number nine on the Hot 100" backs the value 9). The quote is what the value
+    is verified against, not the whole file."""
+    digits_q = re.sub(r"[^0-9]", "", quote)
+    words_q = set(re.findall(r"[a-z]+", quote.lower()))
+    parsed = parse_date(value)
+    if parsed is not None:
+        d, year_only = parsed
+        if str(d.year) not in digits_q:
+            return False
+        if year_only:
+            return True
+        if str(d.day) not in digits_q:
+            return False
+        return (
+            _MONTH_NAMES_FULL[d.month - 1].lower() in quote.lower()
+            or str(d.month) in digits_q
+        )
+    nums = calc_operands(value)
+    if not nums:
+        parsed_num = _parse_operand_value(value)
+        if (
+            parsed_num is not None
+            and parsed_num[0] == "number"
+            and isinstance(parsed_num[1], float)
+        ):
+            nums = [parsed_num[1]]
+    if not nums:
+        return False
+    for n in nums:
+        digits = (str(int(n)) if float(n).is_integer() else str(n)).replace(".", "")
+        if digits and digits in digits_q:
+            continue
+        if float(n).is_integer():
+            in_words = _int_in_words(int(n))
+            if in_words and all(w in words_q for w in in_words.split()):
+                continue
+        return False
+    return True
+
+
+def resolve_multifile_comparison(
+    question: str,
+    comparison: dict[str, Any] | None,
+    files_text: Mapping[str, str],
+    file_names: Sequence[str],
+) -> tuple[str | None, str | None]:
+    """The ticket-367 stage-2 comparison resolution: returns ``(veto, spoken)``.
+
+    For a comparison question (the closed cue list) the reader must have returned
+    a valid comparison object; the code then: verifies each operand (a known file,
+    a VERBATIM quote in that file, a value the quote actually states), reconciles
+    the two values to a common type (both dates or both numbers - a bare 4-digit
+    number is a year-only date when the question is temporal or the other operand
+    is a date), picks the winner by the kind's polarity (flipped when
+    ``inverted``), and speaks the winner and the difference. Anything broken -
+    missing object, unknown kind, missing operand, unbacked quote or value, a tie,
+    a type mismatch, a zero denominator - is a REFUSAL (the veto name), never a
+    guess. A non-comparison question returns ``(None, None)``: the reader's own
+    answer stands as before."""
+    if _COMPARISON_CUE_RE.search(str(question or "")) is None:
+        return None, None
+    if comparison is None:
+        return "comparison_missing", None
+    if len(comparison["operands"]) != 2:
+        return "comparison_incomplete", None
+    kind = comparison["kind"]
+    polarity = _COMPARISON_POLARITY.get(kind)
+    if polarity is None:
+        return "comparison_unknown_kind", None
+    if comparison.get("inverted"):
+        polarity = "max" if polarity == "min" else "min"
+    verified: list[tuple[dict[str, str], str, float | date]] = []
+    for op in comparison["operands"]:
+        f = resolve_file_name(op["file"], file_names)
+        if f is None or files_text.get(f) is None:
+            return "comparison_operand_file", None
+        if not op["entity"] or not op["value"]:
+            return "comparison_incomplete", None
+        if not op["quote"] or _fold(op["quote"]) not in _fold(files_text[f]):
+            return "comparison_operand_unbacked", None
+        value = _parse_operand_value(op["value"])
+        if value is None or not _value_backed_by_quote(op["value"], op["quote"]):
+            return "comparison_operand_value", None
+        verified.append((op, value[0], value[1]))
+    (op1, t1, v1), (op2, t2, v2) = verified
+    # reconcile the two values to a common type: both dates, or both numbers (a
+    # bare 4-digit number is a year-only date when the question is temporal, or
+    # when the other operand is already a date)
+    temporal = _TEMPORAL_CUE_RE.search(str(question or "")) is not None
+    d1 = d2 = None
+    if t1 == "date" and t2 == "date" and isinstance(v1, date) and isinstance(v2, date):
+        d1, d2 = v1, v2
+    elif (
+        t1 == "number"
+        and t2 == "number"
+        and isinstance(v1, float)
+        and isinstance(v2, float)
+        and 1000 <= v1 <= 2999
+        and 1000 <= v2 <= 2999
+        and temporal
+    ):
+        d1, d2 = date(int(v1), 1, 1), date(int(v2), 1, 1)
+    elif (
+        t1 == "date"
+        and t2 == "number"
+        and isinstance(v1, date)
+        and isinstance(v2, float)
+        and 1000 <= v2 <= 2999
+    ):
+        d1, d2 = v1, date(int(v2), 1, 1)
+    elif (
+        t2 == "date"
+        and t1 == "number"
+        and isinstance(v2, date)
+        and isinstance(v1, float)
+        and 1000 <= v1 <= 2999
+    ):
+        d1, d2 = date(int(v1), 1, 1), v2
+    elif not (t1 == "number" and t2 == "number"):
+        return "comparison_type_mismatch", None
+
+    if d1 is not None and d2 is not None:
+        if d1 == d2:
+            return "comparison_tie", None
+        pair = sorted(((op1, v1, d1), (op2, v2, d2)), key=lambda p: p[2])
+        winner, loser = (pair[0], pair[1]) if polarity == "min" else (pair[1], pair[0])
+        opw, vw = winner[0], winner[2]
+        lv = loser[2]
+        diff = abs(vw.year - lv.year)
+        if diff == 0:
+            return "comparison_tie", None
+        if re.search(r"\bhow many times\b", question, re.IGNORECASE):
+            # a ratio of dates is not a sane question
+            return "comparison_type_mismatch", None
+        tail = (
+            f"by about {diff} year{'s' if diff != 1 else ''} "
+            f"({op1['value']} versus {op2['value']})."
+        )
+        if kind == "born first":
+            return None, f"{opw['entity']} was born first, {tail}"
+        if kind == "first":
+            return None, f"{opw['entity']} came first, {tail}"
+        return None, f"{opw['entity']} is {kind}, {tail}"
+
+    # numbers
+    if not (isinstance(v1, float) and isinstance(v2, float)):
+        return "comparison_type_mismatch", None
+    f1, f2 = v1, v2
+    if abs(f1 - f2) <= 1e-9:
+        return "comparison_tie", None
+    if kind in ("first", "last", "longer", "shorter"):
+        # numeric first/last/longer/shorter is not a coherent comparison
+        return "comparison_type_mismatch", None
+    pair = sorted(((op1, f1), (op2, f2)), key=lambda p: p[1])
+    (opw, vw), (_loper, lv) = (
+        pair[0],
+        pair[1],
+    ) if polarity == "min" else (pair[1], pair[0])
+    if re.search(r"\bhow many times\b", question, re.IGNORECASE):
+        hi, lo = max(vw, lv), min(vw, lv)
+        if abs(lo) <= 1e-9:
+            return "comparison_zero", None
+        ratio = hi / lo
+        ratio_s = f"{ratio:.2f}".rstrip("0").rstrip(".") or "0"
+        return None, (
+            f"{opw['entity']} is {kind}, by about {ratio_s} times "
+            f"({op1['value']} versus {op2['value']})."
+        )
+    diff = abs(vw - lv)
+    diff_s = _trim_float(diff)
+    if kind in ("more", "fewer", "less"):
+        return None, (
+            f"{opw['entity']} has {kind}, by {diff_s} ({op1['value']} versus {op2['value']})."
+        )
+    return None, f"{opw['entity']} is {kind}, by {diff_s} ({op1['value']} versus {op2['value']})."
 
 
 async def read_documents(
