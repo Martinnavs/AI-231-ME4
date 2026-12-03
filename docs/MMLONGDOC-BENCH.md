@@ -1526,3 +1526,101 @@ parallel threads and serves the results from the cache; the ingest loop itself
 stays sequential (see the ticket's Execution Log). No results yet: the
 measurement is to rebuild the dev corpus with this backend and re-run the dev
 lane against `dev-reader-2a` (no OCR) and `dev-reader-301d` (RapidOCR O-1).
+
+## Per-file cards (ticket 360)
+
+Verdict: **ADOPT (cards + routing v2, weight 1.0)** — the gate passes:
+unsealed100 R@1 0.950 -> 0.970 (+2.0 pp over the v2 baseline, the ticket 345
+gate bar), dev R@1 unchanged (0.732), dev R@10 up 0.878 -> 0.890, and no set
+loses more than 1 pp R@1. Bare cards (no v2) miss the dev gate on
+disjoint60 (observation only, -2 pp R@1, 1 of 50 rows), so the adoptable
+config is cards on top of v2. The card field stays OFF by default
+(`DOC_CARDS_V2` / `DbIndex(cards_v2=...)`); flag-off ranking is
+byte-identical (all 82 dev questions, and the baseline/v2 runs reproduce the
+ticket 338/339/345 numbers exactly).
+
+Idea (docs/research/RAG-TECHNIQUES-FABLE-2026-12-03.md rank 1): routing is
+the largest failure class, and ticket 345 showed that extra terms coming from
+the QUERY (HyDE/rewrites) drift. So the extra terms come from the DOCUMENT:
+`scripts/gen_file_cards.py` gives every corpus file one card — its real
+title, a few aliases, a <= 2-sentence summary and 5-10 short spoken-style
+questions the file answers (the repo's HyPE / document-augmentation idea) —
+written by one cheap model call per file from the ingest-time title/headings/
+column names plus the first ~3,000 characters of text. Rules in the prompt:
+only facts stated in the input, no invented numbers or names, questions must
+be answerable from the file, no file extensions. Cards are cached by file
+sha256 (`out/cards/<parent>-<stem>.jsonl`), so they are a one-time pre-parse
+cost; query time is unchanged.
+
+Indexing: the card text (title + aliases + summary + questions, one token
+bag) is its own weighted field of the lexical file ranking — the
+IDF-weighted overlap of the query terms with the card tokens counts at
+`cards_weight` of the body channel's weight (ticket grid: 0.5 / 1.0). A file
+whose body does not match but whose card does still becomes a candidate —
+that is the whole point. Source: the corpus DB's `file_cards_v2` table, a
+`<db>.cards.jsonl` sidecar, or an explicit jsonl/DB path; `DbIndex(...,
+cards_v2=...)` or `DOC_CARDS_V2` (default OFF), `scripts/eval_routing.py
+--cards <jsonl or db> --cards-weight <w>`.
+
+Cards generated (free Qwen relay, thinking off; 0 failures, coverage 1.0 on
+every corpus): corpus25 25/25, unsealed500 482/482, disjoint 46/46, standin
+370/370. Tokens per file: 1106 in / 256 out (corpus25), 1246 / 265
+(unsealed500), 893 / 229 (disjoint), 1316 / 271 (standin).
+
+Routing results (R@1 / R@3 / R@10 / never-in-top-10):
+
+| set (n) | baseline | v2 | cards (w1) | cards+v2 (w1) | cards05 | cards05+v2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| dev (82) | .720 / .793 / .878 / 10 | .732 / .841 / .878 / 10 | .720 / .817 / .890 / 9 | **.732 / .841 / .890 / 9** | .720 / .805 / .890 / 9 | .732 / .841 / .890 / 9 |
+| unsealed100 (100) | .910 / .960 / .990 / 1 | .950 / 1.000 / 1.000 / 0 | .960 / .980 / .990 / 1 | **.970 / 1.000 / 1.000 / 0** | .920 / .980 / .990 / 1 | .980 / 1.000 / 1.000 / 0 |
+| disjoint60 (50, obs) | .600 / .620 / .620 / 19 | .600 / .620 / .620 / 19 | .580 / .620 / .680 / 16 | .600 / .620 / .640 / 18 | - | - |
+| rep40 (20, obs) | .550 / .800 / .900 / 2 | .550 / .800 / .900 / 2 | .600 / .850 / .950 / 1 | .600 / .850 / .950 / 1 | - | - |
+
+Weight choice (tuned on dev only, the tiny 2-value grid): w=1.0 beats
+w=0.5 on dev R@3 (cards: .817 vs .805; cards+v2 ties at .841) and ties on
+R@10, so 1.0 is the adopt weight. (On unsealed100, w=0.5 + v2 scores 0.980
+with no lost rows — observed, not tuned on.)
+
+Rows moved (cards+v2 w1 vs v2, and cards w1 vs baseline):
+
+- unsealed100 cards vs base: R@1 gained ur-010, ur-021, ur-035, ur-041,
+  ur-043; lost none.
+- unsealed100 cards+v2 vs v2: gained ur-021, ur-035, ur-041; lost ur-088
+  ("On my Huawei phone, how do I move text from Notepad into a text
+  message?") — the HONOR Watch GS Pro guide's card ("...published by Huawei
+  Technologies...") out-ranked the gold nova y70 guide (rank 1 -> 2). The
+  one loss class: brand tokens in a card pulling the sibling device's guide.
+- dev: R@1 unchanged in every config; all card configs pull q0933
+  ("who is the presenter of this slide?") into the top 10 (never-in-top-10
+  10 -> 9) — a deictic slide question the body match never found.
+- disjoint60 cards vs base: lost q0680 at R@1 (the -2 pp); gained
+  q0403/q0649/q0727 at R@10. cards+v2 loses nothing at R@1.
+- rep40 cards (both weights): gained rep-001, rep-027 at R@1, lost rep-038
+  ("Anders_Grubb.docx" vs the same person's wiki HTML page — the html card's
+  fuller bio summary wins); gained rep-036 at R@10.
+
+Cost: 923 files carded for ~1.16 M input + 0.24 M output relay tokens
+(free). Gemini projection at the conservative $0.30/M in + $2.50/M out
+(1246 in / 265 out per file, unsealed500 mean): 500 files ≈ 0.62 M in /
+0.13 M out ≈ **$0.19 in + $0.33 out ≈ $0.52** (under $1.10 even at 2x for
+retries). A paid Gemini carding pass over a 500-file corpus costs about the
+price of one judge run.
+
+Notes / caveats:
+
+- Flag-off identity: `t360-base` reproduces the ticket 338/345 baseline runs
+  exactly on all four sets and `t360-v2` reproduces dev-v2, u100-v2 and
+  disjoint60-v2-final. The one exception, rep40-v2-final (0.500 R@1, written
+  2026-12-02 during the 339 tuning), does not reproduce under the current
+  constants (0.550, = baseline): pre-existing 339 tuning-state drift, not
+  caused by this ticket (the base run, which exercises the same code path
+  without the card field, reproduces exactly).
+- disjoint60/rep40 are SEALED observation-only sets; the card numbers there
+  are reported, not tuned on (no tuning notes, per the harness refusal).
+- Cards never block: a failed file simply has no card; the generator aborts
+  loudly only on 8 consecutive relay failures.
+- Files: `scripts/gen_file_cards.py`, `src/voice_agent/rag/dbindex.py`
+  (`parse_cards_v2`, `load_card_tokens`, the card channel in
+  `_file_ranking`), `scripts/eval_routing.py` (`--cards`,
+  `--cards-weight`), `tests/test_file_cards_v2_360.py` (15 tests),
+  `docs/tickets/360-file-cards-v2.md`.
