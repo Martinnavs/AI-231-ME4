@@ -2476,7 +2476,8 @@ def _make_default_ask_fn(
 
     from voice_pipeline.ask_documents import ask_documents
     from voice_pipeline.doc_answer import passages_with_meta
-    from voice_pipeline.doc_reader import multifile_segments, read_documents
+    from voice_pipeline.doc_reader import read_documents
+    from voice_pipeline.intent_parser import use_multifile
 
     async def _single_context(q: str) -> list[dict[str, Any]]:
         if lane == "wholedoc":
@@ -2489,9 +2490,16 @@ def _make_default_ask_fn(
         # ticket 380: DOC_MULTIFILE (ticket 349 arm A) — the gate must measure the
         # SAME multi-file context the bench measures, so import the bench's wholedoc
         # context builder (scripts/bench_baselines.wholedoc_context_fn) instead of
-        # duplicating the wiring. The default-off path never reaches this branch.
+        # duplicating the wiring. ticket 368: the per-question decision is the
+        # rules-only intent parser (use_multifile) — the arm-A segment split alone
+        # over-routed single-thing questions (gld-041 / gld-083, ticket 380). The
+        # default-off path never reaches this branch.
         context_fn: Callable[[str], Awaitable[list[dict[str, Any]]]] = (
-            load_baselines_mod().wholedoc_context_fn(index, query_max_chars=2000, multifile=True)
+            load_baselines_mod().wholedoc_context_fn(
+                index,
+                query_max_chars=2000,
+                gate=lambda q: bool(use_multifile(q, file_names)),
+            )
         )
     else:
         context_fn = _single_context
@@ -2505,11 +2513,14 @@ def _make_default_ask_fn(
         t0 = time.perf_counter()
         if lane == "wholedoc":
             # ticket 380: the multi-file prompt + per-file verification, on only when
-            # the flag is on AND the question names two or more things — the same
-            # rule the bench's base_ask uses, so the reader's multifile mode matches
-            # the context context_fn built. Default off: multifile=False, i.e.
-            # byte-identical to the pre-349 behaviour.
-            mf = multifile and bool(multifile_segments(question))
+            # the flag is on; ticket 368: AND the rules-only intent parser routes the
+            # question to the multi-file path — the SAME decision context_fn uses, so
+            # the reader's multifile mode matches the context context_fn built. For
+            # everything the parser routes single-file (single_fact / aggregate /
+            # chitchat / one-fact computed) this is False: flag on == flag off.
+            # Default off: multifile=False, i.e. byte-identical to the pre-349
+            # behaviour.
+            mf = multifile and bool(use_multifile(question, file_names))
             res = await read_documents(
                 question,
                 context=context_fn,
