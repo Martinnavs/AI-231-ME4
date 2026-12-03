@@ -1,0 +1,384 @@
+{
+  "schema_version": 1,
+  "generated_by": "build_extras.py",
+  "files": {
+    "extra/scans/kestrel_grant_clean.pdf": {
+      "rel_key": "extra/scans/kestrel_grant_clean.pdf",
+      "kind": "scan_pdf",
+      "sha256": "b8d7b411f53b7c4c62d102a5ab64ed2c9d82400fd9b569637e5e05c775b8aed8",
+      "bytes": 146863,
+      "facts_planted": [
+        "Kestrel Marine Research Institute",
+        "KMR-2026-418",
+        "$184,500",
+        "Dr. Liora Vance",
+        "14 Nov 2027"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Kestrel Marine Research Institute",
+        "Dr. Liora Vance",
+        "KMR-2026-418"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/kestrel_grant_clean.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.05,
+      "min_number_recall": 0.98,
+      "ocr_truth": "Kestrel Marine Research Institute\nGrant Notice KMR-2026-418\nAward amount: $184,500\nPrincipal Investigator: Dr. Liora Vance\nAward expiry: 14 Nov 2027"
+    },
+    "extra/scans/vespera_memo_noisy.pdf": {
+      "rel_key": "extra/scans/vespera_memo_noisy.pdf",
+      "kind": "scan_pdf",
+      "sha256": "bbb77105e0cd891cbd5f2fe1a86eba9cf304f37d5ba58b7ec148af331587c4c0",
+      "bytes": 256141,
+      "facts_planted": [
+        "Vespera Lab",
+        "-78.5",
+        "-71.0",
+        "48 hours"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Vespera Lab",
+        "Cryo-vault"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/vespera_memo_noisy.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.15,
+      "min_number_recall": 0.9,
+      "ocr_truth": "Vespera Lab - Internal Memo\nCryo-vault target temperature: -78.5 C\nAlarm threshold: -71.0 C\nBackup generator run time: 48 hours"
+    },
+    "extra/scans/orchid_notice_lowcontrast.pdf": {
+      "rel_key": "extra/scans/orchid_notice_lowcontrast.pdf",
+      "kind": "scan_pdf",
+      "sha256": "87150d126ae01f03c3d8a5bad4e9fd708cacc9e9dbcb797a4dda76007c135d00",
+      "bytes": 85155,
+      "facts_planted": [
+        "Orchid Bay Clinic",
+        "17:30",
+        "20:45",
+        "6294"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Orchid Bay Clinic"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/orchid_notice_lowcontrast.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.25,
+      "min_number_recall": 0.85,
+      "ocr_truth": "Orchid Bay Clinic\nEvening hours: 17:30 to 20:45\nTriage desk extension: 6294"
+    },
+    "extra/scans/saffron_bulletin_twocol.pdf": {
+      "rel_key": "extra/scans/saffron_bulletin_twocol.pdf",
+      "kind": "scan_pdf",
+      "sha256": "4093221f191c9383ab960cdeb1d0c8ddd554845cb41a279056a9d85ba44e8412",
+      "bytes": 113324,
+      "facts_planted": [
+        "Saffron Ridge Observatory",
+        "2.4 meters",
+        "18 Dec to 04 Jan",
+        "2,815 m"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Saffron Ridge Observatory"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/saffron_bulletin_twocol.txt",
+      "ocr_metric": "cer_uf",
+      "max_cer": 0.12,
+      "min_number_recall": 0.9,
+      "ocr_truth": "Saffron Ridge Observatory\nWinter bulletin\nMirror diameter: 2.4 meters\nSeeing report: stable skies\nWinter closure: 18 Dec to 04 Jan\nSite elevation: 2,815 m\nNightly program: photometry"
+    },
+    "extra/scans/brambleton_fares_table_scan.pdf": {
+      "rel_key": "extra/scans/brambleton_fares_table_scan.pdf",
+      "kind": "scan_pdf",
+      "sha256": "4250b8613c3ef75e1a11e303985e795ed51a0db81257564b977405944a83dd43",
+      "bytes": 166756,
+      "facts_planted": [
+        "Brambleton Transit Authority",
+        "118.50",
+        "Senior discount",
+        "35%"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Brambleton Transit Authority"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/brambleton_fares_table_scan.txt",
+      "ocr_metric": "cer_uf",
+      "max_cer": 0.12,
+      "min_number_recall": 0.9,
+      "ocr_truth": "Brambleton Transit Authority - Fares\nZone Single Monthly\n1 2.20 44.00\n2 3.10 62.00\n3 4.50 118.50\n4 5.90 152.00\nSenior discount 35%"
+    },
+    "extra/scans/harbor_cafe_receipt.jpg": {
+      "rel_key": "extra/scans/harbor_cafe_receipt.jpg",
+      "kind": "scan_image",
+      "sha256": "dfdb902ba2daed21c81fa9e4803592cd14150f61d2fad664efef12e8fc930ed1",
+      "bytes": 233030,
+      "facts_planted": [
+        "Harbor Cafe",
+        "HC-9042",
+        "2026-08-19",
+        "46.80",
+        "4.68",
+        "51.48"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Harbor Cafe",
+        "HC-9042"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/harbor_cafe_receipt.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.15,
+      "min_number_recall": 0.9,
+      "ocr_truth": "Harbor Cafe\nReceipt #HC-9042\n2026-08-19\nSubtotal: $46.80\nService charge: $4.68\nTotal: $51.48"
+    },
+    "extra/scans/mixed_inspection_report.pdf": {
+      "rel_key": "extra/scans/mixed_inspection_report.pdf",
+      "kind": "mixed_pdf",
+      "sha256": "40c3fd523f8d987b83281363c4a06c7307eb68318e8ed501cccdcd3141beb25c",
+      "bytes": 115315,
+      "facts_planted": [
+        "M. Solis",
+        "Pier 7",
+        "Pass",
+        "2026-09-02"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "M. Solis",
+        "Valve V-19"
+      ],
+      "ocr_truth_file": "ocr_ground_truth/mixed_inspection_report.txt",
+      "ocr_metric": "cer_f",
+      "max_cer": 0.05,
+      "min_number_recall": 0.98,
+      "ocr_truth": "Valve V-19 pressure: 6.4 bar\nRetest due: 2027-02-15\nHydro test passed"
+    },
+    "extra/sheets/brambleton_ridership.xlsx": {
+      "rel_key": "extra/sheets/brambleton_ridership.xlsx",
+      "kind": "xlsx",
+      "sha256": "5c1ce6e7c8cf4099d1ff97073dea3609ec39480abc84be4524de7785208f64e7",
+      "bytes": 6037,
+      "facts_planted": [
+        "Brambleton Transit Authority",
+        "thousands",
+        "North Dock",
+        "412.5",
+        "488.4",
+        "excludes shuttle"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Brambleton Transit Authority",
+        "North Dock"
+      ]
+    },
+    "extra/sheets/kestrel_sensor_readings.csv": {
+      "rel_key": "extra/sheets/kestrel_sensor_readings.csv",
+      "kind": "csv",
+      "sha256": "1e7bd2eecec92682198989119a5028d7f6be1f72f21968df8e496b6c569d247a",
+      "bytes": 870,
+      "facts_planted": [
+        "Kestrel Sensor Readings",
+        "salinity_PSU",
+        "buoy_depth_m",
+        "2026-03-01 00:00"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Kestrel Sensor Readings",
+        "KMR-B7"
+      ]
+    },
+    "extra/docs/vespera_safety_handbook.docx": {
+      "rel_key": "extra/docs/vespera_safety_handbook.docx",
+      "kind": "docx",
+      "sha256": "a2c2cd9b67150594f681962d66c4d3977338b43a8e1f60c5c4991f2ffc22c2ff",
+      "bytes": 1355,
+      "facts_planted": [
+        "Novec-7200",
+        "B-14",
+        "25",
+        "Vespera Lab Safety Handbook",
+        "except Class D"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Vespera Lab",
+        "Novec-7200"
+      ]
+    },
+    "extra/decks/kestrel_budget_2026.pptx": {
+      "rel_key": "extra/decks/kestrel_budget_2026.pptx",
+      "kind": "pptx",
+      "sha256": "968619f22deaf49eeeb9ce7e428a8f1e5c84c18412d3e25b756fb61c963ec4ef",
+      "bytes": 36556,
+      "facts_planted": [
+        "Kestrel Budget 2026",
+        "Quarterly spend",
+        "Marine Acoustics",
+        "7",
+        "Logistics",
+        "5"
+      ],
+      "needs_369": false,
+      "needs_359c": true,
+      "unique_entities": [
+        "Kestrel Budget 2026",
+        "Marine Acoustics"
+      ]
+    },
+    "extra/docs/saffron_annual_summary.pdf": {
+      "rel_key": "extra/docs/saffron_annual_summary.pdf",
+      "kind": "pdf",
+      "sha256": "d2b519e14081bb579911be89f90df97b3b710251ed553e5fb030cdb7456b1e47",
+      "bytes": 1995,
+      "facts_planted": [
+        "Saffron Ridge Observatory",
+        "214",
+        "0.68",
+        "Figure 2"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "Saffron Ridge Observatory"
+      ]
+    },
+    "extra/policies/travel_reimbursement_2024.md": {
+      "rel_key": "extra/policies/travel_reimbursement_2024.md",
+      "kind": "md",
+      "sha256": "c19d51aedbac1ba5809f68a163cceff9c99431f71be1250cdcf0cc76b3433e4f",
+      "bytes": 172,
+      "facts_planted": [
+        "$55/day",
+        "0.62",
+        "500",
+        "2024-01-01"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "$55/day",
+        "$0.62/mile"
+      ]
+    },
+    "extra/policies/travel_reimbursement_2025_revised.md": {
+      "rel_key": "extra/policies/travel_reimbursement_2025_revised.md",
+      "kind": "md",
+      "sha256": "1eed576d33055beb17fea6b5a6238a43591f309530290c0d200f3f1012aa9cb3",
+      "bytes": 194,
+      "facts_planted": [
+        "$68/day",
+        "0.70",
+        "750",
+        "2025-07-01",
+        "supersedes the 2024 edition"
+      ],
+      "needs_369": false,
+      "needs_359c": false,
+      "unique_entities": [
+        "$68/day",
+        "$0.70/mile"
+      ]
+    },
+    "extra/alt/orchid_lab_schedule.odt": {
+      "rel_key": "extra/alt/orchid_lab_schedule.odt",
+      "kind": "odt",
+      "sha256": "5cf95b87627d106206b4fbf2ecdcad789e5bf71e69519247f2672512448d39e0",
+      "bytes": 790,
+      "facts_planted": [
+        "Orchid Bay Clinic",
+        "05:15",
+        "Biosafety cabinet 2"
+      ],
+      "needs_369": true,
+      "needs_359c": false,
+      "unique_entities": [
+        "Orchid Bay Clinic"
+      ]
+    },
+    "extra/alt/vespera_equipment.ods": {
+      "rel_key": "extra/alt/vespera_equipment.ods",
+      "kind": "ods",
+      "sha256": "abb958cc8349cd05009a1c5d925601e1d34fe58e8a76514a235bb9ea8e3349f7",
+      "bytes": 845,
+      "facts_planted": [
+        "Centrifuge-3",
+        "4,200 rpm",
+        "121 C"
+      ],
+      "needs_369": true,
+      "needs_359c": false,
+      "unique_entities": [
+        "Vespera Lab",
+        "Centrifuge-3"
+      ]
+    },
+    "extra/alt/kestrel_brief.odp": {
+      "rel_key": "extra/alt/kestrel_brief.odp",
+      "kind": "odp",
+      "sha256": "e1566a732582b4eff9c7ed7d945258dad021d4b9257c7c1ea5be4e419d4d1841",
+      "bytes": 867,
+      "facts_planted": [
+        "Kestrel Marine Research",
+        "Dock C berth 12",
+        "06:30"
+      ],
+      "needs_369": true,
+      "needs_359c": false,
+      "unique_entities": [
+        "Kestrel Marine Research",
+        "Dock C berth 12"
+      ]
+    },
+    "extra/alt/saffron_alerts.json": {
+      "rel_key": "extra/alt/saffron_alerts.json",
+      "kind": "json",
+      "sha256": "75e6e083e89dd802bbd5fd698506e73ede2773a75306099c3812eac91f1f321a",
+      "bytes": 149,
+      "facts_planted": [
+        "Saffron Ridge Observatory",
+        "72",
+        "rotates weekly",
+        "2026-06-11"
+      ],
+      "needs_369": true,
+      "needs_359c": false,
+      "unique_entities": [
+        "Saffron Ridge Observatory",
+        "dome_lock_code_note"
+      ]
+    },
+    "extra/alt/brambleton_dispatch.eml": {
+      "rel_key": "extra/alt/brambleton_dispatch.eml",
+      "kind": "eml",
+      "sha256": "add73cfcd98bd495bdeb9771a38d28868456578f4260e1b9127884cfe73fd753",
+      "bytes": 248,
+      "facts_planted": [
+        "Line 4 express suspended 19 Oct",
+        "B-22",
+        "Brambleton Transit Authority"
+      ],
+      "needs_369": true,
+      "needs_359c": false,
+      "unique_entities": [
+        "Brambleton Transit Authority",
+        "Line 4 express"
+      ]
+    }
+  }
+}
