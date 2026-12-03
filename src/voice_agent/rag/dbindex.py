@@ -155,6 +155,169 @@ def parse_route_v2(spec: bool | str | None) -> frozenset[str]:
     return frozenset(out)
 
 
+# --- per-file retrieval cards (ticket 360) ----------------------------------------
+# A card per file (its real title, aliases, a 1-2 sentence summary and the
+# questions the file answers) is indexed as its OWN weighted lexical field in
+# the file ranking: the IDF-weighted overlap of the query terms with the
+# card's tokens, at ``cards_weight`` of the body channel's weight (the body
+# channel counts full IDF). The terms come from the DOCUMENT, not the query -
+# the ticket 345 lesson. OFF by default: ``cards_v2=None`` reads the
+# DOC_CARDS_V2 environment variable, off values keep today's ranking exactly.
+#
+# Source spec (argument or env):
+#   None | False | "0" | "off" | ""            off
+#   True | "auto" | "on"                       the ``file_cards_v2`` table in
+#                                              the corpus DB, else the sidecar
+#                                              <db>.cards.jsonl next to it
+#   a number / numeric string                  "auto" source at that weight
+#   a path (jsonl or a corpus DB with the
+#    ``file_cards_v2`` table)                  explicit source, weight 1.0
+#: the corpus-DB table holding the cards (file, title, aliases, summary,
+#: questions; aliases/questions are JSON arrays).
+CARDS_V2_TABLE = "file_cards_v2"
+#: sidecar JSONL name next to the corpus DB for the "auto" source.
+CARDS_V2_SIDECAR_SUFFIX = ".cards.jsonl"
+_CARDS_OFF_STRS = frozenset({"", "0", "off", "false", "no"})
+_CARDS_AUTO_STRS = frozenset({"auto", "on", "true", "yes", "1"})
+
+
+def parse_cards_v2(spec: bool | str | Path | float | None) -> tuple[str | Path | None, float]:
+    """Resolve the cards_v2 source spec to ``(source, weight)``.
+
+    ``source`` is None (off), the string ``"auto"``, or a jsonl/DB path.
+    A bare number (or numeric string) means the auto source at that weight.
+    """
+    if spec is None:
+        spec = os.environ.get("DOC_CARDS_V2") or None
+    if spec is None or spec is False:
+        return None, 1.0
+    if spec is True:
+        return "auto", 1.0
+    if isinstance(spec, (float, int)):
+        weight = float(spec)
+    elif isinstance(spec, (str, Path)):
+        s = str(spec).strip()
+        if s.lower() in _CARDS_OFF_STRS:
+            return None, 1.0
+        if s.lower() in _CARDS_AUTO_STRS:
+            return "auto", 1.0
+        try:
+            return "auto", float(s)
+        except ValueError:
+            return Path(s), 1.0
+    else:
+        raise TypeError(
+            f"cards_v2 must be a bool, a str/Path, a number, or None, got {type(spec).__name__}"
+        )
+    if weight <= 0:
+        return None, 1.0
+    return "auto", weight
+
+
+def _card_tokens(
+    title: str, aliases: list[str], summary: str, questions: list[str]
+) -> frozenset[str]:
+    """All tokens of the card text (the whole field is indexed as one bag)."""
+    toks: set[str] = set()
+    for part in [title, summary, " ".join(aliases), " ".join(questions)]:
+        if part:
+            toks.update(tokenize(part))
+    return frozenset(toks)
+
+
+def load_cards_from_table(conn: sqlite3.Connection) -> dict[str, frozenset[str]]:
+    """rel_key -> card token set, from a ``file_cards_v2`` table of
+    (file, title, aliases, summary, questions); aliases/questions are JSON
+    arrays. Returns {} when the table is absent or empty."""
+    row = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (CARDS_V2_TABLE,),
+    ).fetchone()
+    if row is None:
+        return {}
+    out: dict[str, frozenset[str]] = {}
+    for f, title, aliases, summary, questions in conn.execute(
+        f"SELECT file, title, aliases, summary, questions FROM {CARDS_V2_TABLE}"
+    ):
+        try:
+            al = json.loads(aliases) if aliases else []
+            qs = json.loads(questions) if questions else []
+            al = [str(x) for x in al] if isinstance(al, list) else []
+            qs = [str(x) for x in qs] if isinstance(qs, list) else []
+        except ValueError:
+            al, qs = [], []
+        toks = _card_tokens(str(title or ""), al, str(summary or ""), qs)
+        if toks:
+            out[str(f)] = toks
+    return out
+
+
+def load_cards_from_jsonl(path: Path) -> dict[str, frozenset[str]]:
+    """rel_key -> card token set from a cards JSONL (one line per file with
+    file/title/aliases/summary/questions - the scripts/gen_file_cards.py
+    cache format; extra keys are ignored)."""
+    out: dict[str, frozenset[str]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        f = str(row.get("file") or "").strip()
+        if not f:
+            continue
+        toks = _card_tokens(
+            str(row.get("title") or ""),
+            [str(x) for x in (row.get("aliases") or [])]
+            if isinstance(row.get("aliases"), list)
+            else [],
+            str(row.get("summary") or ""),
+            [str(x) for x in (row.get("questions") or [])]
+            if isinstance(row.get("questions"), list)
+            else [],
+        )
+        if toks:
+            out[f] = toks
+    return out
+
+
+def load_card_tokens(db: Path, source: str | Path) -> dict[str, frozenset[str]]:
+    """The cards for a corpus DB from a resolved source: a jsonl path, a DB
+    path (its ``file_cards_v2`` table), or "auto" (the corpus DB's own table,
+    else the <db>.cards.jsonl sidecar next to it). Raises DbIndexError when
+    the source is given but nothing is found."""
+    if source == "auto":
+        table = load_cards_from_table(_ro_conn(db))
+        if table:
+            return table
+        sidecar = Path(db).with_name(Path(db).name + CARDS_V2_SIDECAR_SUFFIX)
+        if sidecar.is_file():
+            table = load_cards_from_jsonl(sidecar)
+            if table:
+                return table
+        raise DbIndexError(
+            f"cards_v2 auto source not found for {db}: no {CARDS_V2_TABLE} table "
+            f"and no {sidecar.name} sidecar"
+        )
+    path = Path(source)
+    if not path.exists():
+        raise DbIndexError(f"cards_v2 source not found: {path}")
+    if path.suffix == ".jsonl":
+        table = load_cards_from_jsonl(path)
+    else:
+        table = load_cards_from_table(_ro_conn(path))
+    if not table:
+        raise DbIndexError(f"cards_v2 source has no cards: {path}")
+    return table
+
+
+def _ro_conn(db: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    conn.execute("PRAGMA query_only = ON")
+    return conn
+
+
 def _osa_at_most(a: str, b: str, k: int) -> bool:
     """True when the optimal-string-alignment (Damerau) distance of
     ``a``/``b`` is <= ``k`` (a transposition of adjacent chars counts as
@@ -458,11 +621,19 @@ class DbIndex:
         *,
         raw_root: Path | None = None,
         route_v2: bool | str | None = None,
+        cards_v2: bool | str | Path | float | None = None,
+        cards_weight: float | None = None,
     ) -> None:
         self.folder = db.parent
         self._raw_root = raw_root
         #: v2 routing switches (ticket 339); empty = today's behaviour.
         self._route_v2 = parse_route_v2(route_v2)
+        #: per-file retrieval cards (ticket 360): rel_key -> card token set,
+        #: or None when the flag is off (then the ranking is byte-identical
+        #: to the flag-less behaviour).
+        self._cards_v2: dict[str, frozenset[str]] | None = None
+        self._cards_v2_weight = 1.0
+        self._cards_v2_source: str | None = None
         db = Path(db)
         fts_db = db.with_name(db.name + ".fts")
 
@@ -518,6 +689,28 @@ class DbIndex:
         self._v2_vocab_by_len: dict[int, list[str]] | None = None
         self._v2_vocab_mask: dict[str, int] | None = None
         self._v2_page_of: dict[str, int] | None = None
+
+        # per-file cards (ticket 360); off by default, the DOC_CARDS_V2
+        # environment variable when the argument is None.
+        source, w = parse_cards_v2(cards_v2)
+        if source is not None:
+            if cards_weight is not None:
+                w = float(cards_weight)
+            self._cards_v2 = load_card_tokens(db, source)
+            self._cards_v2_weight = w
+            self._cards_v2_source = "auto" if source == "auto" else str(source)
+
+    @property
+    def cards_v2(self) -> dict[str, Any] | None:
+        """The active cards_v2 field (source + weight), or None when off.
+        Recorded by scripts/eval_routing.py in the run JSON."""
+        if self._cards_v2 is None:
+            return None
+        return {
+            "source": self._cards_v2_source,
+            "weight": self._cards_v2_weight,
+            "files": len(self._cards_v2),
+        }
 
     @property
     def route_v2(self) -> frozenset[str]:
@@ -801,6 +994,13 @@ class DbIndex:
         - ``title``: the file's own title tokens (first meaningful line of
           page 1, see file_cards.extract_title_from_chunks) join the
           filename-token channel.
+
+        Ticket 360 (``cards_v2``, off by default): each file's retrieval card
+        (title, aliases, summary, questions - the file_cards_v2 table or a
+        sidecar JSONL) is its own weighted field: the IDF-weighted overlap of
+        the query terms with the card tokens counts at ``cards_weight`` of
+        the body channel's weight, and a file whose body does not match but
+        whose card does still becomes a candidate.
         """
         v2 = self._route_v2
         match = _build_match_query(query)
@@ -822,7 +1022,14 @@ class DbIndex:
         term_hits = {
             t: self._fts.query('"' + t.replace('"', '""') + '"', limit=None) for t in terms
         }
-        if not hits and not any(term_hits.values()):
+        # cards_v2 (ticket 360): the card field's own overlap with the query
+        # terms, per file. Computed BEFORE the early return so a file whose
+        # body does not match but whose CARD does still becomes a candidate.
+        tset = set(terms)
+        card_hits: dict[str, set[str]] | None = None
+        if self._cards_v2 is not None:
+            card_hits = {rk: tset & toks for rk, toks in self._cards_v2.items() if tset & toks}
+        if not hits and not any(term_hits.values()) and not card_hits:
             return None
         n_files_total = max(
             int(self._conn.execute("SELECT COUNT(DISTINCT rel_key) FROM chunk_data").fetchone()[0]),
@@ -850,7 +1057,6 @@ class DbIndex:
         for t, hh in term_hits.items():
             for cid, _ in hh:
                 file_terms.setdefault(cid.rsplit("#", 1)[0], set()).add(t)
-        tset = set(terms)
 
         best_page: dict[str, float] = {}
         if "length" in v2:
@@ -883,9 +1089,17 @@ class DbIndex:
                 else:
                     score += sum(idf[t] for t in ft)
             score += sum(idf[t] for t in tset & name_tokens(rk))
+            # cards_v2 (ticket 360): the card field counts at
+            # cards_weight of the body channel's weight.
+            if card_hits:
+                ch = card_hits.get(rk)
+                if ch:
+                    score += self._cards_v2_weight * sum(idf[t] for t in ch)
             return score
 
         candidates = set(file_max) | set(file_terms)
+        if card_hits:
+            candidates |= set(card_hits)
         order = tuple(sorted(((f, file_score(f)) for f in candidates), key=lambda p: (-p[1], p[0])))
         return _FileRanking(order=order, term_hits=term_hits, idf=idf, fuzzy=fuzzy)
 
