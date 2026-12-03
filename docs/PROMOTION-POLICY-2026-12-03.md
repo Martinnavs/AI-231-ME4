@@ -18,6 +18,9 @@ We do not spend while tickets that affect the same code are still running or unm
 - Prefer the cheapest informative test: only the rows or files a change can affect; drop runs that cannot change the answer (for example a Gemini answer run for a change that only touches routing, or card generation for observation-only sets).
 - Sealed sets run once per system version, on Gemini, after the merge.
 
+## 4b. The canonical gate
+From ticket 371 on, a promotion run is `scripts/ci_gate.py --answerer gemini --max-usd N` over the golden set (docs/CI-GATE-SPEC-2026-12-03.md); the same command with `--answerer qwen` is the free pre-merge check.
+
 ## 5. Current promotions (estimates from 2026-12-03)
 
 | Promotion | Run | Estimate | Cap |
