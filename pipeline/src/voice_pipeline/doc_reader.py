@@ -478,6 +478,16 @@ _MULTIFILE_CUE_RE = re.compile(
 #: enter the 3-file context anyway; the bound keeps the retrieval cost flat).
 MULTIFILE_MAX_SEGMENTS = 5
 
+# --- the per-segment page windows (ticket 367, stage 1) ------------------------
+#: Arm A used to merge WHOLE files per question segment (566k input tokens on the
+#: dev set, 3.7x the flag-off baseline, 20.6 s worst row). The revised context is
+#: the best page window per segment (DbIndex.doc_window_context) instead: a file
+#: smaller than the per-file cap stays whole, a bigger one keeps only its best
+#: pages (each with its neighbours, merged into contiguous windows).
+MULTIFILE_PER_FILE_CHARS = 12_000
+MULTIFILE_TOTAL_CHARS = 30_000
+MULTIFILE_MAX_FILES = 3
+
 
 def multifile_segments(question: str) -> list[str]:
     """The question's thing-segments when it names two or more things (ticket 349,
@@ -1027,15 +1037,21 @@ def _quote_found(quote: str | None, document: str) -> bool:
 
 
 def merge_multifile_passages(
-    passage_lists: Sequence[Sequence[Mapping[str, Any]]], *, whole_max_chars: int = 550_000
+    passage_lists: Sequence[Sequence[Mapping[str, Any]]],
+    *,
+    whole_max_chars: int = 550_000,
+    n_files: int | None = None,
 ) -> list[dict[str, Any]]:
     """Merge per-query ``doc_context`` results into one multi-file context (ticket 349,
     arm A; the production wiring, where the context comes from the MCP ``doc_context``
     tool one ranking at a time: the overall question first, then the per-segment
-    rankings). Passages de-duplicate by ``(source, id)``; files keep first-seen order
-    (the overall top file first, as in ``DbIndex.multifile_context``); the TOTAL
-    passage chars are capped at ``whole_max_chars`` (the reader's existing limit) by
-    dropping lower-priority files whole. Returns the ``doc_context`` passage shape."""
+    rankings). Passages de-duplicate by ``(source, id)`` (the same file reached by
+    two queries unions its windows - a superset of either one); files keep
+    first-seen order (the overall top file first, as in
+    ``DbIndex.multifile_context``); at most ``n_files`` files survive (the ticket 367
+    cap; None = no file cap, the ticket 349 behaviour) and the TOTAL passage chars
+    are capped at ``whole_max_chars`` (the reader's existing limit) by dropping
+    lower-priority files whole. Returns the ``doc_context`` passage shape."""
     per_file: dict[str, list[dict[str, Any]]] = {}
     order: list[str] = []
     for lst in passage_lists:
@@ -1050,6 +1066,8 @@ def merge_multifile_passages(
             if src not in order:
                 order.append(src)
             bucket.append(dict(p))
+    if n_files is not None:
+        order = order[: max(0, n_files)]
     out: list[dict[str, Any]] = []
     total = 0
     for src in order:

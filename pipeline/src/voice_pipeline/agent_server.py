@@ -100,6 +100,9 @@ from voice_pipeline.doc_answer import (
 from voice_pipeline.doc_answer import answer as doc_answer
 from voice_pipeline.doc_narration import Event, Narrator
 from voice_pipeline.doc_reader import (
+    MULTIFILE_MAX_FILES,
+    MULTIFILE_PER_FILE_CHARS,
+    MULTIFILE_TOTAL_CHARS,
     doc_multifile_enabled,
     merge_multifile_passages,
     multifile_segments,
@@ -934,14 +937,26 @@ class AgentServer:
             mf = doc_multifile_enabled() and bool(multifile_segments(said))
 
             async def _doc_ctx(q: str) -> list[dict[str, Any]]:
-                raw = await self.call_tool("doc_context", {"query": q})
+                # ticket 367 stage 1: the arm-A context is BOUNDED per segment - the
+                # top file whole when small, else its best page window (the per-file
+                # and total caps live in doc_reader, shared with the bench wiring)
+                kwargs = (
+                    {"per_file_max_chars": MULTIFILE_PER_FILE_CHARS}
+                    if mf
+                    else {}
+                )
+                raw = await self.call_tool("doc_context", {"query": q, **kwargs})
                 passages = passages_with_meta(raw)
                 if mf:
                     extra: list[list[dict[str, Any]]] = []
                     for s in multifile_segments(q):
-                        raw_s = await self.call_tool("doc_context", {"query": s})
+                        raw_s = await self.call_tool("doc_context", {"query": s, **kwargs})
                         extra.append(passages_with_meta(raw_s))
-                    passages = merge_multifile_passages([passages, *extra])
+                    passages = merge_multifile_passages(
+                        [passages, *extra],
+                        whole_max_chars=MULTIFILE_TOTAL_CHARS,
+                        n_files=MULTIFILE_MAX_FILES,
+                    )
                 return passages
 
             if DOC_NARRATION and on_say is not None:
