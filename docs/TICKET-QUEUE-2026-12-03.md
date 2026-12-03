@@ -48,6 +48,21 @@ Nothing is running now. Every Qwen run has finished.
 | 11 | 358 | **Housekeeping**: diagnose the 13 pre-existing failing tests (6 pipeline, 7 root), `bench_mmlongdoc_wholedoc.py:436` truncation bug, harness bucket table missing R-noisy/R-typeform, `up.sh` quoting, Pi firewall rule, stash and worktree cleanup. | none | free | Suites green or each failure documented |
 | 12 | 359 | **OCR in the shipped path** (the assignment lists OCR; every eval so far ran without it). (a) Run OCR in the deployed ingest within a time budget (local Tesseract and RapidOCR stay the default; `--ocr` is off by default today and no deploy script turns it on). (b) Vision backend (merged, env-gated, default off) wired as optional and scan-only: pages with no text layer, medium resolution, workers wired, capped by `VISION_OCR_MAX_USD`. (c) PowerPoint `shape.has_chart` extractor. (d) Measure OCR on vs off on the scanned and image files of the stand-in and MMLongBench corpora: accuracy and ingest time. Pi timing is owner-side. Do NOT merge `exp/ocr-s1` (it removes the starvation fix and its test). | none | (a) to (c) free; (d) free with local OCR; any vision OCR run needs an estimate and permission | OCR on beats OCR off on the scanned rows; ingest time at 509 files within the pre-parse budget on the Pi |
 
+### 2b. Added after the Fable review of RAG_Techniques (docs/research/RAG-TECHNIQUES-FABLE-2026-12-03.md)
+
+| # | Ticket | What | Depends on | Cost | Done when |
+|---|---|---|---|---|---|
+| 13 | 360 | **Per-file cards at pre-parse, indexed as their own FTS column**: real title, aliases, a 1 to 2 sentence summary, 5 to 10 questions the file answers. Unparks "LLM file cards v2". Targets the 19 of 44 wrong-file failures. Dev with Qwen-generated cards; Gemini card generation only after a permission request (about $0.6 for 500 files, Fable's estimate). | none | free (Qwen) | Routing R@1 on dev and unsealed100 beats routing v2 alone by the same gate as ticket 345 |
+| 14 | 349 (revise) | Arm A must take the best **page windows per question segment**, not whole files. Measured 566,679 input tokens against 151,761 for the baseline and a 20.6 s worst case, against a 6 to 10 s budget. | 349 | free | Dev: at least 10 of 16 right, at most 1 wrong, 2 of 2 decoys, p95 about 8 s or less |
+| 15 | 361 | **Spreadsheet SQL path**: load each sheet into SQLite at ingest; for smallest, total, average and rank questions one call writes a single read-only SELECT. After 355. | 355 | free | About 15 blind aggregate questions over the stand-in sheets |
+| 16 | 353 (revise) | Answer-side abstention along Self-RAG / CRAG lines: one check that the quote supports the answer for exactly this entity, period and direction; compute comparison direction in code; never send a miss on the user's own documents to the web. Measure on about 40 unanswerables (dev 24, rep40 6, disjoint60 10). | 349 | free | Decoys refused with at most 1 answerable lost |
+| 17 | 362 | **Unit tests for the Qwen judge**: about 30 hand-labelled tricky cases, run before every gate. | none | free | Judge agrees on all hand labels |
+| 18 | 363 | Add `days_between` to the safe calculator (mfd-008 was vetoed only because the calculator accepts plain numbers). | none | free | Date-difference questions pass the operand check |
+| 19 | 364 | Fixed two-step document-to-document hop reusing the compound split's `{doc}` placeholder (not a loop). Small gain; after 349. | 349 | free | mfd-011 and mfd-013 move to right |
+| 20 | 365 | Give the reader the top two files only when the top-1 / top-2 routing margin is low, with segment caps. Gated; blind top-3 whole files did not help earlier. | 349 | free | Dev R@3 headroom (about 9 rows) partly recovered without losing R@1 |
+
+Not adopting (Fable, with reasons): proposition and semantic chunking, HyDE and query rewrites, contextual compression, cross-encoder or lexical rerankers on the Pi, ColBERT or dense fusion, relevance-threshold filtering, RAPTOR, GraphRAG family, agentic loops, ColPali, feedback loops, evaluation frameworks (DeepEval, RAGAS), chunk-size tuning. Only the static-embedding probe (356) stays from the retrieval-model side.
+
 ## 3. Parked (owner side or deferred)
 
 - Pi stuff: the 509-file ingest, S-3 hardware bench, Pi disk cleanup, live rehearsal, the professor question about OCR off the Pi.
