@@ -1144,3 +1144,24 @@ negative cases (the negatives are plausible wrong answers that must stay
 0.0 / at the official value), the List-gold behaviour, the
 `score_clean(s, s) == 1.0` property over every gold of every stored dev run
 (2,146 rows), and the human-label gate.
+
+## Gate reporting rule (2026-12-03)
+
+Every accuracy number quoted in a gate, a ticket or a review must be printed next to its right-file rate, the split of failures into wrong/no-file and right-file, and the unanswerable-answered count. `scripts/gate_report.py out/mmlongdoc/score-<tag>.json` prints all of these from one score file. Reason: a wrong-file failure is a retrieval problem and a right-file failure is a reading or answering problem; they have different fixes and different costs, and quoting one number hides which one moved.
+
+Example on the existing dev runs (Qwen extractor, official rules): Gemini 3.1 Flash-Lite, wholedoc, low thinking: right file cited 51/73, accuracy 29/73, failures 19 wrong/no file and 25 right file, unanswerable answered 4/24. Haiku 5.5 medium reasoning: right file cited 41/73, accuracy 18/73, failures 31 wrong/no file and 24 right file, unanswerable answered 2/24. Read this carefully: a refusal records no file, so it counts under wrong/no file. Haiku refused 32 of the 73 answerable rows against 18 for Gemini (26 of Haiku's 32 wrong/no-file rows are refusals, against 13 of 22 for Gemini), while its right-file failures are about the same (24 against 25). So the Haiku deficit on this prompt is mostly over-refusal, which a prompt change could move in either direction, not a worse reading of the right document. This qualifies the earlier "Haiku reads worse" reading, which was made without this split.
+
+## Multi-file questions, docs-only baselines on the blind set (2026-12-03)
+
+First measurement of questions that need facts from two or more files. Set: the 18 docs-only rows of the blind `eval/multifile/final_set.jsonl` (8 two_file, 6 multi_hop, 4 decoys; the web and deep-research rows need the agent server and were not run). Corpus: the 387-file stand-in DB. Model: Gemini 3.1 Flash-Lite through the production request builder, real `ask_documents` / `read_documents`, docs only (no web). Each lane was run once; the set is not to be tuned on. Spend: $0.056 (ledger 1.0988 to 1.1552). Judged by the orchestrator against the gold answers (`out/baselines/multifile-judgement.json`).
+
+| lane | answerable right (14) | answered wrongly | abstained / empty | decoys refused correctly (4) | median s |
+|---|---|---|---|---|---|
+| legacy (shipped lane, MINIMAL thinking) | 2 (mf-015, mf-017) | 0 | 11 `check_failed`, 1 empty "As per Panchalimedu.html:" (mf-020) | 4 of 4 | 1.2 |
+| wholedoc (LOW thinking) | 0 | 0 | 13 `web`, 1 `none` | 4 of 4 | 1.2 |
+
+Reading:
+- Neither lane handles multi-file questions: 2 of 14 and 0 of 14. This is structural, not noise. The legacy lane's verbatim-quote check rejects any answer that is computed (an age difference, a per-capita value) or combined from two files, so 11 of 14 end as `check_failed`. The wholedoc lane's context holds only the top-ranked file (3,672 tokens for mf-001, which needs the GDP and the population files), so the reader finds the second fact missing, says so, and the status becomes `web` (in production that would send a question about the user's own data to a web lookup).
+- Safety held: neither lane answered a decoy with a made-up value, and no answerable row was answered wrongly. Both lanes' failures here are over-refusal, not wrong answers.
+- A defect: mf-020 produced "As per Panchalimedu.html:" with no answer after it (a known failure mode from the Pi rehearsal bars).
+- Next step if the owner wants multi-file support: give the reader a 2 to 3 file context when the question names two entities or two metrics, and allow a computed answer to cite two quotes (verified separately) or pass a calculator check. Tune on a NEW unsealed multi-file dev set, then run this sealed set once more.

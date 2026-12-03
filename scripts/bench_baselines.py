@@ -103,11 +103,19 @@ OUT_DIR = REPO_ROOT / "out" / "baselines"
 # --- the sealed sets (NEVER tuned on; measured only) -------------------------
 SET_REP40 = "rep40"
 SET_DISJOINT = "disjoint60"
+#: the blind multi-file set (eval/multifile, written blind of all results; run once per system).
+#: Only its docs-only kinds go through this runner; web and deep-research rows need the agent.
+SET_MULTIFILE = "multifile"
+MULTIFILE_DOC_KINDS = ("two_file", "multi_hop", "decoy")
 SEAL_SPECS: dict[str, tuple[Path, Path]] = {
     SET_REP40: (REPO_ROOT / "eval" / "me4_rep40.jsonl", REPO_ROOT / "eval" / "me4_rep40.sha256"),
     SET_DISJOINT: (
         REPO_ROOT / "eval" / "mmlongdoc" / "disjoint60.jsonl",
         REPO_ROOT / "eval" / "mmlongdoc" / "disjoint60.sha256",
+    ),
+    SET_MULTIFILE: (
+        REPO_ROOT / "eval" / "multifile" / "final_set.jsonl",
+        REPO_ROOT / "eval" / "multifile" / "final_set.sha256",
     ),
 }
 #: the rep40 strata measured here (the combo and web rows need the agent server:
@@ -562,7 +570,12 @@ def make_row_ask(base_ask: Any, usage: UsageTransport) -> Any:
     return ask
 
 
-async def make_gemini_doc_request(cap_usd: float, ledger: Any) -> tuple[dict[str, Any], Any]:
+async def make_gemini_doc_request(
+    cap_usd: float,
+    ledger: Any,
+    thinking: str = "low",
+    max_output_tokens: int | None = None,
+) -> tuple[dict[str, Any], Any]:
     """Ticket 334 item 1: the gemini backend's document request - the ticket
     320 item 4 wiring, REUSED (``bench.make_gemini_request`` over the
     production ``ask_documents.gemini_json_request``; the model is
@@ -582,7 +595,11 @@ async def make_gemini_doc_request(cap_usd: float, ledger: Any) -> tuple[dict[str
 
     bench = load_bench()
     doc_request = await bench.make_gemini_request(
-        cap_usd, thinking="low", max_output_tokens=READER_MAX_OUTPUT_TOKENS
+        cap_usd,
+        thinking=thinking,
+        max_output_tokens=max_output_tokens
+        if max_output_tokens is not None
+        else READER_MAX_OUTPUT_TOKENS,
     )
     guard: dict[str, Any] = {"refused": False, "in": 0, "out": 0, "calls": 0}
 
@@ -769,7 +786,7 @@ async def run_lane(
         raise ValueError(f"unknown lane {lane!r}")
     paid = backend in ("gemini", "openrouter")
     if paid:
-        if lane != "wholedoc":
+        if lane != "wholedoc" and set_name != SET_MULTIFILE:
             raise RuntimeError(
                 "--backend gemini/openrouter runs the wholedoc lane only "
                 "(the legacy lane on a paid model is out of scope)"
@@ -781,6 +798,13 @@ async def run_lane(
     if set_name == SET_REP40:
         jsonl = verify_sealed(SET_REP40)
         rows = rep40_rows(jsonl)
+        db, raw_root = corpus or corpus_db_for(SET_REP40)
+    elif set_name == SET_MULTIFILE:
+        jsonl = verify_sealed(SET_MULTIFILE)
+        rows = [r for r in load_jsonl_rows(jsonl) if r.get("kind") in MULTIFILE_DOC_KINDS]
+        for r in rows:
+            r["gold"] = r.get("gold_answer") or ""
+        # the same stand-in corpus DB that rep40 uses (387 files); the questions were written on it
         db, raw_root = corpus or corpus_db_for(SET_REP40)
     else:
         jsonl = verify_sealed(SET_DISJOINT)
@@ -844,7 +868,13 @@ async def run_lane(
             backend="gemini",
             model=MODEL,
         )
-        guard, doc_request = await make_gemini_doc_request(max_usd, ledger)
+        if lane == "legacy":
+            # production's legacy lane: MINIMAL thinking, no output cap (ask_documents defaults)
+            guard, doc_request = await make_gemini_doc_request(
+                max_usd, ledger, thinking="minimal", max_output_tokens=8192
+            )
+        else:
+            guard, doc_request = await make_gemini_doc_request(max_usd, ledger)
         usage = None
     elif backend == "openrouter":
         assert max_usd is not None
@@ -990,8 +1020,10 @@ async def run_lane(
             # the gemini request's settings ride on the rows (ticket 320
             # convention; the Qwen backend ignores the thinking level and caps
             # max_tokens per call itself)
-            thinking="low" if paid else None,
-            max_output_tokens=(READER_MAX_OUTPUT_TOKENS if paid else None),
+            thinking=(("minimal" if lane == "legacy" else "low") if paid else None),
+            max_output_tokens=(
+                (None if lane == "legacy" else READER_MAX_OUTPUT_TOKENS) if paid else None
+            ),
         )
     except CapReachedError as exc:
         assert ledger is not None  # only the gemini backend raises this
@@ -2027,7 +2059,9 @@ async def _run(args: argparse.Namespace) -> int:
         rows_file=args.rows_file,
         seed_subset=args.seed_subset,
     )
-    if args.set == SET_REP40:
+    if args.set == SET_MULTIFILE:
+        print("multifile: rows written; judge with scripts/judge_multifile.py", file=sys.stderr)
+    elif args.set == SET_REP40:
         await cmd_judge(args.set, args.lane, args.base_url, args.model)
     else:
         cmd_score_disjoint(args.lane, args.base_url, args.model)
@@ -2051,7 +2085,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="answer the set's rows through the real lane "
         "(rep40 also judges; disjoint60 also scores with the bench pipeline)",
     )
-    p.add_argument("--set", choices=(SET_REP40, SET_DISJOINT), required=True)
+    p.add_argument("--set", choices=(SET_REP40, SET_DISJOINT, SET_MULTIFILE), required=True)
     p.add_argument("--lane", choices=("legacy", "wholedoc"), required=True)
     p.add_argument("--base-url", default=DEFAULT_BASE_URL)
     p.add_argument("--model", default=DEFAULT_MODEL)
@@ -2130,7 +2164,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         file=sys.stderr,
                     )
                     return 2
-                if args.lane != "wholedoc":
+                if args.lane != "wholedoc" and args.set != SET_MULTIFILE:
                     print(
                         "error: --backend gemini runs the wholedoc lane only "
                         "(the legacy lane on Gemini is out of scope)",
