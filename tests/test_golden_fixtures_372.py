@@ -168,3 +168,195 @@ def test_gold_calc_values() -> None:
     assert gold_calc.calc("brambleton_growth_rank_top") == "North Dock"
     with pytest.raises(KeyError):
         gold_calc.calc("no_such_calc")
+
+
+# --- 6. ticket 378: seal gating, descriptive evidence, reuse cap, decoy targets ---
+
+
+def test_seal_manifest_gated_on_prior_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The MANIFEST seal is written only when every other check passed (378)."""
+    g = tmp_path / "golden"
+    (g / "corpus_extra").mkdir(parents=True)
+    (g / "ocr_ground_truth").mkdir()
+    (g / "questions.jsonl").write_text("{}\n", encoding="utf-8")
+    (g / "parse_expectations.json").write_text("{}", encoding="utf-8")
+    man_path = g / "MANIFEST.json"
+    man_path.write_text(json.dumps({"files": {}}), encoding="utf-8")
+    monkeypatch.setattr(verify_golden, "MANIFEST_PATH", man_path)
+    monkeypatch.setattr(verify_golden, "QUESTIONS", g / "questions.jsonl")
+    monkeypatch.setattr(verify_golden, "PARSE_EXP", g / "parse_expectations.json")
+    monkeypatch.setattr(verify_golden, "EXTRA_DIR", g / "corpus_extra")
+    monkeypatch.setattr(verify_golden, "OCR_DIR", g / "ocr_ground_truth")
+
+    # all prior checks pass -> seal written
+    rep = verify_golden.Report()
+    rep.add("dummy_ok", True)
+    verify_golden.check_seal_manifest(rep, [])
+    assert rep.checks[-1].ok is True
+    sealed = json.loads(man_path.read_text(encoding="utf-8"))
+    assert "seal" in sealed and "questions_jsonl" in sealed["seal"]
+
+    # a prior failure -> FAIL recorded, manifest left untouched
+    before = man_path.read_text(encoding="utf-8")
+    rep2 = verify_golden.Report()
+    rep2.add("dummy_fail", False, "boom")
+    verify_golden.check_seal_manifest(rep2, [])
+    assert rep2.checks[-1].ok is False
+    assert "not sealed" in rep2.checks[-1].detail
+    assert man_path.read_text(encoding="utf-8") == before
+
+
+def test_evidence_descriptive_mode() -> None:
+    """descriptive rows skip the substring test but require the file to exist."""
+    idx = {"notes/x.md": "exact line here"}
+    rep = verify_golden.Report()
+    rows = [
+        {
+            "id": "gld-001",
+            "evidence_mode": "descriptive",
+            "files": [{"path": "notes/x.md", "evidence": "not a verbatim snippet"}],
+        },
+        {"id": "gld-002", "files": [{"path": "notes/x.md", "evidence": "exact line"}]},
+    ]
+    verify_golden.check_evidence_verbatim(rep, rows, idx)
+    c = rep.checks[-1]
+    assert c.ok is True, c.detail
+    assert "strict=1 descriptive=1" in c.detail
+
+    # descriptive row citing a file outside the corpus fails
+    rep2 = verify_golden.Report()
+    verify_golden.check_evidence_verbatim(
+        rep2,
+        [
+            {
+                "id": "gld-003",
+                "evidence_mode": "descriptive",
+                "files": [{"path": "nope/missing.md", "evidence": "x"}],
+            }
+        ],
+        idx,
+    )
+    assert rep2.checks[-1].ok is False
+    assert "not in corpus" in rep2.checks[-1].detail
+
+    # strict row with genuinely absent evidence still fails
+    rep3 = verify_golden.Report()
+    verify_golden.check_evidence_verbatim(
+        rep3,
+        [{"id": "gld-004", "files": [{"path": "notes/x.md", "evidence": "absent text zzz"}]}],
+        idx,
+    )
+    assert rep3.checks[-1].ok is False
+
+
+def test_reuse_cap_counts_new_rows_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Converted rows are not double-counted; stand-in cap 3 total, extras cap 5."""
+    monkeypatch.setattr(
+        verify_golden, "_final_set_rows", lambda: [{"files": [{"path": "data/free.csv"}] * 2}]
+    )
+    rows = [
+        # converted row: already counted in the sealed final_set -> ignored
+        {"id": "gld-001", "source_id": "mf-001", "files": [{"path": "data/free.csv"}] * 3},
+        # new row: free.csv total = 2 existing + 1 new = 3 -> ok
+        {"id": "gld-002", "source_id": "gld-w1-001", "files": [{"path": "data/free.csv"}]},
+        # extra file at exactly the new-uses cap of 5 -> ok
+        {"id": "gld-003", "source_id": "gld-w1-002", "files": [{"path": "extra/x/x.xlsx"}] * 5},
+    ]
+    rep = verify_golden.Report()
+    verify_golden.check_reuse_cap(rep, rows)
+    assert rep.checks[-1].ok is True, rep.checks[-1].detail
+
+    rep2 = verify_golden.Report()
+    verify_golden.check_reuse_cap(
+        rep2,
+        rows
+        + [
+            # extra file over the cap of 5
+            {"id": "gld-004", "source_id": "gld-w1-003", "files": [{"path": "extra/x/x.xlsx"}]},
+            # stand-in over the total cap of 3
+            {"id": "gld-005", "source_id": "gld-w1-004", "files": [{"path": "data/free.csv"}]},
+            # blocked stand-in file: any new use fails
+            {
+                "id": "gld-006",
+                "source_id": "gld-w1-005",
+                "files": [{"path": "notes/Panchalimedu.md"}],
+            },
+        ],
+    )
+    assert rep2.checks[-1].ok is False
+    detail = rep2.checks[-1].detail
+    assert "extra/x/x.xlsx:new=6>5" in detail
+    assert "data/free.csv:total=2+2>3" in detail
+    assert "blocked notes/Panchalimedu.md" in detail
+
+
+def test_decoy_target_entry_kinds() -> None:
+    """absent / present / line_absent / corpus-wide entries, and fallback report."""
+    idx = {
+        "f/a.txt": "no alarm here\n",
+        "f/b.txt": "Country: Germany\n",
+        "f/c.txt": "Quenth pumping station line\nZorblat reservoir alarm\n",
+    }
+    ok_rows = [
+        {
+            "id": "r1",
+            "unanswerable": True,
+            "missing_fact": "x",
+            "decoy_target": [
+                "Quenth alarm combined phrase",
+                {"file": "f/a.txt", "absent": ["alarm"]},  # false positive: 'alarm' present
+            ],
+        },
+    ]
+    # r1's file entry: 'alarm' is present in f/a.txt -> must FAIL
+    rep = verify_golden.Report()
+    verify_golden.check_decoy_absence(rep, ok_rows, idx)
+    assert rep.checks[-1].ok is False
+    assert "f/a.txt:present:alarm" in rep.checks[-1].detail
+
+    good_rows = [
+        {
+            "id": "r2",
+            "unanswerable": True,
+            "missing_fact": "x",
+            "decoy_target": [
+                "Quenth alarm combined phrase",  # absent corpus-wide
+                {"file": "f/b.txt", "present": ["Country: Germany\n"]},
+                {"file": "f/c.txt", "line_absent": [["Quenth", "alarm"]]},
+            ],
+        },
+    ]
+    rep2 = verify_golden.Report()
+    verify_golden.check_decoy_absence(rep2, good_rows, idx)
+    assert rep2.checks[-1].ok is True, rep2.checks[-1].detail
+    assert "fallback_rows=[]" in rep2.checks[-1].detail
+
+    # line_absent violation
+    bad_rows = [
+        {
+            "id": "r3",
+            "unanswerable": True,
+            "missing_fact": "x",
+            "decoy_target": [{"file": "f/c.txt", "line_absent": [["Zorblat", "alarm"]]}],
+        },
+    ]
+    rep3 = verify_golden.Report()
+    verify_golden.check_decoy_absence(rep3, bad_rows, idx)
+    assert rep3.checks[-1].ok is False
+
+    # rows without decoy_target fall back to distinctive terms and are reported
+    fb_rows = [
+        {
+            "id": "r4",
+            "unanswerable": True,
+            "missing_fact": "buoy KMR-B7 pH value 43.2",
+            "decoy_target": [],
+        },
+    ]
+    rep4 = verify_golden.Report()
+    verify_golden.check_decoy_absence(rep4, fb_rows, idx)
+    assert "fallback_rows=['r4']" in rep4.checks[-1].detail
+    # KMR-B7 / 43.2 absent from this tiny corpus -> still passes
+    assert rep4.checks[-1].ok is True

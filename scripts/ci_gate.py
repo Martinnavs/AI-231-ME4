@@ -994,8 +994,7 @@ def verify_interrupted_ocr_resume(
             "passed": False,
             "skipped": False,
             "error": (
-                f"after resume pending={pending_after}, "
-                f"ocr_complete={meta2.get('ocr_complete')!r}"
+                f"after resume pending={pending_after}, ocr_complete={meta2.get('ocr_complete')!r}"
             ),
         }
 
@@ -1024,8 +1023,7 @@ def verify_interrupted_ocr_resume(
             "passed": False,
             "skipped": False,
             "error": (
-                f"resumed chunks ({len(resumed_hashes)}) != "
-                f"clean chunks ({len(clean_hashes)})"
+                f"resumed chunks ({len(resumed_hashes)}) != clean chunks ({len(clean_hashes)})"
             ),
         }
     return {"passed": True, "skipped": False, "chunks": len(resumed_hashes)}
@@ -2547,8 +2545,10 @@ def format_report_md(report: Mapping[str, Any]) -> str:
         f"- **Flags:** `{report.get('flags_raw') or '(default-off)'}`",
         f"- **Pi limits:** `{report['pi_limits']['mechanism']}` — {report['pi_limits']['note']}",
         f"- **Manifest seal:** `{report['manifest']['status']}`",
-        "",
     ]
+    if report.get("error"):
+        lines.append(f"- **Error:** {report['error']}")
+    lines.append("")
 
     parse_s = report["stages"].get("parse")
     if parse_s and parse_s.get("enabled"):
@@ -2775,8 +2775,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help=(
-            "Output directory for corpus, DB, report.json, and report.md "
-            "(default: out/ci/<run-id>)"
+            "Output directory for corpus, DB, report.json, and report.md (default: out/ci/<run-id>)"
         ),
     )
     parser.add_argument(
@@ -2867,80 +2866,95 @@ def main(argv: list[str] | None = None) -> int:
     golden = Path(args.golden)
     corpus_src = Path(args.corpus_src)
 
-    try:
-        manifest_info = verify_manifest(golden)
-    except (SealMismatchError, SchemaError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-
     limits = select_pi_limits(args.pi_limits)
     enable_parse = args.stage in ("parse", "all")
     enable_ocr = args.stage in ("ocr", "all")
     enable_questions = args.stage in ("questions", "all")
 
+    manifest_info: dict[str, Any] = {"status": "not_checked"}
     stages_out: dict[str, Any] = {}
+    fatal_error: str | None = None
+    expectations: dict[str, Any] | None = None
     db_path = out_dir / "corpus.db"
     corpus_dir = out_dir / "corpus"
 
+    # --- Input pre-validation (ticket 378) ---
+    # Validate ALL inputs BEFORE any stage runs: corpus source exists, MANIFEST
+    # seal verifies, questions.jsonl loads and passes the full schema, and
+    # parse_expectations.json loads. A missing/invalid questions.jsonl must
+    # fail in seconds, not after a 4-minute parse+ocr run (the old behavior).
     try:
-        expectations: dict[str, Any] | None = None
+        if not corpus_src.is_dir():
+            raise SchemaError(f"corpus source not found: {corpus_src}")
+        manifest_info = verify_manifest(golden)
+        if enable_questions:
+            load_golden_questions(golden / "questions.jsonl")
         if enable_parse or enable_ocr:
             expectations = load_parse_expectations(golden / "parse_expectations.json")
-
-        if enable_parse:
-            assert expectations is not None
-            parse_res = run_parse_stage(
-                corpus_src=corpus_src,
-                golden=golden,
-                out_dir=out_dir,
-                expectations=expectations,
-                limits=limits,
-                flags=flags,
-                ocr_deadline_min=args.ocr_deadline_min,
-                expect_369=args.expect_369,
-                expect_359c=args.expect_359c,
-                db_path=db_path,
-            )
-            stages_out["parse"] = parse_res
-        elif (enable_ocr or enable_questions) and not db_path.is_file():
-            # Build corpus and ingest so ocr/questions has a usable corpus.db
-            corpus_dir, _copied = build_corpus(corpus_src, golden, out_dir)
-            run_ingest_subprocess(
-                corpus_dir,
-                db_path,
-                limits,
-                ocr=True,
-                ocr_deadline_min=args.ocr_deadline_min,
-                flags=flags,
-            )
-
-        if enable_ocr:
-            assert expectations is not None
-            stages_out["ocr"] = evaluate_ocr_stage(db_path, golden, expectations)
-
-        if enable_questions:
-            stages_out["questions"] = run_questions_stage(
-                questions_path=golden / "questions.jsonl",
-                db_path=db_path,
-                corpus_dir=corpus_dir,
-                out_dir=out_dir,
-                answerer=args.answerer,
-                max_usd=args.max_usd,
-                tier=args.tier,
-                lane=args.lane,
-                flags=flags,
-                baseline=args.baseline,
-                ledger_path=args.ledger,
-                expect_369=args.expect_369,
-                expect_359c=args.expect_359c,
-                model=args.model,
-                base_url=args.base_url,
-            )
-    except (GateError, SchemaError) as exc:
+    except (SealMismatchError, SchemaError, GateError) as exc:
+        fatal_error = f"input validation failed before any stage: {exc}"
         print(f"error: {exc}", file=sys.stderr)
-        return 1
 
-    all_passed = all(bool(s.get("passed")) for s in stages_out.values() if s.get("enabled"))
+    if fatal_error is None:
+        try:
+            if enable_parse:
+                assert expectations is not None
+                parse_res = run_parse_stage(
+                    corpus_src=corpus_src,
+                    golden=golden,
+                    out_dir=out_dir,
+                    expectations=expectations,
+                    limits=limits,
+                    flags=flags,
+                    ocr_deadline_min=args.ocr_deadline_min,
+                    expect_369=args.expect_369,
+                    expect_359c=args.expect_359c,
+                    db_path=db_path,
+                )
+                stages_out["parse"] = parse_res
+            elif (enable_ocr or enable_questions) and not db_path.is_file():
+                # Build corpus and ingest so ocr/questions has a usable corpus.db
+                corpus_dir, _copied = build_corpus(corpus_src, golden, out_dir)
+                run_ingest_subprocess(
+                    corpus_dir,
+                    db_path,
+                    limits,
+                    ocr=True,
+                    ocr_deadline_min=args.ocr_deadline_min,
+                    flags=flags,
+                )
+
+            if enable_ocr:
+                assert expectations is not None
+                stages_out["ocr"] = evaluate_ocr_stage(db_path, golden, expectations)
+
+            if enable_questions:
+                stages_out["questions"] = run_questions_stage(
+                    questions_path=golden / "questions.jsonl",
+                    db_path=db_path,
+                    corpus_dir=corpus_dir,
+                    out_dir=out_dir,
+                    answerer=args.answerer,
+                    max_usd=args.max_usd,
+                    tier=args.tier,
+                    lane=args.lane,
+                    flags=flags,
+                    baseline=args.baseline,
+                    ledger_path=args.ledger,
+                    expect_369=args.expect_369,
+                    expect_359c=args.expect_359c,
+                    model=args.model,
+                    base_url=args.base_url,
+                )
+        except (GateError, SchemaError) as exc:
+            # Record the failure but fall through so the report files are still
+            # written with the stage results gathered so far (ticket 378).
+            fatal_error = f"stage failed: {exc}"
+            print(f"error: {exc}", file=sys.stderr)
+
+    all_passed = fatal_error is None and all(
+        bool(s.get("passed")) for s in stages_out.values() if s.get("enabled")
+    )
     exit_code = 0 if all_passed else 1
 
     q_spend = (stages_out.get("questions") or {}).get("spend") or {
@@ -2973,6 +2987,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         "manifest": manifest_info,
         "stages": stages_out,
+        "error": fatal_error,
         "passed": all_passed,
         "exit_code": exit_code,
     }

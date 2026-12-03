@@ -1165,3 +1165,157 @@ def test_gemini_fake_transport_cap_ledger_and_looks_md(
     looks_txt = looks.read_text(encoding="utf-8")
     assert "gemini" in looks_txt
     assert "$0.0040" in looks_txt
+
+
+# --- Ticket 378: input pre-validation & always-write reports ---------------------
+
+
+def test_main_missing_questions_fails_before_stages_and_writes_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing questions.jsonl must fail in pre-validation -- before parse/ocr --
+    and report.json/report.md must still be written."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    (golden / "questions.jsonl").unlink()
+    (golden / "MANIFEST.json").unlink()  # its seal references the deleted file
+    stages_ran = {"parse": False, "ocr": False, "questions": False}
+
+    def _no_parse(*a, **k):
+        stages_ran["parse"] = True
+        raise AssertionError("parse stage must not run when questions.jsonl is missing")
+
+    def _no_ocr(*a, **k):
+        stages_ran["ocr"] = True
+        raise AssertionError("ocr stage must not run when questions.jsonl is missing")
+
+    monkeypatch.setattr(cg, "run_parse_stage", _no_parse)
+    monkeypatch.setattr(cg, "evaluate_ocr_stage", _no_ocr)
+    out_dir = tmp_path / "out378_missing_q"
+    rc = cg.main(
+        [
+            "--stage",
+            "all",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--pi-limits",
+            "off",
+            "--answerer",
+            "qwen",
+        ]
+    )
+    assert rc == 1
+    assert stages_ran == {"parse": False, "ocr": False, "questions": False}
+    assert (out_dir / "report.json").is_file()
+    assert (out_dir / "report.md").is_file()
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert rep["passed"] is False
+    assert rep["error"] is not None and "questions.jsonl" in rep["error"]
+    assert rep["stages"] == {}
+    md = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "Error" in md and "questions.jsonl" in md
+
+
+def test_main_invalid_questions_schema_fails_fast_and_writes_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A schema-invalid questions.jsonl (valid JSON) fails pre-validation, before
+    any stage, and the report is written."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    q_path = golden / "questions.jsonl"
+    # valid JSON, invalid schema (missing 'tier')
+    q_path.write_text(
+        json.dumps(
+            {
+                "id": "gld-001",
+                "stratum": "single_fact",
+                "question": "x?",
+                "gold_answer": "y",
+                "unanswerable": False,
+                "scoring": {"type": "int"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    man = json.loads((golden / "MANIFEST.json").read_text(encoding="utf-8"))
+    man["files"]["questions.jsonl"] = _sha256(q_path)
+    (golden / "MANIFEST.json").write_text(json.dumps(man, indent=2), encoding="utf-8")
+    stages_ran = {"parse": False}
+
+    def _no_parse(*a, **k):
+        stages_ran["parse"] = True
+        raise AssertionError("parse must not run")
+
+    monkeypatch.setattr(cg, "run_parse_stage", _no_parse)
+    out_dir = tmp_path / "out378_bad_q"
+    rc = cg.main(
+        [
+            "--stage",
+            "all",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--pi-limits",
+            "off",
+            "--answerer",
+            "qwen",
+        ]
+    )
+    assert rc == 1
+    assert stages_ran["parse"] is False
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert rep["passed"] is False
+    assert "tier" in rep["error"]
+    assert (out_dir / "report.md").is_file()
+
+
+def test_main_later_stage_failure_still_writes_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When a later stage raises, report.json/report.md are still written with
+    the stage results gathered so far (parse + ocr here)."""
+    corpus_src, golden = _write_golden_fixture(tmp_path)
+    monkeypatch.setattr(
+        cg, "evaluate_ocr_stage", lambda *a, **k: {"enabled": False, "passed": True, "stub": True}
+    )
+    monkeypatch.setattr(
+        cg,
+        "run_questions_stage",
+        lambda *a, **k: (_ for _ in ()).throw(cg.GateError("synthetic questions-stage failure")),
+    )
+    out_dir = tmp_path / "out378_later_fail"
+    rc = cg.main(
+        [
+            "--stage",
+            "all",
+            "--golden",
+            str(golden),
+            "--corpus-src",
+            str(corpus_src),
+            "--out",
+            str(out_dir),
+            "--pi-limits",
+            "off",
+            "--answerer",
+            "qwen",
+        ]
+    )
+    assert rc == 1
+    assert (out_dir / "report.json").is_file()
+    assert (out_dir / "report.md").is_file()
+    rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert rep["passed"] is False
+    # earlier stage results are preserved in the report
+    assert rep["stages"]["parse"]["passed"] is True
+    assert rep["stages"]["ocr"]["stub"] is True
+    assert "questions" not in rep["stages"]
+    assert rep["error"] is not None and "synthetic questions-stage failure" in rep["error"]
+    md = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "synthetic questions-stage failure" in md

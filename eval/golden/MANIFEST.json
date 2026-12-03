@@ -380,5 +380,35 @@
         "Line 4 express"
       ]
     }
+  },
+  "seal": {
+    "questions_jsonl": "cdce4270403c936873bb2d17291226fa2d054b74f77d6c0f395ad3d3631c8770",
+    "parse_expectations": "713f6d6db750adf2473aeafbdd2fad7b7baad678fd3ecf5d4bfaac5421dd68ff",
+    "corpus_extra/scans/kestrel_grant_clean.pdf": "ea1c7b5c47563f0ccf70acf05621d783e6be5d531c20200a1d8d3eb67475acae",
+    "corpus_extra/scans/vespera_memo_noisy.pdf": "4f326be1d1949749e3af765e229b7894bac35ef372e9cf23a21d1d359d928262",
+    "corpus_extra/scans/orchid_notice_lowcontrast.pdf": "6dc0ad3dda2be273f70a3679780201b330c6ec65fe22572f1b52ea415e99f213",
+    "corpus_extra/scans/saffron_bulletin_twocol.pdf": "e3af2be6ddfd1449696cb70482dddf039aec109c42f0f997904638a9d0a17afa",
+    "corpus_extra/scans/brambleton_fares_table_scan.pdf": "b1743cc7fafab03e2c626155823440427cf0db6beced1e1560b3e17a440660fa",
+    "corpus_extra/scans/harbor_cafe_receipt.jpg": "dfdb902ba2daed21c81fa9e4803592cd14150f61d2fad664efef12e8fc930ed1",
+    "corpus_extra/scans/mixed_inspection_report.pdf": "2c9375025fe243491cec648cbf853af3ff91e939b293fc87a23eda7ad4007e3b",
+    "corpus_extra/sheets/brambleton_ridership.xlsx": "5c1ce6e7c8cf4099d1ff97073dea3609ec39480abc84be4524de7785208f64e7",
+    "corpus_extra/sheets/kestrel_sensor_readings.csv": "1e7bd2eecec92682198989119a5028d7f6be1f72f21968df8e496b6c569d247a",
+    "corpus_extra/docs/vespera_safety_handbook.docx": "a2c2cd9b67150594f681962d66c4d3977338b43a8e1f60c5c4991f2ffc22c2ff",
+    "corpus_extra/decks/kestrel_budget_2026.pptx": "968619f22deaf49eeeb9ce7e428a8f1e5c84c18412d3e25b756fb61c963ec4ef",
+    "corpus_extra/docs/saffron_annual_summary.pdf": "d2b519e14081bb579911be89f90df97b3b710251ed553e5fb030cdb7456b1e47",
+    "corpus_extra/policies/travel_reimbursement_2024.md": "c19d51aedbac1ba5809f68a163cceff9c99431f71be1250cdcf0cc76b3433e4f",
+    "corpus_extra/policies/travel_reimbursement_2025_revised.md": "1eed576d33055beb17fea6b5a6238a43591f309530290c0d200f3f1012aa9cb3",
+    "corpus_extra/alt/orchid_lab_schedule.odt": "5cf95b87627d106206b4fbf2ecdcad789e5bf71e69519247f2672512448d39e0",
+    "corpus_extra/alt/vespera_equipment.ods": "abb958cc8349cd05009a1c5d925601e1d34fe58e8a76514a235bb9ea8e3349f7",
+    "corpus_extra/alt/kestrel_brief.odp": "e1566a732582b4eff9c7ed7d945258dad021d4b9257c7c1ea5be4e419d4d1841",
+    "corpus_extra/alt/saffron_alerts.json": "75e6e083e89dd802bbd5fd698506e73ede2773a75306099c3812eac91f1f321a",
+    "corpus_extra/alt/brambleton_dispatch.eml": "add73cfcd98bd495bdeb9771a38d28868456578f4260e1b9127884cfe73fd753",
+    "ocr_ground_truth/brambleton_fares_table_scan.txt": "181a21bb7108e9727a5fc2951ca88b1c0801ab5893e721eeac74c88fdb5425c3",
+    "ocr_ground_truth/harbor_cafe_receipt.txt": "d1ebf23bf62b01a8d940da03618c8bd5cfb7596041daeb7d28c2041e8d05eeac",
+    "ocr_ground_truth/kestrel_grant_clean.txt": "a22e1aeb071a420fe957bb0e527a4d6cb7f20fa71ad1318b4edc07484efe1747",
+    "ocr_ground_truth/mixed_inspection_report.txt": "0b52d1e3f17f54988edea25381ef27759aaf3d1dc6fa07144ee828b82bcb795f",
+    "ocr_ground_truth/orchid_notice_lowcontrast.txt": "4c05221cc132c98d24166261215e086cf1747a231172efecf1e8c504ab16ee18",
+    "ocr_ground_truth/saffron_bulletin_twocol.txt": "1eee93bf8b2238aa343a3ea5cd63462292c1358a735b21a98ca06558cad3f81d",
+    "ocr_ground_truth/vespera_memo_noisy.txt": "7ea7c4fa3337a22257c130928d80b61647917e1219ba191bf14f327c211517b1"
   }
 }
