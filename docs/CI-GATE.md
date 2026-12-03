@@ -82,3 +82,11 @@ End-to-end promotion and CI gate over `eval/golden/` for local document parsing 
 - `<out>/report.json` — machine-readable report for all enabled stages, metrics, Pi-limit mechanism, spend, and per-row outcomes.
 - `<out>/report.md` — human-readable summary with per-stratum table (accuracy beside right-file rate), safety sub-gate, and baseline comparison.
 - `<golden>/LOOKS.md` — appended automatically on `--answerer gemini` runs with date, SHA, flags, aggregate metrics, spend, and PASS/FAIL.
+
+## Right-file rate: format twins (ticket 383)
+
+The stand-in corpus holds the same document in several formats (`under5_mortality.csv` / `.xlsx` / `raw/*.json`;
+`wiki/.../X.html` / `X.docx` / `X.txt`) and a golden row lists one of them. A cited file that has the same stem as a gold
+file (case-folded basename without its last extension) counts as the right file; the report shows the exact-path rate
+beside it (`right_file_rate_exact`, per row `file_matches_gold_exact`). On the merged golden core this moved the baseline
+right-file rate from 60.3% to about 77.6% (35 -> 45 of 58); the 12 rows citing no file are the real misses.

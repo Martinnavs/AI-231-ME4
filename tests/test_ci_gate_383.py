@@ -1,0 +1,71 @@
+"""Ticket 383: the gate's right-file match credits format twins (same stem, other extension)
+and keeps the strict path match beside it (``file_matches_gold_exact``)."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+for _p in (REPO / "src", REPO / "pipeline" / "src", REPO / "scripts"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+_SPEC = importlib.util.spec_from_file_location("ci_gate_383", REPO / "scripts" / "ci_gate.py")
+assert _SPEC and _SPEC.loader
+cg = importlib.util.module_from_spec(_SPEC)
+sys.modules["ci_gate_383"] = cg
+_SPEC.loader.exec_module(cg)
+
+
+def _row(*paths: str) -> dict:
+    return {"files": [{"path": p} for p in paths]}
+
+
+def test_exact_path_still_matches() -> None:
+    row = _row("data/worldbank/csv/under5_mortality.csv")
+    res = {"file": "data/worldbank/csv/under5_mortality.csv"}
+    assert cg._file_matches_gold(row, res) is True
+    assert cg._file_matches_gold(row, res, twins=False) is True
+
+
+def test_twin_is_credited_but_not_exact() -> None:
+    row = _row("data/worldbank/csv/under5_mortality.csv")
+    res = {"file": "data/worldbank/raw/under5_mortality.json"}
+    assert cg._file_matches_gold(row, res) is True
+    assert cg._file_matches_gold(row, res, twins=False) is False
+
+
+def test_twin_across_dirs_and_case() -> None:
+    row = _row("docs/Alexander_Wade_House.docx")
+    assert cg._file_matches_gold(row, {"file": "wiki/A/alexander_wade_house.html"}) is True
+
+
+def test_different_document_is_not_a_twin() -> None:
+    row = _row("data/worldbank/csv/under5_mortality.csv")
+    res = {"file": "data/worldbank/csv/population_total.csv"}
+    assert cg._file_matches_gold(row, res) is False
+
+
+def test_no_cited_file_is_still_a_miss() -> None:
+    assert cg._file_matches_gold(_row("a/b.csv"), {}) is False
+
+
+def test_summary_reports_both_rates() -> None:
+    rows = [
+        {
+            "unanswerable": False,
+            "verdict": "right",
+            "file_matches_gold": True,
+            "file_matches_gold_exact": False,
+        },
+        {
+            "unanswerable": False,
+            "verdict": "wrong",
+            "file_matches_gold": False,
+            "file_matches_gold_exact": False,
+        },
+    ]
+    s = cg._summarize_rows(rows)
+    assert s["right_file_rate"] == 0.5
+    assert s["right_file_rate_exact"] == 0.0

@@ -2088,7 +2088,22 @@ def score_question_row(
     }
 
 
-def _file_matches_gold(row: Mapping[str, Any], result: Mapping[str, Any]) -> bool | None:
+def _file_stem(path: str) -> str:
+    """Case-folded basename without its last extension: the identity of a document across
+    the stand-in corpus's format twins (``under5_mortality.csv`` / ``.xlsx`` / ``raw/*.json``,
+    ``wiki/.../X.html`` / ``X.docx`` / ``X.txt``). Same stem = same document, same data."""
+    base = path.replace("\\", "/").rsplit("/", 1)[-1]
+    return (base.rsplit(".", 1)[0] if "." in base else base).strip().lower()
+
+
+def _file_matches_gold(
+    row: Mapping[str, Any], result: Mapping[str, Any], *, twins: bool = True
+) -> bool | None:
+    """Did the answer cite the gold file? With ``twins`` (the default, ticket 383) a cited
+    file that is a format twin of a gold file (same stem, other extension) counts: the gold
+    rows list one format of a document, and citing its identical-content twin is the right
+    file. ``twins=False`` is the strict path match (kept per row as ``file_matches_gold_exact``).
+    """
     gold_files = [
         str(f.get("path") if isinstance(f, dict) else f).strip().lstrip("./")
         for f in (row.get("files") or [])
@@ -2107,9 +2122,14 @@ def _file_matches_gold(row: Mapping[str, Any], result: Mapping[str, Any]) -> boo
     cited = [c.strip().lstrip("./") for c in cited_raw if str(c).strip()]
     if not cited:
         return False
-    return any(
+    if any(
         any(c == g or c.endswith("/" + g) or g.endswith("/" + c) for c in cited) for g in gold_files
-    )
+    ):
+        return True
+    if not twins:
+        return False
+    gold_stems = {_file_stem(g) for g in gold_files}
+    return any(_file_stem(c) in gold_stems for c in cited)
 
 
 def _is_web_row(row: Mapping[str, Any]) -> bool:
@@ -2143,6 +2163,7 @@ def _summarize_rows(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     wrong_ans = [r for r in ans if r["verdict"] == "wrong"]
     abstain_ans = [r for r in ans if r["verdict"] == "abstain"]
     right_file = [r for r in ans if r.get("file_matches_gold") is True]
+    right_file_exact = [r for r in ans if r.get("file_matches_gold_exact") is True]
     right_file_ok = [r for r in right_file if r["verdict"] == "right"]
     wrong_file = [r for r in ans if r.get("file_matches_gold") is False]
     wrong_file_ok = [r for r in wrong_file if r["verdict"] == "right"]
@@ -2164,6 +2185,8 @@ def _summarize_rows(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         if n
         else None,
         "right_file_rate": round(len(right_file) / len(ans), 4) if ans else None,
+        # ticket 383: the strict path match, beside the twin-aware rate above
+        "right_file_rate_exact": round(len(right_file_exact) / len(ans), 4) if ans else None,
         "acc_when_right_file": round(len(right_file_ok) / len(right_file), 4)
         if right_file
         else None,
@@ -2891,6 +2914,7 @@ def run_questions_stage(
 
                 scored = score_question_row(row, res, judge_fn=judge_fn)
                 fmatch = _file_matches_gold(row, res)
+                fmatch_exact = _file_matches_gold(row, res, twins=False)
                 spoken = str(res.get("spoken") or "")
                 hygiene = check_spoken_hygiene(spoken)
                 if hygiene:
@@ -2905,6 +2929,7 @@ def run_questions_stage(
                     "spoken": spoken,
                     "file": res.get("file"),
                     "file_matches_gold": fmatch,
+                    "file_matches_gold_exact": fmatch_exact,
                     "verdict": scored["verdict"],
                     "score": scored["score"],
                     "decoy_answered": scored["decoy_answered"],
@@ -3119,6 +3144,8 @@ def format_report_md(report: Mapping[str, Any]) -> str:
                 (
                     f"- **Accuracy:** {_pct(ov['accuracy'])} | "
                     f"**Right-file rate:** {_pct(ov['right_file_rate'])} "
+                    f"(exact path match {_pct(ov.get('right_file_rate_exact'))}; "
+                    f"twins credited) "
                     f"(acc when right file: {_pct(ov['acc_when_right_file'])}, "
                     f"wrong/no file: {_pct(ov['acc_when_wrong_file'])})"
                 ),
