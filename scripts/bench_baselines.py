@@ -366,6 +366,7 @@ def wholedoc_context_fn(
     *,
     query_max_chars: int = DOCS_QUERY_MAX_CHARS,
     multifile: bool = False,
+    gate: Callable[[str], bool] | None = None,
 ) -> Callable[[str], Awaitable[list[dict[str, Any]]]]:
     """The wholedoc lane's context builder (ticket 367 arm A wiring), as a module-level
     factory so callers that build their own ask_fn can reuse the EXACT context this
@@ -384,6 +385,15 @@ def wholedoc_context_fn(
     de-duplicated and char-capped by ``doc_reader.merge_multifile_passages`` under
     ``doc_reader.MULTIFILE_TOTAL_CHARS`` / ``doc_reader.MULTIFILE_MAX_FILES`` — the
     same merge the production wiring (agent_server) does per MCP call.
+
+    ``gate`` (ticket 368): a per-question routing decision — the rules-only intent
+    parser's ``use_multifile``. When given, it decides (per question) whether the
+    multi-file context is built at all, taking precedence over the arm-A
+    segments-only decision (``multifile=True`` without a gate keeps the pre-368
+    behaviour for legacy callers and tests); the arm-A segments are still used for
+    the per-segment windows. The SAME gate must decide the reader's ``multifile``
+    prompt, so context and reader mode always agree (flag on == flag off for the
+    questions the parser routes single-file).
     """
     from voice_pipeline import doc_reader as _doc_reader
     from voice_pipeline.doc_answer import passages_with_meta
@@ -395,7 +405,8 @@ def wholedoc_context_fn(
                 if isinstance(question, (list, tuple))
                 else str(question)
             )
-        segs = _doc_reader.multifile_segments(question) if multifile else []
+        enabled = bool(gate(question)) if gate is not None else multifile
+        segs = _doc_reader.multifile_segments(question) if enabled else []
         if segs:
             base = passages_with_meta(
                 await asyncio.to_thread(
@@ -960,10 +971,10 @@ async def run_lane(
     now = se.manila_now(today)
     if now is None:
         raise RuntimeError(f"--today must be a YYYY-MM-DD date (got {today!r})")
-    from voice_pipeline import doc_reader as _doc_reader
     from voice_pipeline.ask_documents import ask_documents
     from voice_pipeline.doc_answer import passages_with_meta
     from voice_pipeline.doc_reader import READER_MAX_OUTPUT_TOKENS, read_documents
+    from voice_pipeline.intent_parser import use_multifile
 
     from voice_agent.rag.dbindex import DbIndex
 
@@ -975,9 +986,14 @@ async def run_lane(
 
     # ticket 380: the wholedoc context wiring lives in wholedoc_context_fn
     # (module-level, shared with scripts/ci_gate.py so the gate measures the
-    # SAME context the bench does); behaviour is unchanged
+    # SAME context the bench does). ticket 368: when the flag is on the
+    # per-question decision is the rules-only intent parser (same gate as the
+    # reader mode in base_ask below), not the arm-A segments alone
     wholedoc_ctx = wholedoc_context_fn(
-        index, query_max_chars=DOCS_QUERY_MAX_CHARS, multifile=mf_flag
+        index,
+        query_max_chars=DOCS_QUERY_MAX_CHARS,
+        multifile=mf_flag,
+        gate=(lambda q: bool(use_multifile(q, file_names))) if mf_flag else None,
     )
 
     async def base_context(question: str) -> list[dict[str, Any]]:
@@ -1157,8 +1173,9 @@ async def run_lane(
         else:
             # the bench's wholedoc base_ask, verbatim (the narration step events are
             # recorded on the result; record_from_result replays them); ticket 349
-            # arm A: multifile=True only when the flag is on AND the question names
-            # two or more things (the multi-file prompt + per-file verification)
+            # arm A: multifile=True only when the flag is on; ticket 368: the
+            # per-question decision is the rules-only intent parser (the SAME gate
+            # wholedoc_context_fn uses for the context, so prompt and context agree)
             async def base_ask(question: str, row: Any) -> Any:
                 events: list[tuple[float, str]] = []
                 t0 = time.perf_counter()
@@ -1175,7 +1192,7 @@ async def run_lane(
                     now=now,
                     budget_s=budget_s,
                     progress=_progress,
-                    multifile=mf_flag and bool(_doc_reader.multifile_segments(question)),
+                    multifile=mf_flag and bool(use_multifile(question, file_names)),
                 )
                 res.narration_events = events  # type: ignore[attr-defined]
                 return res

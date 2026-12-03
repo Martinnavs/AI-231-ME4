@@ -111,6 +111,7 @@ from voice_pipeline.doc_reader import (
 )
 from voice_pipeline.general import answer_general
 from voice_pipeline.hedge import HedgedAgent, HedgeGate, gated_tools
+from voice_pipeline.intent_parser import use_multifile
 from voice_pipeline.notices import NoticeQueue
 from voice_pipeline.payload_guard import PayloadFilter, SourceFilter, strip_sources
 from voice_pipeline.router import (
@@ -932,16 +933,26 @@ class AgentServer:
             # to ask_documents - a status "web" reply (document gives one part, the rest
             # needs the web) is resolved inline, so the result is "accepted" with the web
             # half appended (no more silently discarded document half, no second lookup).
-            # ticket 349 (arm A; DOC_MULTIFILE env flag, default OFF): when the question
-            # names two or more things the context is the overall top file PLUS the best
-            # file of each question segment (2-3 files, total chars capped - the MCP
-            # doc_context tool does one ranking per call, so the per-segment rankings are
-            # fetched one at a time and merged: dedupe + cap in
-            # merge_multifile_passages). Flag off, or a single-thing question:
-            # byte-identical to the pre-349 wiring. The arm-B tool loop (DOC_TOOL_LOOP)
-            # ships in the bench wiring (scripts/bench_baselines.py); its production
-            # wiring is a follow-up decision. The legacy closures above stay the lane's.
-            mf = doc_multifile_enabled() and bool(multifile_segments(said))
+            # ticket 349 (arm A; DOC_MULTIFILE env flag, default OFF): when the
+            # question names two or more things the context is the overall top file PLUS
+            # the best file of each question segment (2-3 files, total chars capped -
+            # the MCP doc_context tool does one ranking per call, so the per-segment
+            # rankings are fetched one at a time and merged: dedupe + cap in
+            # merge_multifile_passages). ticket 368: the two-things decision is the
+            # rules-only INTENT PARSER (intent_parser.use_multifile) - the arm-A
+            # segment split alone over-routed single-thing questions (a comma before
+            # the single wh-clause, or one cue word on one fact) to the multi-file
+            # context with a different top file (gld-041 / gld-083 in ticket 380).
+            # The SAME decision gates the context below AND the reader's multifile
+            # prompt, so for everything the parser routes single-file the flag-on
+            # path IS the flag-off path (flag off, or a single-file question:
+            # byte-identical to the pre-349 wiring). The arm-B tool loop
+            # (DOC_TOOL_LOOP) ships in the bench wiring (scripts/bench_baselines.py);
+            # its production wiring is a follow-up decision. The legacy closures above
+            # stay the lane's.
+            mf = doc_multifile_enabled() and bool(
+                use_multifile(said, doc_route.cached_files(self))
+            )
 
             async def _doc_ctx(q: str) -> list[dict[str, Any]]:
                 # ticket 367 stage 1: the arm-A context is BOUNDED per segment - the

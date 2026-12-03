@@ -661,6 +661,17 @@ _MULTIFILE_CUE_RE = re.compile(
 #: enter the 3-file context anyway; the bound keeps the retrieval cost flat).
 MULTIFILE_MAX_SEGMENTS = 5
 
+
+def multifile_cue(question: str) -> bool:
+    """The closed arm-A multi-file cue list (ticket 349) as a predicate: one or
+    more of compare / versus / vs / both / older / larger / bigger / apart /
+    difference / ratio / per / combined / how many times. Informational in the
+    ticket 368 intent parser: a cue ALONE does not route a question to the
+    multi-file path (the comma-split false positives behind ticket 380) - the
+    parser pairs the cue with the question's structure (two named things, an
+    anaphoric hop, a two-fact calculation)."""
+    return _MULTIFILE_CUE_RE.search(question or "") is not None
+
 # --- the per-segment page windows (ticket 367, stage 1) ------------------------
 #: Arm A used to merge WHOLE files per question segment (566k input tokens on the
 #: dev set, 3.7x the flag-off baseline, 20.6 s worst row). The revised context is
@@ -1015,6 +1026,13 @@ _COMPARISON_CUE_RE = re.compile(
     r"|more|fewer|less)\b|born\s+first\b",
     re.IGNORECASE,
 )
+
+
+def comparison_cue(question: str) -> bool:
+    """The closed comparison-cue list (ticket 367, stage 2) as a predicate. The
+    ticket 368 intent parser reuses it for its ``comparison`` kind (paired with a
+    two-thing join, the same way the stage-2 resolution uses the list alone)."""
+    return _COMPARISON_CUE_RE.search(question or "") is not None
 
 #: The comparison word -> which value wins: "min" the smaller, "max" the larger.
 #: "inverted" (chart positions, ranks: smaller is better) flips the polarity.
