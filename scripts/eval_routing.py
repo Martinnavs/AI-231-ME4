@@ -404,19 +404,27 @@ def run(
     resolved: ResolvedSet,
     route_v2: bool | str | None = None,
     rewrite: dict[str, Any] | None = None,
+    cards: str | Path | None = None,
+    cards_weight: float | None = None,
 ) -> dict[str, Any]:
     """One measurement pass. ``rewrite`` (ticket 345, None = off) carries
     ``mode`` (original|rewrite|concat|rrf), ``variant`` (hyde|terms), ``file``
     (the cache path, recorded only) and ``map`` (id -> rewrite text); the
-    original mode never reads the map."""
+    original mode never reads the map. ``cards`` (ticket 360, None = off) is
+    a cards JSONL or a corpus DB with the file_cards_v2 table; the card field
+    counts at ``cards_weight`` of the body weight (default 1.0)."""
     if resolved.sealed:
         print(SEALED_BANNER, flush=True)
-    # ticket 339: the v2 switches are only forwarded when explicitly given, so
+    # the v2 switches / cards are only forwarded when explicitly given, so
     # default runs (and duck-typed test doubles) behave exactly as before
+    kwargs: dict[str, Any] = {"raw_root": resolved.raw_root}
     if route_v2 is not None:
-        index = DbIndex(resolved.db, raw_root=resolved.raw_root, route_v2=route_v2)
-    else:
-        index = DbIndex(resolved.db, raw_root=resolved.raw_root)
+        kwargs["route_v2"] = route_v2
+    if cards is not None:
+        kwargs["cards_v2"] = cards
+        if cards_weight is not None:
+            kwargs["cards_weight"] = cards_weight
+    index = DbIndex(resolved.db, **kwargs)
     mode = str(rewrite.get("mode") or "original") if rewrite else "original"
     rmap: dict[str, str] = dict(rewrite.get("map") or {}) if rewrite else {}
     try:
@@ -480,6 +488,7 @@ def run(
         "db": str(resolved.db),
         "raw_root": str(resolved.raw_root) if resolved.raw_root is not None else None,
         "route_v2": active,
+        "cards": getattr(index, "cards_v2", None),
         "query_max_chars": QUERY_MAX_CHARS,
         "n_files": TOP_N_FILES,
         "metrics": metrics([e["rank"] for e in per]),
@@ -521,6 +530,12 @@ def render_markdown(resolved: ResolvedSet, tag: str, payload: dict[str, Any]) ->
         f"- db: `{payload['db']}`",
         f"- raw root: `{payload['raw_root']}`" if payload["raw_root"] else "- raw root: (none)",
         f"- route v2: {', '.join(payload['route_v2']) or '(off - ticket 338 ranking)'}",
+        (
+            f"- cards v2: {payload['cards']['files']} files @ weight {payload['cards']['weight']} "
+            f"({payload['cards']['source']})"
+            if payload.get("cards")
+            else "- cards v2: (off)"
+        ),
         f"- rows: {m['n']} (question truncated to {payload['query_max_chars']} chars, "
         f"gold rank in the top {payload['n_files']} files)",
         "",
@@ -664,6 +679,23 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR), help="default: out/routing")
     ap.add_argument("--compare", metavar="OTHER_JSON", help="another run JSON: print the diff")
+    ap.add_argument(
+        "--cards",
+        metavar="JSONL_OR_DB",
+        help=(
+            "ticket 360: per-file retrieval cards (out/cards/<db-stem>.jsonl from "
+            "scripts/gen_file_cards.py, or a corpus DB with a file_cards_v2 table); "
+            "the card field joins the file ranking at --cards-weight of the body "
+            "weight (default off - the ranking is byte-identical)"
+        ),
+    )
+    ap.add_argument(
+        "--cards-weight",
+        type=float,
+        default=1.0,
+        help="ticket 360: card field weight as a fraction of the body weight "
+        "(ticket grid: 0.5 and 1.0; default 1.0)",
+    )
     args = ap.parse_args(argv)
     try:
         resolved = resolve_set(args.set, args.db, args.raw_root)
@@ -680,7 +712,13 @@ def main(argv: list[str] | None = None) -> int:
                 "file": str(rw_path),
                 "map": load_rewrites(rw_path, args.rewrite_variant),
             }
-        payload = run(resolved, route_v2=args.route, rewrite=rewrite)
+        payload = run(
+            resolved,
+            route_v2=args.route,
+            rewrite=rewrite,
+            cards=Path(args.cards).expanduser().absolute() if args.cards else None,
+            cards_weight=args.cards_weight if args.cards else None,
+        )
         payload["tag"] = args.tag
         md = render_markdown(resolved, args.tag, payload)
         out_dir = Path(args.out_dir)
