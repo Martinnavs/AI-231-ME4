@@ -990,10 +990,14 @@ def test_gemini_fake_transport_cap_ledger_and_looks_md(
     # ticket 380: ci_gate also imports the arm-A segment splitter from doc_reader;
     # this test runs DOC_MULTIFILE off, so the stub is never called
     fake_rdr_mod.multifile_segments = lambda _q: []  # type: ignore[attr-defined]
+    # ticket 368: ci_gate gates the multi-file path with the rules-only intent parser
+    fake_intent_mod = types.ModuleType("voice_pipeline.intent_parser")
+    fake_intent_mod.use_multifile = lambda _q, _files: False  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "voice_pipeline", fake_vp)
     monkeypatch.setitem(sys.modules, "voice_pipeline.ask_documents", fake_ask_mod)
     monkeypatch.setitem(sys.modules, "voice_pipeline.doc_answer", fake_ans_mod)
     monkeypatch.setitem(sys.modules, "voice_pipeline.doc_reader", fake_rdr_mod)
+    monkeypatch.setitem(sys.modules, "voice_pipeline.intent_parser", fake_intent_mod)
 
     transport_calls: list[dict[str, Any]] = []
 
