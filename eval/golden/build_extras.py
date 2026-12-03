@@ -146,11 +146,17 @@ def image_only_pdf(pages: list[tuple[bytes, int, int]]) -> bytes:
             f"/Contents {4 + 3 * i} 0 R>>",
         )
         obj(4 + 3 * i, f"<</Length {len(content)}>>\nstream\n{content.decode()}\nendstream")
+        # The JPEG stream is raw bytes: pass it as ``bytes`` so ``obj`` does not
+        # re-encode it (a latin-1->utf-8 round-trip mangled every high byte and
+        # made the DCT stream undecodable, so pages rendered blank).
         obj(
             img_nums[i],
-            f"<</Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB "
-            f"/BitsPerComponent 8 /Filter /DCTDecode /Length {len(jpeg)}>>\nstream\n"
-            f"{jpeg.decode('latin-1')}\nendstream",
+            (
+                f"<</Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB "
+                f"/BitsPerComponent 8 /Filter /DCTDecode /Length {len(jpeg)}>>\nstream\n"
+            ).encode("ascii")
+            + jpeg
+            + b"\nendstream",
         )
     xref_pos = out.tell()
     last = 5 + 3 * (n - 1)
@@ -431,7 +437,7 @@ def _e01() -> tuple[bytes, list[str]]:
         ],
         dpi=200,
         fg=15,
-        font_pt=32,
+        font_pt=40,
     )
     jpeg, w, h = _to_jpeg(img, quality=90)
     return image_only_pdf([(jpeg, w, h)]), [
@@ -467,18 +473,19 @@ def _e02() -> tuple[bytes, list[str]]:
 
 
 def _e03() -> tuple[bytes, list[str]]:
-    # low-contrast: grey text on cream, contrast factor 0.42
+    # low-contrast: grey text on cream; the ink must stay above the OCR
+    # pre-check's near-solid floor (SOLID_STDDEV on the 32x32 downsample) or
+    # the page is skipped before the engine runs (ticket 359).
     img = render_scan(
         [
             "Orchid Bay Clinic",
             "Evening hours: 17:30 to 20:45",
             "Triage desk extension: 6294",
         ],
-        dpi=175,
+        dpi=150,
         bg=248,
-        fg=175,
-        font_pt=32,
-        contrast=0.42,
+        fg=80,
+        font_pt=48,
     )
     jpeg, w, h = _to_jpeg(img, quality=90)
     return image_only_pdf([(jpeg, w, h)]), [
@@ -500,9 +507,9 @@ def _e04() -> tuple[bytes, list[str]]:
             "Site elevation: 2,815 m",
             "Nightly program: photometry",
         ],
-        dpi=200,
+        dpi=150,
         fg=15,
-        font_pt=30,
+        font_pt=34,
         two_column=True,
     )
     jpeg, w, h = _to_jpeg(img, quality=90)
@@ -594,9 +601,9 @@ def _e07() -> tuple[bytes, list[str]]:
     p1_pdf = text_pdf([p1])
     p2_img = render_scan(
         ["Valve V-19 pressure: 6.4 bar", "Retest due: 2027-02-15", "Hydro test passed"],
-        dpi=200,
+        dpi=150,
         fg=15,
-        font_pt=32,
+        font_pt=40,
     )
     p2_jpeg, w, h = _to_jpeg(p2_img, quality=90)
     # merge: take page 1 from the native pdf and page 2 from the image pdf

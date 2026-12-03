@@ -1220,9 +1220,9 @@ def run_parse_stage(
         and bool(resume_res.get("passed", True))
         and len(ceiling_failures) == 0
     )
-    return {
+    stage_res = {
         "enabled": True,
-        "passed": passed,
+        **eval_res,
         "corpus_dir": str(corpus_dir),
         "db_path": str(target_db),
         "files_copied": copied,
@@ -1232,8 +1232,11 @@ def run_parse_stage(
         "ceiling_failures": ceiling_failures,
         "warm_reingest": warm_res,
         "ocr_resume": resume_res,
-        **eval_res,
+        # Must come AFTER **eval_res: the expectation result carries its own
+        # "passed" key that would otherwise shadow the stage-level verdict.
+        "passed": passed,
     }
+    return stage_res
 
 
 # --- Stage: ocr ----------------------------------------------------------------

@@ -61,7 +61,7 @@ End-to-end promotion and CI gate over `eval/golden/` for local document parsing 
    - Falls back to `taskset -c 0-3` plus `RLIMIT_AS` (2560 MiB) when `systemd-run` user scopes are unavailable.
    - Records wall-clock seconds, peak RSS (MB), and which mechanism ran in `report.json` and `report.md`.
 4. **Stage `parse`:**
-   - Ingests `<out>/corpus` into `<out>/corpus.db` with OCR enabled.
+   - Ingests `<out>/corpus` into `<out>/corpus.db` with OCR enabled (explicit `--ocr`; since ticket 359a OCR is also the shipped ingest default, opt-out `--no-ocr` / `VOICE_AGENT_RAG_OCR=0`).
    - Verifies per-file `status`, `min_chunks`, and `must_contain` against `parse_expectations.json` (plus `ignored_junk` absence and expected `unreadable` handling).
    - Verifies warm re-ingest determinism (chunk-for-chunk equality) and interrupted-OCR resumability.
    - Files tagged `needs_369` or `needs_359c` are reported separately unless `--expect-369` / `--expect-359c` is set.

@@ -24,16 +24,23 @@ def _zip_with_image(tmp_path: Path) -> Path:
 def test_zip_ingest_lists_images_and_keeps_text(tmp_path: Path) -> None:
     zpath = _zip_with_image(tmp_path)
     out = tmp_path / "docs.db"
-    assert ingest.main([str(zpath), "--out", str(out)]) == 0
+    # --no-ocr: this test pins parse-time image registration (zip parity with
+    # folders). The shipped CLI default is OCR-on (ticket 359a); that default
+    # is covered by tests/test_ocr_default_359.py and would otherwise make
+    # this assertion engine-dependent and ~30 s slower.
+    assert ingest.main([str(zpath), "--out", str(out), "--no-ocr"]) == 0
     conn = sqlite3.connect(str(out))
     try:
         kinds = conn.execute("SELECT rel_key, kind FROM images").fetchall()
         note = conn.execute("SELECT note FROM files WHERE rel_key = 'figs/pic.png'").fetchone()
         chunks = conn.execute("SELECT count(*) FROM chunk_data").fetchone()[0]
+        img_status = conn.execute("SELECT status FROM images").fetchone()[0]
     finally:
         conn.close()
     assert kinds == [("figs/pic.png", "image_file")]
     assert note is not None and "1 images waiting for OCR" in note[0]
+    # OCR never ran: the image stays pending (resumable), not skipped.
+    assert img_status == "pending"
     assert chunks >= 1
 
 

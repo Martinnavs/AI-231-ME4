@@ -5,8 +5,8 @@
     "extra/scans/kestrel_grant_clean.pdf": {
       "rel_key": "extra/scans/kestrel_grant_clean.pdf",
       "kind": "scan_pdf",
-      "sha256": "b8d7b411f53b7c4c62d102a5ab64ed2c9d82400fd9b569637e5e05c775b8aed8",
-      "bytes": 146863,
+      "sha256": "ea1c7b5c47563f0ccf70acf05621d783e6be5d531c20200a1d8d3eb67475acae",
+      "bytes": 111129,
       "facts_planted": [
         "Kestrel Marine Research Institute",
         "KMR-2026-418",
@@ -30,8 +30,8 @@
     "extra/scans/vespera_memo_noisy.pdf": {
       "rel_key": "extra/scans/vespera_memo_noisy.pdf",
       "kind": "scan_pdf",
-      "sha256": "bbb77105e0cd891cbd5f2fe1a86eba9cf304f37d5ba58b7ec148af331587c4c0",
-      "bytes": 256141,
+      "sha256": "4f326be1d1949749e3af765e229b7894bac35ef372e9cf23a21d1d359d928262",
+      "bytes": 174125,
       "facts_planted": [
         "Vespera Lab",
         "-78.5",
@@ -53,8 +53,8 @@
     "extra/scans/orchid_notice_lowcontrast.pdf": {
       "rel_key": "extra/scans/orchid_notice_lowcontrast.pdf",
       "kind": "scan_pdf",
-      "sha256": "87150d126ae01f03c3d8a5bad4e9fd708cacc9e9dbcb797a4dda76007c135d00",
-      "bytes": 85155,
+      "sha256": "6dc0ad3dda2be273f70a3679780201b330c6ec65fe22572f1b52ea415e99f213",
+      "bytes": 62006,
       "facts_planted": [
         "Orchid Bay Clinic",
         "17:30",
@@ -75,8 +75,8 @@
     "extra/scans/saffron_bulletin_twocol.pdf": {
       "rel_key": "extra/scans/saffron_bulletin_twocol.pdf",
       "kind": "scan_pdf",
-      "sha256": "4093221f191c9383ab960cdeb1d0c8ddd554845cb41a279056a9d85ba44e8412",
-      "bytes": 113324,
+      "sha256": "e3af2be6ddfd1449696cb70482dddf039aec109c42f0f997904638a9d0a17afa",
+      "bytes": 88521,
       "facts_planted": [
         "Saffron Ridge Observatory",
         "2.4 meters",
@@ -97,8 +97,8 @@
     "extra/scans/brambleton_fares_table_scan.pdf": {
       "rel_key": "extra/scans/brambleton_fares_table_scan.pdf",
       "kind": "scan_pdf",
-      "sha256": "4250b8613c3ef75e1a11e303985e795ed51a0db81257564b977405944a83dd43",
-      "bytes": 166756,
+      "sha256": "b1743cc7fafab03e2c626155823440427cf0db6beced1e1560b3e17a440660fa",
+      "bytes": 125014,
       "facts_planted": [
         "Brambleton Transit Authority",
         "118.50",
@@ -144,8 +144,8 @@
     "extra/scans/mixed_inspection_report.pdf": {
       "rel_key": "extra/scans/mixed_inspection_report.pdf",
       "kind": "mixed_pdf",
-      "sha256": "40c3fd523f8d987b83281363c4a06c7307eb68318e8ed501cccdcd3141beb25c",
-      "bytes": 115315,
+      "sha256": "2c9375025fe243491cec648cbf853af3ff91e939b293fc87a23eda7ad4007e3b",
+      "bytes": 58779,
       "facts_planted": [
         "M. Solis",
         "Pier 7",
