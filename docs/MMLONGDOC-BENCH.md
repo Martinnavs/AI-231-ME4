@@ -1619,3 +1619,80 @@ follow-up decision, not made here).
   tokens in / 2.3k out for 18 rows on this corpus ≈ 31.5k in per row): each 18-row Gemini
   wholedoc pass ≈ **$0.18** (≈ $0.17 input + ≈ $0.01 output); the Qwen judge stays free.
   Both recommended passes together ≈ **$0.36**, comfortably under the ticket-334 default caps.
+
+## Multi-file revision (ticket 367)
+
+Ticket 349 shipped arm A (multi-file wholedoc context, `DOC_MULTIFILE`) at 11/16
+right on the dev set, with 3.73x the flag-off baseline's input tokens (566,679),
+a max row of 20.6 s, one wrong answer (mfd-005, a reader direction flip) and
+four abstains (mfd-007, 008, 011, 013). Ticket 367 made the reader fast and
+correct: bounded page windows per question segment instead of whole files, the
+comparison direction decided in code instead of by the reader, and date
+arithmetic (`days_between` / `years_between`) in the ticket-281 safe AST
+calculator with quote-grounded date operands.
+
+### The three changes
+
+1. **Page windows per segment.** Each question segment (and the overall question)
+   now takes its top-ranked file through `DbIndex.doc_window_context`: a file
+   smaller than the per-file cap (12,000 chars) stays whole; a bigger one keeps
+   a contiguous window of its best pages (IDF-weighted term matches, each with
+   its neighbours, budget-capped). A paginated file's first two pages (the
+   abstract/lead pages, where a paper's headline numbers sit) are always in the
+   window; a page-less file (HTML/wiki/notes) gets the same treatment at chunk
+   level - the file's own chunks scored by the query's term hits, best chunks
+   with their neighbours - instead of a fixed prefix, which cut file tails. The
+   merge keeps at most 4 files / 50,000 chars total (tuned up from 3/30k on the
+   dev set: the 3-file cap dropped the needed file on rows whose merge order put
+   it fourth). Caps live in `voice_pipeline/doc_reader.py`
+   (`MULTIFILE_PER_FILE_CHARS` / `MULTIFILE_TOTAL_CHARS` / `MULTIFILE_MAX_FILES`);
+   the production `doc_context` MCP tool takes an opt-in `per_file_max_chars`
+   (default 0 = the flag-off behaviour, unchanged).
+2. **Comparison direction in code.** For comparison questions (older/younger,
+   larger/smaller, earlier/later, more/fewer, higher/lower, ...), the reader
+   returns the two operands (entity + value + the verbatim quote in the file
+   that backs it) plus the comparison kind in its JSON reply; the code resolves
+   the winner and the difference and OVERRIDES the spoken answer
+   ("Anders Grubb is older, by about 10 years (1944 versus March 13, 1954).").
+   No extra model call; the direction is deterministic. Any broken comparison
+   (missing operand, value not in its quote, type mismatch, tie, zero difference,
+   inverted chart rank) is a refusal, never a guess. A ratio/amount question
+   ("How many times bigger...") asks for a quantity the calc computes, so on
+   those a missing comparison object is a passthrough, not a veto.
+3. **Date arithmetic in the safe calculator.** `parse_date` (ISO, "26 February
+   1962", "March 13, 1948", bare year, invalid dates rejected) and
+   `days_between(a, b)` / `years_between(a, b)` in the ticket-281 AST calc
+   (exactly two constant date/year args; every other expression shape still
+   rejected). New veto `date_operand_absent`: a date the calc uses must appear
+   in the verified quotes (year, and day + month when given). Number words
+   ("number nine") parse and are quote-backed in words.
+
+### Results (dev set, 18 rows, Qwen relay, 2026-12-03)
+
+| | flag-off baseline | 349 arm A (whole files) | 367 arm A (windows) |
+|---|---|---|---|
+| right (of 16 answerable) | 2/16 | 11/16 | **12/16** |
+| wrong | 0 | 1 (mfd-005) | **0** |
+| abstained | 14 | 4 (007/008/011/013) | 4 (002/007/011/013) |
+| decoys | 2/2 | 2/2 | 2/2 |
+| tokens in (total) | 151,761 | 566,679 (3.73x) | **146,035 (0.96x)** |
+| seconds p50 / max | 2.3 / 6.8 | 4.6 / 20.6 | **3.2 / 7.3** |
+
+Per-row gate (no row above 6x its flag-off tokens): 17/18 - the one over is
+mfd-007 (7.08x), the unanswerable row whose evidence files were never ingested.
+Flag-off re-run at HEAD: 151,785 tokens (the 24-token delta is the preflight
+call; content unchanged) - the flag-off path is unaffected.
+
+Fixed versus 349: **mfd-005** (direction in code, spoken above) and **mfd-008**
+(`days_between("2 May 2025", "28 November 2026")` = 575, quote-grounded).
+The only regression is **mfd-002** (right -> abstain): the relay put an ellipsis
+inside an otherwise correct quote and the verbatim check vetoed it - model-side
+variance, verification doing its job. mfd-007/011/013 remain honest misses
+(missing corpus evidence / acronym absent from retrieved text / the reader
+cannot lift the date).
+
+Tests: `pipeline/tests/test_multifile_349.py` 73 passed (window caps/neighbours/
+small-files-whole, the full comparison-word polarity matrix, ties and every
+broken-shape refusal, date parsing incl. invalid forms, `days_between` in the
+safe calc, ratio passthrough, decoys still refused); `tests/test_multifile_349.py`
+(root) 15 passed; ruff clean.
