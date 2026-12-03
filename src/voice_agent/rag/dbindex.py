@@ -1313,15 +1313,59 @@ class DbIndex:
             ]
 
         if not pages:
-            # page-less file above the budget: its first chunks, in order
-            parts = []
+            # page-less file above the budget (ticket 367, stage 4): a fixed
+            # prefix would cut the file's tail, where many notes/wiki articles
+            # state the fact asked - score the file's OWN chunks by this query's
+            # IDF-weighted term hits and take the best ones (each with its
+            # existing neighbours), merged into contiguous windows in the budget
+            chunk_terms: dict[str, set[str]] = {}
+            for term, hh in term_hits.items():
+                for cid, _w in hh:
+                    if cid.rsplit("#", 1)[0] == f:
+                        chunk_terms.setdefault(cid, set()).add(term)
+            chunk_scores = {
+                cid: sum(idf[t] for t in toks) for cid, toks in chunk_terms.items() if toks
+            }
+            idx_of = {c.id: i for i, c in enumerate(chunks)}
+            keep_idx: set[int] = set()
             used = 0
-            for c in chunks:
-                chunk_chars = len(c.text) + 1
-                if parts and used + chunk_chars > budget_chars:
-                    break
-                parts.append(c.text)
-                used += chunk_chars
+
+            def _take(i: int) -> None:
+                nonlocal used
+                keep_idx.add(i)
+                used += len(chunks[i].text) + 1
+
+            def _take_head() -> None:
+                for i in range(len(chunks)):
+                    if keep_idx and used + len(chunks[i].text) + 1 > budget_chars:
+                        break
+                    _take(i)
+
+            if chunk_scores:
+                order = sorted(
+                    (i for i in idx_of.values() if chunks[i].id in chunk_scores),
+                    key=lambda i: (-chunk_scores[chunks[i].id], i),
+                )
+                for i in order:
+                    if i in keep_idx:
+                        continue
+                    add = {
+                        n
+                        for n in (i - 1, i + 1)
+                        if 0 <= n < len(chunks) and n not in keep_idx
+                    }
+                    add = {i, *add}
+                    add_chars = sum(len(chunks[x].text) + 1 for x in add)
+                    if keep_idx and used + add_chars > budget_chars:
+                        continue  # over the budget: a lower-ranked chunk may still fit
+                    for x in add:
+                        _take(x)
+                    if used >= budget_chars:
+                        break
+                if not keep_idx:
+                    _take_head()  # nothing scored fit: the head chunks stand in
+            else:
+                _take_head()
             return [
                 {
                     "source": f,
@@ -1329,7 +1373,7 @@ class DbIndex:
                     "section": "",
                     "page": None,
                     "file_date": file_date,
-                    "text": "\n".join(parts),
+                    "text": "\n".join(chunks[i].text for i in sorted(keep_idx)),
                     "score": 0.0,
                     "coverage": 0.0,
                     "part": "window",
@@ -1361,13 +1405,21 @@ class DbIndex:
         else:
             all_pages = set(pages)
             used = 0
+            # the file's first two pages (the abstract/lead pages) are always in
+            # the window - a paper's headline numbers sit in the abstract, not in
+            # the body pages the term scoring ranks (ticket 367, stage 4)
+            first_p = min(pages)
+            for p in (first_p, first_p + 1):
+                if p in pages:
+                    keep.add(p)
+                    used += page_chars[p]
             for p in sorted(scores, key=lambda pg: (-scores[pg], pg)):
                 if p in keep:
                     continue
                 add = {n for n in (p - 1, p + 1) if n in all_pages and n not in keep}
                 add = {p, *add}
                 add_chars = sum(page_chars[x] for x in add)
-                if keep and used + add_chars > budget_chars:
+                if used + add_chars > budget_chars:
                     # over the budget: skip this page, a lower-ranked one may still fit
                     continue
                 keep |= add

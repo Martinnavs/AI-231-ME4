@@ -1037,6 +1037,30 @@ class TestComparisonInCode367:
         assert v is None
         assert spoken is None
 
+    def test_ratio_question_without_object_passes_through(self) -> None:
+        # "How many times bigger..." asks for a quantity the calc computes - no
+        # comparison object needed; a missing one is not a refusal
+        v, spoken = dr.resolve_multifile_comparison(
+            "How many times bigger is the film's budget than the hall's cost?",
+            None,
+            _G,
+            _GN,
+        )
+        assert v is None
+        assert spoken is None
+
+    def test_ratio_question_with_broken_object_passes_through(self) -> None:
+        # a broken comparison object on a ratio question must not veto the
+        # calc-verified answer
+        v, spoken = dr.resolve_multifile_comparison(
+            "How many times bigger was P's gain than Q's gain?",
+            _comp("bigger", "1944", "1947"),  # 1947 is in no quote: broken
+            _G,
+            _GN,
+        )
+        assert v is None
+        assert spoken is None
+
     def test_parse_reply_requires_complete_operands(self) -> None:
         good = {
             "comparison": {

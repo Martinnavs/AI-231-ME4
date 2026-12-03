@@ -666,10 +666,13 @@ MULTIFILE_MAX_SEGMENTS = 5
 #: dev set, 3.7x the flag-off baseline, 20.6 s worst row). The revised context is
 #: the best page window per segment (DbIndex.doc_window_context) instead: a file
 #: smaller than the per-file cap stays whole, a bigger one keeps only its best
-#: pages (each with its neighbours, merged into contiguous windows).
+#: pages (each with its neighbours, merged into contiguous windows). The caps
+#: started at 12k/3 files/30k total and were tuned up to 12k/4/50k on the dev set:
+#: the 3-file cap dropped the needed file on multi-segment rows (the merge keeps
+#: the first files seen) and 30k total dropped it again.
 MULTIFILE_PER_FILE_CHARS = 12_000
-MULTIFILE_TOTAL_CHARS = 30_000
-MULTIFILE_MAX_FILES = 3
+MULTIFILE_TOTAL_CHARS = 50_000
+MULTIFILE_MAX_FILES = 4
 
 
 def multifile_segments(question: str) -> list[str]:
@@ -1040,6 +1043,12 @@ _TEMPORAL_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: A ratio/amount question ("How many times bigger...", "how many more...") asks
+#: for a QUANTITY the ticket-281 calc computes from verified operands - the reader
+#: need not carry a comparison object, and a missing/broken one is a passthrough
+#: (the calc-verified answer stands), not a refusal (ticket 367, stage 4).
+_RATIO_CUE_RE = re.compile(r"\bhow many (?:times|more|fewer)\b", re.IGNORECASE)
+
 
 def _parse_multifile_comparison(reply: Mapping[str, Any]) -> dict[str, Any] | None:
     """The reply's comparison object as ``{kind, inverted, operands}`` (each operand
@@ -1182,6 +1191,26 @@ def _value_backed_by_quote(value: str, quote: str) -> bool:
 
 
 def resolve_multifile_comparison(
+    question: str,
+    comparison: dict[str, Any] | None,
+    files_text: Mapping[str, str],
+    file_names: Sequence[str],
+) -> tuple[str | None, str | None]:
+    """The ticket-367 stage-2 comparison resolution (public entry): a ratio/amount
+    question ("How many times bigger...") answers with a QUANTITY the ticket-281
+    calc computes from verified operands, so for those a missing or broken
+    comparison object is a passthrough (the calc-verified answer stands), never a
+    refusal; every other comparison question runs the strict resolution below."""
+    q = str(question or "")
+    if _COMPARISON_CUE_RE.search(q) is None:
+        return None, None
+    veto, spoken = _resolve_multifile_comparison_strict(q, comparison, files_text, file_names)
+    if veto is not None and _RATIO_CUE_RE.search(q) is not None:
+        return None, None
+    return veto, spoken
+
+
+def _resolve_multifile_comparison_strict(
     question: str,
     comparison: dict[str, Any] | None,
     files_text: Mapping[str, str],
