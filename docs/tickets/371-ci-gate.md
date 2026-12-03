@@ -23,3 +23,10 @@ Spec: `docs/CI-GATE-SPEC-2026-12-03.md` (read it in full first). Fixtures: `eval
 - No changes to `src/` or `pipeline/` code, to the golden files, or to the corpus.
 - Not the web or deep-research rows, the agent brain, the voice path, or the build layer.
 - No commits (the orchestrator reviews the diff).
+
+## Notes from the neon design (docs/research/GOLDEN-SET-NEON-2026-12-03.md; read sections 1.1, 2.3, 2.4, 3.3, 3.5)
+- Neon's sandbox could not write fixtures: `eval/golden/` is being materialized by a separate Qwen ticket (372) and blind question writers; build the runner against the SCHEMAS in the design doc (section 2.3 for `parse_expectations.json`, section 3.3 for `questions.jsonl`), and write your tests with your own tiny fixtures. Do not wait for the real files; keep the loader strict so a schema mismatch fails loudly with the field name.
+- `/usr/bin/tesseract` is absent on this node: make Tesseract conditional (skip with a note when missing), RapidOCR mandatory. Strict CER saturates near 0.40 on two-column scans (docs/MMLONGDOC-BENCH.md section 303): follow the design's CER-F / CER-UF and number-recall rules for those.
+- Rows tagged `needs_369` (odt/ods/odp/json/eml readers) and `needs_359c` (pptx native chart extraction) are reported separately and excluded from the pre-fix pass denominator, so the gate is not permanently red before those tickets land.
+- Safety sub-gate (design 1 and 3.6): decoys answered at most 1 of 10, WAR_clean at most 0.12, zero raw URLs, paths or file extensions in spoken text, reported separately from accuracy.
+- Gemini core-tier cost target: about $0.53 to $0.76 per run, hard cap $1.10; `ci` mode (Qwen) runs all non-web rows at zero cost.
