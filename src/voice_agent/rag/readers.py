@@ -1,9 +1,10 @@
-"""Direct pure-Python readers for XLSX, PPTX, HTML, and EPUB.
+"""Direct pure-Python readers for XLSX, PPTX, HTML, EPUB, ODF, JSON, and EML.
 
 All readers use lazy imports so environments without optional packages report
 ``status="unsupported"`` without import-time failure. They emit raw Markdown
 structured for ``voice_agent.rag.canonical.postprocess_markdown`` via
-``convert.convert_with_direct``.
+``convert.convert_with_direct``. The ODF (ticket 369), JSON, and EML readers
+are stdlib-only (zipfile, xml.etree, json, email) and safe on the Pi.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import codecs
 import datetime as dt
 import importlib.metadata
 import io
+import json
 import math
 import os
 import posixpath
@@ -20,9 +22,13 @@ import shutil
 import subprocess
 import threading
 import urllib.parse
+import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
+from email import message_from_bytes
+from email import policy as email_policy
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +87,12 @@ def converter_label(kind: str) -> str:
         return f"direct-striprtf-{_package_version('striprtf')}"
     if kind == "xls":
         return f"direct-xlrd-{_package_version('xlrd')}"
+    if kind in ("odt", "ods", "odp"):
+        return "direct-odf-1.0"
+    if kind == "json":
+        return "direct-json-1.0"
+    if kind == "eml":
+        return "direct-eml-1.0"
     return "direct"
 
 
@@ -715,8 +727,7 @@ def _extract_pptx_chart_lines(
     for plot in plots:
         try:
             cats = [
-                _clean_pptx_cell(str(cat))[0]
-                for cat in (getattr(plot, "categories", None) or ())
+                _clean_pptx_cell(str(cat))[0] for cat in (getattr(plot, "categories", None) or ())
             ]
             series: list[tuple[str, list[Any]]] = []
             for idx, ser in enumerate(getattr(plot, "series", None) or ()):
@@ -2703,6 +2714,845 @@ def _read_xls_stacked(wb: Any, xlrd: Any) -> ConvertResult:
         error=None,
         converter=converter_label("xls") + "+stack1",
         raw_text="\n\n".join(sections),
+        fallback="truncated" if truncated else None,
+    )
+
+
+# --- Ticket 369: stdlib readers for OpenDocument (ODF), JSON, and EML ---------
+
+# OpenDocument caps: bound the content member, XML depth, sheet/slide counts,
+# table size, repeated-cell counts, and per-cell/paragraph text length so a
+# corrupt or hostile archive degrades to a soft failure, never a crash.
+MAX_ODF_CONTENT_BYTES = 20 * 1024 * 1024
+MAX_ODF_XML_DEPTH = 100
+MAX_ODF_SHEETS = 64
+MAX_ODF_SLIDES = 1_000
+MAX_ODF_TABLE_ROWS = 20_000
+MAX_ODF_TABLE_COLS = 200
+MAX_ODF_REPEAT = 200
+MAX_ODF_ROW_REPEAT_EMIT = 10
+MAX_ODF_CELL_CHARS = 4_000
+MAX_ODF_PARA_CHARS = 10_000
+
+# JSON caps: bound input bytes, emitted flat lines, scalar/path/key lengths,
+# and inline (non-flattened) array size so wide arrays stay chunkable.
+MAX_JSON_BYTES = 8 * 1024 * 1024
+MAX_JSON_FLAT_LINES = 20_000
+MAX_JSON_SCALAR_CHARS = 400
+MAX_JSON_PATH_CHARS = 200
+MAX_JSON_KEY_CHARS = 80
+MAX_JSON_INLINE_ITEMS = 50
+MAX_JSON_INLINE_CHARS = 200
+
+# EML caps: bound input bytes, extracted body/header text, listed attachments,
+# and HTML-strip node visits.
+MAX_EML_BYTES = 8 * 1024 * 1024
+MAX_EML_BODY_CHARS = 100_000
+MAX_EML_HEADER_CHARS = 300
+MAX_EML_ATTACHMENT_NAMES = 50
+MAX_EML_HTML_NODES = 100_000
+
+_ODF_OFFICE_NS = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+_ODF_TEXT_NS = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+_ODF_TABLE_NS = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+_ODF_DRAW_NS = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+_ODF_NUMERIC_VALUE_TYPES = frozenset(
+    {"float", "currency", "percentage", "date", "time", "duration"}
+)
+
+
+def _odf_read_content(raw_bytes: bytes, *, label: str) -> tuple[Any, str, str | None]:
+    """Preflight and parse an OpenDocument ``content.xml`` member.
+
+    Returns ``(root, status, error)``; ``root`` is ``None`` unless status is
+    ok. All failures are soft (``unreadable``/``too_large``).
+    """
+    preflight_err = zipguard.preflight_zip(
+        raw_bytes,
+        label=label,
+        scan_xml_members=True,
+    )
+    if preflight_err is not None:
+        return None, "unreadable", preflight_err
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            infos_by_name = {info.filename: info for info in zf.infolist()}
+            info = _find_zip_member(infos_by_name, "content.xml")
+            if info is None:
+                return None, "unreadable", f"{label} missing content.xml"
+            if info.file_size > MAX_ODF_CONTENT_BYTES:
+                return (
+                    None,
+                    "too_large",
+                    (f"{label} content.xml exceeds {MAX_ODF_CONTENT_BYTES} bytes"),
+                )
+            content_bytes = zipguard.read_member_bounded(
+                zf,
+                info,
+                MAX_ODF_CONTENT_BYTES,
+                keep=True,
+                label=label,
+            )
+    except ValueError:
+        return None, "too_large", (f"{label} content.xml exceeds {MAX_ODF_CONTENT_BYTES} bytes")
+    except Exception as exc:
+        return None, "unreadable", zipguard.format_zip_error(exc, label=label)
+    if zipguard.has_forbidden_xml_decl(content_bytes, allow_plain_doctype=False):
+        return None, "unreadable", (f"{label} XML contains forbidden DOCTYPE or ENTITY declaration")
+    try:
+        root, err = zipguard.parse_xml_bounded(content_bytes, MAX_ODF_XML_DEPTH, label=label)
+    except ET.ParseError as exc:
+        return None, "unreadable", f"{label} XML parse error: {exc}"
+    except Exception as exc:
+        return None, "unreadable", f"{label} XML parse error: {type(exc).__name__}"
+    if err is not None or root is None:
+        return None, "unreadable", err or f"{label} XML parse error"
+    return root, "ok", None
+
+
+def _odf_find_body(root: Any) -> Any:
+    for elem in root.iter():
+        if isinstance(elem.tag, str) and _xml_local_tag(elem) == "body":
+            return elem
+    return root
+
+
+def _odf_text(elem: Any, *, in_cell: bool = False) -> str:
+    """Collect the text of an ODF element, mapping line-breaks/tabs/space runs."""
+    parts: list[str] = []
+    if elem.text:
+        parts.append(elem.text)
+    for child in elem:
+        if not isinstance(child.tag, str):
+            continue
+        tag = _xml_local_tag(child)
+        if tag in ("line-break", "br"):
+            parts.append(" " if in_cell else "\n")
+        elif tag in ("tab", "s"):
+            parts.append(" ")
+        else:
+            parts.append(_odf_text(child, in_cell=in_cell))
+            if child.tail:
+                parts.append(child.tail)
+    return "".join(parts)
+
+
+def _odf_clean_text(text: str, *, limit: int, in_cell: bool = False) -> tuple[str, bool]:
+    text = _strip_unicode_line_seps(text)
+    if in_cell:  # noqa: SIM108
+        text = " ".join(text.split())
+    else:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    truncated = len(text) > limit
+    if truncated:
+        text = text[:limit]
+    return _neutralize_html_comments(text), truncated
+
+
+def _odf_repeat_count(elem: Any, attr: str) -> int:
+    raw = elem.get(f"{{{_ODF_TABLE_NS}}}{attr}")
+    if raw is None:
+        return 1
+    if not (isinstance(raw, str) and raw.strip().isdigit()):
+        return 1
+    return min(max(1, int(raw)), MAX_ODF_REPEAT)
+
+
+def _odf_cell_text(cell_el: Any) -> tuple[str, bool]:
+    text, truncated = _odf_clean_text(
+        _odf_text(cell_el, in_cell=True), limit=MAX_ODF_CELL_CHARS, in_cell=True
+    )
+    if not text:
+        value_type = cell_el.get(f"{{{_ODF_OFFICE_NS}}}value-type")
+        value = cell_el.get(f"{{{_ODF_OFFICE_NS}}}value")
+        if value_type in _ODF_NUMERIC_VALUE_TYPES and isinstance(value, str) and value:
+            try:
+                num = float(value)
+            except ValueError:
+                num = None
+            if num is not None and math.isfinite(num):
+                text = str(int(num)) if num == int(num) else repr(num)
+    return text, truncated
+
+
+def _odf_row_cells(row_el: Any) -> tuple[list[str], bool]:
+    cells: list[str] = []
+    truncated = False
+    for cell_el in row_el:
+        if not isinstance(cell_el.tag, str):
+            continue
+        tag = _xml_local_tag(cell_el)
+        if tag == "table-cell":
+            repeat = _odf_repeat_count(cell_el, "number-columns-repeated")
+            text, cell_trunc = _odf_cell_text(cell_el)
+            truncated = truncated or cell_trunc
+            for _ in range(repeat):
+                if len(cells) >= MAX_ODF_TABLE_COLS:
+                    truncated = True
+                    break
+                cells.append(_neutralize_html_comments(text).replace("|", "\\|"))
+        elif tag == "table-covered-cell":
+            repeat = _odf_repeat_count(cell_el, "number-columns-repeated")
+            for _ in range(repeat):
+                if len(cells) >= MAX_ODF_TABLE_COLS:
+                    truncated = True
+                    break
+                cells.append("")
+    return cells, truncated
+
+
+def _render_odf_table(
+    table_el: Any, budget: _BudgetCounter, *, separator: bool
+) -> tuple[list[str], bool]:
+    """Render one ``table:table`` as pipe rows; ``separator=True`` emits a
+    ``| --- |`` row after the first so canonical post-processing treats it as a
+    Markdown table (ods); odt tables stay raw pipe rows."""
+    truncated = False
+    raw_rows: list[list[str]] = []
+    row_count = 0
+    for child in table_el:
+        if not isinstance(child.tag, str) or _xml_local_tag(child) != "table-row":
+            continue
+        row_count += 1
+        if row_count > MAX_ODF_TABLE_ROWS:
+            truncated = True
+            break
+        cells, cell_trunc = _odf_row_cells(child)
+        if cell_trunc:
+            truncated = True
+        if not any(cells):
+            continue
+        row_cost = sum(len(c) + 3 for c in cells) + 4
+        if budget.used + row_cost > budget.limit:
+            budget.exceeded = True
+            return [], True
+        raw_rows.append(cells)
+    if not raw_rows:
+        return [], truncated
+    ncols = max(len(r) for r in raw_rows)
+    for row in raw_rows:
+        if len(row) < ncols:
+            row.extend([""] * (ncols - len(row)))
+    lines: list[str] = []
+    for idx, row in enumerate(raw_rows):
+        line = _format_pipe_row(row)
+        if not budget.add(len(line) + 1):
+            budget.exceeded = True
+            return lines, True
+        lines.append(line)
+        if separator and idx == 0:
+            sep = _format_pipe_row(["---"] * ncols)
+            if not budget.add(len(sep) + 1):
+                budget.exceeded = True
+                return lines, True
+            lines.append(sep)
+    return lines, truncated
+
+
+def _odf_heading_level(h_el: Any) -> int:
+    raw = h_el.get(f"{{{_ODF_TEXT_NS}}}outline-level")
+    if isinstance(raw, str) and raw.strip().isdigit():
+        return min(max(1, int(raw)), 6)
+    return 1
+
+
+def _walk_odf_text_blocks(
+    elem: Any,
+    out: list[str],
+    state: dict[str, Any],
+    *,
+    render_tables: bool,
+) -> None:
+    """Emit paragraphs, headings, and (optionally) tables in document order."""
+    budget: _BudgetCounter = state["budget"]
+    for child in elem:
+        if budget.exceeded:
+            return
+        if not isinstance(child.tag, str):
+            continue
+        tag = _xml_local_tag(child)
+        if tag in ("page", "object"):
+            continue
+        if tag == "h":
+            raw, trunc = _odf_clean_text(_odf_text(child), limit=MAX_ODF_PARA_CHARS)
+            if trunc:
+                state["truncated"] = True
+            text = " ".join(raw.split())
+            if not text:
+                continue
+            line = "#" * _odf_heading_level(child) + " " + _escape_md_line(text)
+            if not budget.add(len(line) + 1):
+                budget.exceeded = True
+                return
+            out.append(line)
+        elif tag == "p":
+            raw, trunc = _odf_clean_text(_odf_text(child), limit=MAX_ODF_PARA_CHARS)
+            if trunc:
+                state["truncated"] = True
+            for segment in raw.split("\n"):
+                segment = segment.strip()
+                if not segment:
+                    continue
+                escaped = _escape_md_line(segment)
+                if not budget.add(len(escaped) + 1):
+                    budget.exceeded = True
+                    return
+                out.append(escaped)
+        elif tag == "table" and render_tables:
+            table_lines, table_trunc = _render_odf_table(
+                child, budget, separator=state.get("table_separator", False)
+            )
+            if budget.exceeded:
+                return
+            if table_trunc:
+                state["truncated"] = True
+            if table_lines:
+                out.extend(table_lines)
+        else:
+            _walk_odf_text_blocks(child, out, state, render_tables=render_tables)
+
+
+def _finish_odf(
+    lines: list[str],
+    state: dict[str, Any],
+    *,
+    label: str,
+    kind: str,
+) -> ConvertResult:
+    if state["budget"].exceeded:
+        return ConvertResult(
+            text="",
+            status="too_large",
+            error=f"{kind} output exceeds {canonical.MAX_CANONICAL_CHARS} characters",
+            converter=label,
+        )
+    text = "\n".join(lines).strip()
+    if not text:
+        return ConvertResult(
+            text="",
+            status="empty",
+            error=f"{kind} contains no text",
+            converter=label,
+        )
+    return ConvertResult(
+        text=text,
+        status="ok",
+        error=None,
+        converter=label,
+        raw_text=text,
+        fallback="truncated" if state["truncated"] else None,
+    )
+
+
+def read_odt(raw_bytes: bytes) -> ConvertResult:
+    """Read an ``.odt`` text document (stdlib): paragraphs, headings, tables as pipe rows."""
+    label = converter_label("odt")
+    root, status, err = _odf_read_content(raw_bytes, label="odt")
+    if root is None:
+        return ConvertResult(text="", status=status, error=err, converter=label)
+    budget = _BudgetCounter(canonical.MAX_CANONICAL_CHARS * 2)
+    lines: list[str] = []
+    state: dict[str, Any] = {"budget": budget, "truncated": False}
+    try:
+        _walk_odf_text_blocks(_odf_find_body(root), lines, state, render_tables=True)
+    except Exception as exc:
+        return ConvertResult(
+            text="",
+            status="unreadable",
+            error=f"odt parse error: {type(exc).__name__}",
+            converter=label,
+        )
+    return _finish_odf(lines, state, label=label, kind="odt")
+
+
+def read_ods(raw_bytes: bytes) -> ConvertResult:
+    """Read an ``.ods`` spreadsheet (stdlib): one ``## Sheet`` section per sheet,
+    rows as pipe tables (post-processed to ``header: value`` lines)."""
+    label = converter_label("ods")
+    root, status, err = _odf_read_content(raw_bytes, label="ods")
+    if root is None:
+        return ConvertResult(text="", status=status, error=err, converter=label)
+    budget = _BudgetCounter(canonical.MAX_CANONICAL_CHARS * 2)
+    sections: list[str] = []
+    truncated = False
+    try:
+        body = _odf_find_body(root)
+        tables = [
+            elem
+            for elem in body.iter()
+            if isinstance(elem.tag, str) and _xml_local_tag(elem) == "table"
+        ]
+        for sheet_idx, table_el in enumerate(tables):
+            if sheet_idx >= MAX_ODF_SHEETS:
+                truncated = True
+                break
+            raw_name = table_el.get(f"{{{_ODF_TABLE_NS}}}name")
+            name, name_trunc = _odf_clean_text(
+                str(raw_name) if raw_name else f"Sheet {sheet_idx + 1}",
+                limit=MAX_ODF_PARA_CHARS,
+            )
+            if name_trunc:
+                truncated = True
+            name = " ".join(name.split()) or f"Sheet {sheet_idx + 1}"
+            sheet_lines, sheet_trunc = _render_odf_table(table_el, budget, separator=True)
+            if budget.exceeded:
+                break
+            if sheet_trunc:
+                truncated = True
+            if not sheet_lines:
+                continue
+            header = f"## {_escape_md_line(name)}"
+            if not budget.add(len(header) + 3):
+                truncated = True
+                break
+            sections.append("\n".join([header, "", *sheet_lines]))
+    except Exception as exc:
+        return ConvertResult(
+            text="",
+            status="unreadable",
+            error=f"ods parse error: {type(exc).__name__}",
+            converter=label,
+        )
+    if budget.exceeded:
+        return ConvertResult(
+            text="",
+            status="too_large",
+            error=f"ods output exceeds {canonical.MAX_CANONICAL_CHARS} characters",
+            converter=label,
+        )
+    text = "\n\n".join(sections).strip()
+    if not text:
+        return ConvertResult(
+            text="",
+            status="empty",
+            error="ods contains no text",
+            converter=label,
+        )
+    return ConvertResult(
+        text=text,
+        status="ok",
+        error=None,
+        converter=label,
+        raw_text=text,
+        fallback="truncated" if truncated else None,
+    )
+
+
+def read_odp(raw_bytes: bytes) -> ConvertResult:
+    """Read an ``.odp`` presentation (stdlib): each ``draw:page`` is a slide with
+    the standard ``<!-- Slide number: N -->`` locator (post-processed to
+    ``rag:slide`` markers like pptx)."""
+    label = converter_label("odp")
+    root, status, err = _odf_read_content(raw_bytes, label="odp")
+    if root is None:
+        return ConvertResult(text="", status=status, error=err, converter=label)
+    budget = _BudgetCounter(canonical.MAX_CANONICAL_CHARS * 2)
+    slide_blocks: list[str] = []
+    truncated = False
+    try:
+        body = _odf_find_body(root)
+        pages = [
+            elem
+            for elem in body.iter()
+            if isinstance(elem.tag, str) and _xml_local_tag(elem) == "page"
+        ]
+        for slide_num, page_el in enumerate(pages, start=1):
+            if slide_num > MAX_ODF_SLIDES:
+                truncated = True
+                break
+            slide_marker = f"<!-- Slide number: {slide_num} -->"
+            if not budget.add(len(slide_marker) + 2):
+                truncated = True
+                break
+            parts: list[str] = [slide_marker]
+            raw_name = page_el.get(f"{{{_ODF_DRAW_NS}}}name")
+            if raw_name:
+                name, name_trunc = _odf_clean_text(str(raw_name), limit=MAX_ODF_PARA_CHARS)
+                if name_trunc:
+                    truncated = True
+                name = " ".join(name.split())
+                if name:
+                    title_line = f"# {_escape_md_line(name)}"
+                    if not budget.add(len(title_line) + 2):
+                        truncated = True
+                        break
+                    parts.append(title_line)
+            lines: list[str] = []
+            state: dict[str, Any] = {"budget": budget, "truncated": False}
+            _walk_odf_text_blocks(page_el, lines, state, render_tables=True)
+            if budget.exceeded:
+                break
+            if state["truncated"]:
+                truncated = True
+            parts.extend(lines)
+            slide_blocks.append("\n\n".join(parts))
+    except Exception as exc:
+        return ConvertResult(
+            text="",
+            status="unreadable",
+            error=f"odp parse error: {type(exc).__name__}",
+            converter=label,
+        )
+    if budget.exceeded:
+        return ConvertResult(
+            text="",
+            status="too_large",
+            error=f"odp output exceeds {canonical.MAX_CANONICAL_CHARS} characters",
+            converter=label,
+        )
+    text = "\n\n".join(slide_blocks).strip()
+    if not text:
+        return ConvertResult(
+            text="",
+            status="empty",
+            error="odp contains no text",
+            converter=label,
+        )
+    return ConvertResult(
+        text=text,
+        status="ok",
+        error=None,
+        converter=label,
+        raw_text=text,
+        fallback="truncated" if truncated else None,
+    )
+
+
+def _json_scalar_text(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        text = " ".join(_strip_unicode_line_seps(value).split())
+        if len(text) > MAX_JSON_SCALAR_CHARS:
+            return text[:MAX_JSON_SCALAR_CHARS] + "…"
+        return text
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            return "null"
+        return json.dumps(value)
+    return "null"
+
+
+def _json_key_text(key: Any) -> str:
+    text = " ".join(_strip_unicode_line_seps(str(key)).split())
+    if len(text) > MAX_JSON_KEY_CHARS:
+        text = text[:MAX_JSON_KEY_CHARS] + "…"
+    return text
+
+
+def _json_flatten(
+    obj: Any,
+    path: str,
+    out: list[str],
+    state: dict[str, Any],
+) -> None:
+    """Emit ``path: value`` lines for nested JSON, flattening dicts and lists.
+
+    Wide arrays stay chunkable: each array element is flattened under an
+    ``[i]`` path (short scalar arrays are inlined) and the total emitted line
+    count is capped at ``MAX_JSON_FLAT_LINES``.
+    """
+    budget: _BudgetCounter = state["budget"]
+
+    def _emit(line: str) -> bool:
+        state["count"] += 1
+        if state["count"] > MAX_JSON_FLAT_LINES:
+            state["truncated"] = True
+            return False
+        if not budget.add(len(line) + 1):
+            budget.exceeded = True
+            return False
+        out.append(line)
+        return True
+
+    if budget.exceeded or state["truncated"]:
+        return
+    if isinstance(obj, dict):
+        if not obj:
+            _emit(f"{path}: {{}}")
+            return
+        for key, value in obj.items():
+            child_path = f"{path}.{_json_key_text(key)}" if path else _json_key_text(key)
+            if len(child_path) > MAX_JSON_PATH_CHARS:
+                child_path = child_path[:MAX_JSON_PATH_CHARS] + "…"
+            _json_flatten(value, child_path, out, state)
+            if budget.exceeded or state["truncated"]:
+                return
+    elif isinstance(obj, list):
+        if not obj:
+            _emit(f"{path}: []")
+            return
+        if (
+            len(obj) <= MAX_JSON_INLINE_ITEMS
+            and all(v is None or isinstance(v, (str, int, float, bool)) for v in obj)
+            and sum(len(_json_scalar_text(v)) for v in obj) <= MAX_JSON_INLINE_CHARS
+        ):
+            _emit(f"{path}: {json.dumps([_json_scalar_text(v) for v in obj], ensure_ascii=False)}")
+            return
+        for idx, value in enumerate(obj):
+            child_path = f"{path}[{idx}]"
+            if len(child_path) > MAX_JSON_PATH_CHARS:
+                child_path = child_path[:MAX_JSON_PATH_CHARS] + "…"
+            _json_flatten(value, child_path, out, state)
+            if budget.exceeded or state["truncated"]:
+                return
+    else:
+        _emit(f"{path}: {_json_scalar_text(obj)}")
+
+
+def read_json_doc(raw_bytes: bytes) -> ConvertResult:
+    """Read ``.json`` (stdlib): flattened ``key: value`` lines with a line cap
+    that keeps wide arrays chunkable."""
+    label = converter_label("json")
+    if len(raw_bytes) > MAX_JSON_BYTES:
+        return ConvertResult(
+            text="",
+            status="too_large",
+            error=f"json input exceeds {MAX_JSON_BYTES} bytes",
+            converter=label,
+        )
+    try:
+        obj = json.loads(raw_bytes)
+    except RecursionError:
+        return ConvertResult(
+            text="",
+            status="unreadable",
+            error="json nesting too deep",
+            converter=label,
+        )
+    except ValueError as exc:
+        return ConvertResult(
+            text="",
+            status="unreadable",
+            error=f"json parse error: {str(exc)[:120]}",
+            converter=label,
+        )
+    truncated = False
+    budget = _BudgetCounter(canonical.MAX_CANONICAL_CHARS * 2)
+    state: dict[str, Any] = {"budget": budget, "truncated": False, "count": 0}
+    lines: list[str] = []
+    try:
+        _json_flatten(obj, "", lines, state)
+    except Exception as exc:
+        return ConvertResult(
+            text="",
+            status="unreadable",
+            error=f"json parse error: {type(exc).__name__}",
+            converter=label,
+        )
+    if state["truncated"] or budget.exceeded:
+        truncated = True
+    if budget.exceeded:
+        return ConvertResult(
+            text="",
+            status="too_large",
+            error=f"json output exceeds {canonical.MAX_CANONICAL_CHARS} characters",
+            converter=label,
+        )
+    text = "\n".join(lines).strip()
+    if not text:
+        return ConvertResult(
+            text="",
+            status="empty",
+            error="json contains no text",
+            converter=label,
+        )
+    return ConvertResult(
+        text=text,
+        status="ok",
+        error=None,
+        converter=label,
+        raw_text=text,
+        fallback="truncated" if truncated else None,
+    )
+
+
+class _HtmlTextExtractor(HTMLParser):
+    """Stdlib HTML-to-text: drop script/style subtrees, collapse whitespace."""
+
+    _DROP_TAGS = frozenset({"script", "style", "noscript", "template"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._chunks: list[str] = []
+        self._drop_depth = 0
+        self._nodes = 0
+        self.too_big = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._nodes += 1
+        if self._nodes > MAX_EML_HTML_NODES:
+            self.too_big = True
+            return
+        if tag in self._DROP_TAGS:
+            self._drop_depth += 1
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._nodes += 1
+        if self._nodes > MAX_EML_HTML_NODES:
+            self.too_big = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._DROP_TAGS and self._drop_depth > 0:
+            self._drop_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self._drop_depth == 0 and not self.too_big and data:
+            self._chunks.append(data)
+
+    @property
+    def text(self) -> str:
+        return " ".join(" ".join("".join(self._chunks).split()).split())
+
+
+def _eml_header_text(msg: Any, name: str) -> str:
+    value = msg.get(name)
+    if value is None:
+        return ""
+    return " ".join(_strip_unicode_line_seps(str(value)).split())[:MAX_EML_HEADER_CHARS]
+
+
+def read_eml(raw_bytes: bytes) -> ConvertResult:
+    """Read ``.eml`` (stdlib ``email``): From/To/Date/Subject headers, the text
+    body (HTML body stripped of tags when no plain part exists), and attachment
+    names."""
+    label = converter_label("eml")
+    if len(raw_bytes) > MAX_EML_BYTES:
+        return ConvertResult(
+            text="",
+            status="too_large",
+            error=f"eml input exceeds {MAX_EML_BYTES} bytes",
+            converter=label,
+        )
+    truncated = False
+    try:
+        msg = message_from_bytes(raw_bytes, policy=email_policy.default)
+    except Exception as exc:
+        return ConvertResult(
+            text="",
+            status="unreadable",
+            error=f"eml parse error: {type(exc).__name__}",
+            converter=label,
+        )
+    header_lines: list[str] = []
+    try:
+        for name in ("From", "To", "Date", "Subject"):
+            value = _eml_header_text(msg, name)
+            if value:
+                header_lines.append(f"{name}: {_escape_md_line(value)}")
+    except Exception as exc:
+        return ConvertResult(
+            text="",
+            status="unreadable",
+            error=f"eml parse error: {type(exc).__name__}",
+            converter=label,
+        )
+
+    body_parts: list[str] = []
+    html_parts: list[str] = []
+    attachments: list[str] = []
+
+    def _note_attachment(filename: str | None) -> None:
+        nonlocal truncated
+        name = " ".join(_strip_unicode_line_seps(str(filename or "attachment")).split())[:120]
+        if len(attachments) < MAX_EML_ATTACHMENT_NAMES:
+            attachments.append(name)
+        else:
+            truncated = True
+
+    try:
+        if msg.is_multipart():
+            for part in msg.walk():
+                if part.is_multipart():
+                    continue
+                ctype = (part.get_content_type() or "").lower()
+                disposition = (part.get("Content-Disposition") or "").lower()
+                filename = part.get_filename()
+                if "attachment" in disposition or (
+                    filename is not None and ctype not in ("text/plain", "text/html")
+                ):
+                    _note_attachment(filename)
+                    continue
+                if ctype == "text/plain":
+                    try:
+                        text = part.get_content()
+                    except Exception:
+                        continue
+                    if isinstance(text, str) and text.strip():
+                        body_parts.append(text)
+                elif ctype == "text/html":
+                    try:
+                        text = part.get_content()
+                    except Exception:
+                        continue
+                    if isinstance(text, str) and text.strip():
+                        html_parts.append(text)
+        else:
+            ctype = (msg.get_content_type() or "").lower()
+            filename = msg.get_filename()
+            if filename is not None and ctype not in ("text/plain", "text/html"):
+                _note_attachment(filename)
+            elif ctype == "text/html":
+                try:
+                    text = msg.get_content()
+                except Exception:
+                    text = None
+                if isinstance(text, str) and text.strip():
+                    html_parts.append(text)
+            else:
+                try:
+                    text = msg.get_content()
+                except Exception:
+                    text = None
+                if isinstance(text, str) and text.strip():
+                    body_parts.append(text)
+    except Exception as exc:
+        return ConvertResult(
+            text="",
+            status="unreadable",
+            error=f"eml parse error: {type(exc).__name__}",
+            converter=label,
+        )
+
+    body_text = "\n\n".join(body_parts).strip()
+    if not body_text and html_parts:
+        extractor = _HtmlTextExtractor()
+        try:
+            extractor.feed("\n".join(html_parts))
+            extractor.close()
+            body_text = extractor.text
+        except Exception:
+            body_text = ""
+        if extractor.too_big:
+            truncated = True
+    if len(body_text) > MAX_EML_BODY_CHARS:
+        body_text = body_text[:MAX_EML_BODY_CHARS]
+        truncated = True
+
+    sections: list[str] = []
+    if header_lines:
+        sections.append("\n".join(header_lines))
+    if body_text:
+        body_text = _strip_unicode_line_seps(body_text).replace("\r\n", "\n").replace("\r", "\n")
+        sections.append(_escape_md_lines(body_text))
+    if attachments:
+        sections.append("Attachments: " + ", ".join(_escape_md_line(a) for a in attachments))
+    text = "\n\n".join(sections).strip()
+    if not text:
+        return ConvertResult(
+            text="",
+            status="empty",
+            error="eml contains no text",
+            converter=label,
+        )
+    return ConvertResult(
+        text=text,
+        status="ok",
+        error=None,
+        converter=label,
+        raw_text=text,
         fallback="truncated" if truncated else None,
     )
 

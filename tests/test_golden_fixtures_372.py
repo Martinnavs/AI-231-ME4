@@ -100,7 +100,8 @@ def test_parse_expectations_statuses() -> None:
     files = _parse_expectations()["files"]
     assert files["edge/corrupt.pdf"]["expected_status"] == "unreadable"
     assert files["edge/.DS_Store"]["expected_status"] == "ignored_junk"
-    assert files["edge/canteen_hours.odt"]["expected_status"] == "unsupported"
+    # ticket 369: ODF/JSON/EML now have stdlib readers, so these index as ok
+    assert files["edge/canteen_hours.odt"]["expected_status"] == "ok"
     assert files["edge/canteen_hours.odt"]["needs_369"] is True
     assert files["extra/decks/kestrel_budget_2026.pptx"]["needs_359c"] is True
     assert files["extra/scans/vespera_memo_noisy.pdf"]["requires_ocr"] is True

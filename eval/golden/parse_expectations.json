@@ -190,76 +190,100 @@
       ]
     },
     "data/worldbank/raw/adult_literacy.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "SE.ADT.LITR.ZS",
+        "Literacy rate, adult total"
+      ]
     },
     "data/worldbank/raw/co2_per_capita.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "EN.GHG.CO2.PC.CE.AR5",
+        "per capita"
+      ]
     },
     "data/worldbank/raw/electric_power_use.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "EG.USE.ELEC.KH.PC",
+        "Electric power consumption"
+      ]
     },
     "data/worldbank/raw/gdp_current_usd.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "NY.GDP.MKTP.CD",
+        "GDP (current US$)"
+      ]
     },
     "data/worldbank/raw/internet_users_pct.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "IT.NET.USER.ZS",
+        "Individuals using the Internet"
+      ]
     },
     "data/worldbank/raw/life_expectancy.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "SP.DYN.LE00.IN",
+        "Life expectancy at birth"
+      ]
     },
     "data/worldbank/raw/population_total.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "SP.POP.TOTL",
+        "Population, total"
+      ]
     },
     "data/worldbank/raw/under5_mortality.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "SH.DYN.MORT",
+        "Mortality rate, under-5"
+      ]
     },
     "data/worldbank/xlsx/adult_literacy.xlsx": {
       "expected_status": "ok",
@@ -497,13 +521,16 @@
       ]
     },
     "edge/canteen_hours.odt": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "Harbor Annex",
+        "06:30"
+      ]
     },
     "edge/corrupt.pdf": {
       "expected_status": "unreadable",
@@ -515,13 +542,16 @@
       "must_contain": []
     },
     "edge/depot_closure.eml": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "Brindle depot",
+        "first Friday of March"
+      ]
     },
     "edge/depot_roster.xls": {
       "expected_status": "ok",
@@ -594,13 +624,16 @@
       "must_contain": []
     },
     "edge/site_log.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "Harbor Annex",
+        "2027-03-01"
+      ]
     },
     "edge/~$draft.docx": {
       "expected_status": "ignored_junk",
@@ -4969,49 +5002,64 @@
       ]
     },
     "extra/alt/brambleton_dispatch.eml": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "Line 4 express suspended",
+        "B-22"
+      ]
     },
     "extra/alt/kestrel_brief.odp": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "Dock C berth 12",
+        "mooring inspection 06:30"
+      ]
     },
     "extra/alt/orchid_lab_schedule.odt": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "Autoclave run: 05:15",
+        "Biosafety cabinet 2: 14:00"
+      ]
     },
     "extra/alt/saffron_alerts.json": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "Saffron Ridge Observatory",
+        "wind_cutoff_kmh: 72"
+      ]
     },
     "extra/alt/vespera_equipment.ods": {
-      "expected_status": "unsupported",
-      "expected_status_no_ocr": "unsupported",
+      "expected_status": "ok",
+      "expected_status_no_ocr": "ok",
       "requires_ocr": false,
       "needs_369": true,
       "needs_359c": false,
-      "min_chunks": 0,
-      "must_contain": []
+      "min_chunks": 1,
+      "must_contain": [
+        "Centrifuge-3",
+        "4,200 rpm"
+      ]
     },
     "extra/decks/kestrel_budget_2026.pptx": {
       "expected_status": "ok",
