@@ -51,6 +51,29 @@ Rules (each named after the row that motivated it, Reconvene E section 2):
    number, the lists are matched (order-insensitively) with
    ``is_float_equal(..., rel_tol=0.01)``: 1.0 when all elements match within
    tolerance, 0.0 otherwise (the official exact join scores 0.0).
+6. ``unwrap_singleton_list`` (ticket 340, Haiku q0141/q0382) - for
+   Int/Float/Str answers, when the extracted prediction is a ONE-element
+   list (``"['3']"``, ``"[3]"``, ``'["Blue"]'`` - the Qwen/Haiku extractor
+   sometimes wraps a correct single value in a list, which makes the
+   official ``int(float("['3']"))`` raise and score 0.0), the single
+   element is used. Multi-element lists are NOT unwrapped and a List gold
+   keeps today's behaviour (the List branch is untouched by this rule).
+7. ``list_item_prefix_strip`` (ticket 340, Haiku q0832) - a leading
+   "Unit N:" label on a LIST item (the Haiku extractor's "Unit 1: ..."
+   phrasing of two distinct unit names, which the official
+   sorted-then-zip pairing cross-matches) carries no answer content: it is
+   stripped from the items and the list re-scored; the stripped score is
+   used only when it beats the un-stripped one, so a wrong item can never
+   earn credit through the prefix (the item still has to match its gold).
+8. ``conjunct_split`` (ticket 340, q0375) - when the gold is an n-item
+   LIST and the extraction is a single PROSE string joining the items with
+   " and " / ";" (``"5.3% and 5.2%"`` - the official List branch sees one
+   item, the lengths differ, and the row scores 0.0), the string is split
+   on the conjunction and scored through the normal list pipeline - but
+   only when the split yields exactly n non-empty parts (any other count
+   keeps the official 0.0). Each part still has to match its gold item
+   (the usual item/float-list scoring), so a wrong value never earns
+   credit through the split.
 
 Gold overrides (``eval/mmlongdoc/gold_overrides.json``, versioned): the
 upstream gold errors the review found, each with a reason and a source.
@@ -267,6 +290,72 @@ def strip_articles(text: str) -> str:
     return t
 
 
+#: Rule 7 (ticket 340, q0832): the one list-item prefix shape that carries
+#: no answer content - a "Unit N:" label (the Haiku extractor's phrasing).
+_ITEM_PREFIX_RE = re.compile(r"^\s*unit\s+\d+\s*:\s*", re.IGNORECASE)
+
+
+def strip_item_prefix(text: Any) -> str:
+    """Rule 7 (ticket 340, q0832): drop a leading "Unit N:" label from a
+    list item when the item still has content after it. Only this one
+    prefix shape is stripped (case-insensitive); an item that is nothing
+    but the label is left alone, as is every item without the label."""
+    t = str(text or "")
+    m = _ITEM_PREFIX_RE.match(t)
+    if m is not None and t[m.end() :].strip():
+        return t[m.end() :].strip()
+    return t
+
+
+#: Rule 8 (ticket 340, q0375): the prose conjunctions under which a single
+#: string extraction may be split into list items - "and" or ";". (Commas
+#: are not here on purpose: a comma-joined string is already split by
+#: ``_to_list`` under today's behaviour.)
+_CONJUNCT_RE = re.compile(r"\s+and\s+|\s*;\s*", re.IGNORECASE)
+
+
+def conjunct_split(value: Any, n: int) -> list[str] | None:
+    """Rule 8 (ticket 340, q0375): split a prose-joined extraction into
+    ``n`` items when - and only when - the split on " and " / ";" yields
+    exactly ``n`` non-empty parts (the gold is an n-item list and the
+    extraction is one string, e.g. ``"5.3% and 5.2%"``). None otherwise;
+    the caller then keeps the official behaviour (0.0 on the length
+    mismatch)."""
+    t = str(value or "").strip()
+    if not t or n <= 1:
+        return None
+    parts = [p.strip() for p in _CONJUNCT_RE.split(t) if p.strip()]
+    if len(parts) != n:
+        return None
+    return parts
+
+
+def singleton_list_element(value: Any) -> Any | None:
+    """Rule 6 (ticket 340, q0141/q0382): the element of a ONE-element list.
+    ``value`` is a real list/tuple or a ``[...]`` string (the Qwen/Haiku
+    extractor sometimes wraps a correct single value in a list: ``"['3']"``,
+    ``"[3]"``, ``'["Blue"]'``). None otherwise - in particular a
+    MULTI-element list is never unwrapped, and a nested one-element list
+    of lists is not (a genuinely multi-part answer must keep going through
+    the List branch)."""
+    if isinstance(value, (list, tuple)):
+        seq: Any = value
+    else:
+        s = str(value or "").strip()
+        if not (s.startswith("[") and s.endswith("]")):
+            return None
+        try:
+            seq = eval(s)  # noqa: S307 - same trust as _to_list / the official rule
+        except Exception:
+            return None
+    if not isinstance(seq, (list, tuple)) or len(seq) != 1:
+        return None
+    elem = seq[0]
+    if isinstance(elem, (list, tuple)):
+        return None
+    return elem
+
+
 def paren_candidates(text: str) -> list[str]:
     """Rule 2 (q0996): the base string (parentheticals removed) plus the
     content of every parenthetical. With no parentheses this is [text]."""
@@ -453,21 +542,47 @@ def _official(official: Any, gold: Any, pred: Any, fmt: str) -> float:
         return float(official.eval_score(gold, pred, fmt))
 
 
+def _list_branch(
+    official: Any, base: float, gt: list[str], pd: list[str]
+) -> tuple[float, list[str]]:
+    """The List scoring pipeline (ticket 340 refactor of the inline tail of
+    ``clean_score``): the float-list tolerance (rule 5) when both sides are
+    pure number lists, else the order-insensitive best-pair assignment
+    (rule 4). ``base`` is the official score for the SAME row; a rule name
+    is returned only when it beats the official."""
+    fl = _float_list_score(official, gt, pd)
+    if fl is not None:
+        if fl > base:
+            return fl, ["float_list_tolerance"]
+        return fl, []
+    score = _assign_score(official, gt, pd)
+    if score > base:
+        return score, ["assignment_match"]
+    return score, []
+
+
 def clean_score(official: Any, gold: Any, pred: Any, fmt: str) -> tuple[float, list[str]]:
     """The clean score for one (gold, pred, format) triple + the rules that
     actually applied (empty when the clean score equals the plain official
     path). Equals the official score for rows no rule touches."""
     fmt = str(fmt or "Str")
     rules: list[str] = []
+    # Rule 6 (ticket 340, q0141/q0382): a one-element list wrapping a single
+    # scalar value - unwrap it before the scalar branch sees it. Multi-element
+    # lists are not unwrapped and the List branch (List gold) keeps today's
+    # behaviour, so this only fires for Int/Float/Str formats.
+    if fmt in ("Int", "Float", "Str", "None"):
+        elem = singleton_list_element(pred)
+        if elem is not None:
+            rules.append("unwrap_singleton_list")
+            pred = elem
     if fmt in ("Int", "Float"):
         g, p = clean_number(gold), clean_number(pred)
         if is_number(g) and is_number(p):
             if g != str(gold or "").strip() or p != str(pred or "").strip():
                 rules.append("unit_comma_strip")
             ga, pa = parse_scaled_number(gold), parse_scaled_number(pred)
-            if ga is not None and pa is not None and (
-                ga[1] is not None or pa[1] is not None
-            ):
+            if ga is not None and pa is not None and (ga[1] is not None or pa[1] is not None):
                 # a unit word (scale marker) on at least one side: the
                 # scale-aware comparison (ticket 321 item 1). A trailing %
                 # ALONE is NOT routed here (ticket 321b): percent rows fall
@@ -482,7 +597,8 @@ def clean_score(official: Any, gold: Any, pred: Any, fmt: str) -> tuple[float, l
                     pass  # a decimal gold/pred is compared as Float (q0380)
             ok = official.is_float_equal(float(g), float(p), include_percentage=True, is_close=True)
             return float(ok), rules
-        return _official(official, gold, pred, fmt), []
+        # the unwrap (rule 6) may still have applied: keep its name
+        return _official(official, gold, pred, fmt), rules
     if fmt in ("Str", "None"):
         base = _official(official, gold, pred, fmt)
         g_raw, p_raw = norm_text(gold), norm_text(pred)
@@ -514,19 +630,37 @@ def clean_score(official: Any, gold: Any, pred: Any, fmt: str) -> tuple[float, l
     gt_l, pd_l = _to_list(gold), _to_list(pred)
     if gt_l is None or pd_l is None:
         return _official(official, gold, pred, fmt), []
+    split = False
     if len(gt_l) != len(pd_l):
-        return 0.0, []
-    fl = _float_list_score(official, gt_l, pd_l)
-    if fl is not None:
-        base = _official(official, gold, pred, fmt)
-        if fl > base:
-            rules.append("float_list_tolerance")
-        return fl, rules
+        # Rule 8 (ticket 340, q0375): a prose-joined extraction against an
+        # n-item gold list: split on the conjunctions, but only when the
+        # split yields exactly n non-empty parts (any other count keeps the
+        # official 0.0).
+        if len(gt_l) > 1 and len(pd_l) == 1:
+            conj = conjunct_split(pd_l[0], len(gt_l))
+            if conj is not None:
+                pd_l = conj
+                split = True
+            else:
+                return 0.0, []
+        else:
+            return 0.0, []
     base = _official(official, gold, pred, fmt)
-    score = _assign_score(official, gt_l, pd_l)
-    if score > base:
-        rules.append("assignment_match")
-    return score, rules
+    score, score_rules = _list_branch(official, base, gt_l, pd_l)
+    if split and score > base:
+        score_rules.append("conjunct_split")
+    # Rule 7 (ticket 340, q0832): re-score the items with any "Unit N:"
+    # label stripped; the stripped score wins only when it beats the
+    # un-stripped one (a wrong item never earns credit through the prefix).
+    gt_s = [strip_item_prefix(x) for x in gt_l]
+    pd_s = [strip_item_prefix(x) for x in pd_l]
+    if gt_s != gt_l or pd_s != pd_l:
+        score2, rules2 = _list_branch(official, base, gt_s, pd_s)
+        if score2 > score:
+            if split and score2 > base:
+                rules2.append("conjunct_split")
+            return score2, rules2 + ["list_item_prefix_strip"]
+    return score, score_rules
 
 
 def score_clean_row(
