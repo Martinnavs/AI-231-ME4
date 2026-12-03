@@ -1399,4 +1399,12 @@ async def gemini_json_request(
         )
         return reply.text or ""
 
-    return req
+    # ticket 350: provider failover. When Gemini answers, the wrapped call is identical to
+    # the bare one above (same prompts, same structured output, same call count); only a
+    # failed Gemini call (402/429/5xx/quota/transport) runs once on OpenRouter. With
+    # PROVIDER_FAILOVER=off this returns the bare request unchanged.
+    from voice_pipeline import provider_failover
+
+    if not provider_failover.enabled():
+        return req
+    return provider_failover.wrap(req, json_reply=True, tag="doc-lane")

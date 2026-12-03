@@ -1,0 +1,10 @@
+# Ticket 350: provider failover (Gemini to OpenRouter) on v2
+
+Owner decision 2026-12-03: when Gemini fails (HTTP 402, 429 after the existing retry, 5xx, quota or billing error, transport timeout) retry once on OpenRouter `google/gemini-3.1-flash-lite`, with a 5 minute cool-down. Brief: `.scratch/handoff/350-brief.md` (Qwen implementation, free, fake transports).
+
+## Execution Log
+
+- 2026-12-03 Qwen (ticket run, hit its time limit before reporting): wrote `pipeline/src/voice_pipeline/provider_failover.py` (wrap, flags `PROVIDER_FAILOVER`, `PROVIDER_FAILOVER_ORDER`, `PROVIDER_FAILOVER_COOLDOWN_S`, `PROVIDER_FAILOVER_LEDGER`, `FORCE_GEMINI_FAIL`), wired it into `ask_documents.gemini_json_request` and `doc_answer.gemini_request` (both identical to before when Gemini answers; `PROVIDER_FAILOVER=off` returns the bare request), added an OpenRouter web-plugin fallback in `gemini_grounding.py` and `tavily_search.py`, `docs/PROVIDER-FAILOVER.md`, and the tests.
+- 2026-12-03 orchestrator verification (no live calls): ruff clean on every touched file; new tests 62 (pipeline) + 29 (root, OpenRouter web path) passed; full pipeline suite 1890 passed, 6 failed, the same 6 that fail on `v2/main` before this change (see docs/TICKET-QUEUE-2026-12-03.md, ticket 358). Both request builders that `agent_server` passes to the document lane (plain-text `gemini_request`, JSON `gemini_json_request`) are wrapped, so the wholedoc reader, the compound split and the sufficiency call inherit the failover.
+- Not covered: the agent brain (Pipecat `GoogleLLMService` in `agent.py`): no failover, verdict and the shape of a future fix are in `docs/PROVIDER-FAILOVER.md`. Turns answered by the fast path and the document lane still work in an outage; tool-orchestration turns (weather, nearby, delegate, multi-step) need the brain.
+- Pending (needs the owner's permission and an estimate): one live test with `FORCE_GEMINI_FAIL=1` (about 3 OpenRouter calls, about $0.01 to $0.02). The command is in `docs/PROVIDER-FAILOVER.md`.

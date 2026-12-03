@@ -43,6 +43,7 @@ from voice_pipeline import (
     doc_route,
     fast_path,
     net,
+    provider_failover,
     question,
     search_count,
     selfinfo,
@@ -2415,6 +2416,8 @@ async def run(
     finally:
         probe_task.cancel()
         await close_llm_sessions()
+        # ticket 350: the failover's OpenRouter client (only opened when a failover ran)
+        await provider_failover.close_sessions()
     return 0
 
 

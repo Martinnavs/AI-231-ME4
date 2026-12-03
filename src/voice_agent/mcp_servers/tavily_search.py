@@ -364,6 +364,12 @@ def build_server(
     checks = verify_budget or gemini_grounding.VerifyBudget(
         gemini_grounding.VERIFY_USED if verify_max > 0 else None, verify_max
     )
+    # ticket 350: the last grounded Gemini failure (for the failover's error classification)
+    last_grounded_exc: list[BaseException | None] = [None]
+    # the web failover's cool-down state: after an OpenRouter answer, lookups go straight to
+    # OpenRouter until `stuck_until` (the failed Gemini call is not paid again on every one)
+    or_stuck_until: list[float] = [0.0]
+    or_last: list[str] = [""]
 
     async def credit_mode() -> str:
         return "normal" if budget is None else await budget.mode(client())
@@ -540,19 +546,56 @@ def build_server(
     async def attempt(
         http: httpx.AsyncClient, query: str, key: str, timeout: float, forced: bool
     ) -> gemini_grounding.Grounded | None:
-        """One grounded request; None when it failed, timed out or gave no text."""
+        """One grounded request; None when it failed, timed out or gave no text. The failure
+        (when there was one) lands in `last_grounded_exc` for the ticket 350 failover."""
         started = time.perf_counter()
         try:
             async with asyncio.timeout(timeout):
                 answer = await gemini_grounding.ask(http, query, key, place=place, force=forced)
         except (httpx.HTTPError, ValueError, KeyError, TimeoutError) as exc:
+            last_grounded_exc[0] = exc
             spend.add_failure(
                 time.perf_counter() - started,
                 "timeout" if isinstance(exc, TimeoutError) else type(exc).__name__,
             )
             return None
+        last_grounded_exc[0] = None
         if answer is not None:
             spend.add(answer, query, forced)
+        return answer
+
+    async def openrouter_web(
+        http: httpx.AsyncClient, query: str, started: float
+    ) -> gemini_grounding.Grounded | None:
+        """The ticket 350 failover of the grounded answer: the SAME model on OpenRouter with
+        the web plugin, one call, within the grounded budget. Sticks for the cool-down after
+        a success so the failed Gemini call is not paid again on every lookup; a log line
+        marks the switch and (in `grounded`) the switch back. None keeps the existing
+        fall-back (Tavily, then Wikipedia)."""
+        if not gemini_grounding.failover_enabled():
+            return None
+        or_key = gemini_grounding.load_openrouter_key()
+        if not or_key:
+            return None
+        left = GROUNDED_TOTAL_S - (time.perf_counter() - started)
+        if left < RETRY_MIN_S:
+            return None
+        try:
+            async with asyncio.timeout(left):
+                answer = await gemini_grounding.ask_openrouter(http, query, or_key, place=place)
+        except (httpx.HTTPError, ValueError, KeyError, TimeoutError) as exc:
+            spend.add_failure(time.perf_counter() - started, f"openrouter:{type(exc).__name__}")
+            return None
+        if answer is not None:
+            cooldown = gemini_grounding.failover_cooldown_s()
+            or_stuck_until[0] = time.monotonic() + cooldown
+            if or_last[0] != "openrouter":
+                print(
+                    f"provider failover (web): gemini -> openrouter (cooldown {int(cooldown)}s)",
+                    file=sys.stderr,
+                )
+            or_last[0] = "openrouter"
+            spend.add(answer, query)
         return answer
 
     async def directness_pass(
@@ -613,12 +656,26 @@ def build_server(
         """(answer, guess) from Gemini with Google Search. `answer` is None to go on to Tavily.
         A question whose answer can change, answered without a search, is asked once more with
         the instruction to search; if that does not search either, the first text comes back
-        as `guess` (never cached) for Tavily to check or for a hedge."""
+        as `guess` (never cached) for Tavily to check or for a hedge.
+
+        Ticket 350: when Gemini is down (a provider error), the same model on OpenRouter with
+        the web plugin answers once instead of dropping straight to Tavily; after it answers,
+        the cool-down sends the following lookups straight to OpenRouter."""
         api_key = gemini_key or gemini_grounding.load_key()
         if not api_key or spend.exhausted:
             return None, None
         started = time.perf_counter()
-        answer = await attempt(http, query, api_key, GEMINI_TIMEOUT_S, forced=False)
+        if or_stuck_until[0] > time.monotonic():
+            # the cool-down: straight to OpenRouter, no failed Gemini call paid first
+            answer = await openrouter_web(http, query, started)
+        else:
+            answer = await attempt(http, query, api_key, GEMINI_TIMEOUT_S, forced=False)
+            if answer is not None and or_last[0] == "openrouter":
+                # the cool-down is over and Gemini answers again: back to the primary
+                print("provider failover (web): switched back to gemini", file=sys.stderr)
+                or_last[0] = ""
+            if answer is None and gemini_grounding.is_provider_error(last_grounded_exc[0]):
+                answer = await openrouter_web(http, query, started)
         if answer is None:
             return None, None
         if not answer.searches and gemini_grounding.changeable(query):
