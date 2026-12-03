@@ -38,7 +38,7 @@ from voice_pipeline.ask_documents import (
     _sources_of,
     _strip_directive_paragraphs,
 )
-from voice_pipeline.doc_route import format_citation
+from voice_pipeline.doc_route import card_field, format_citation_spoken
 from voice_pipeline.temporal import has_temporal_cue, source_year
 
 _logger = logging.getLogger(__name__)
@@ -959,10 +959,16 @@ def finalize_multifile_answer(
     if comp_answer:
         answer = comp_answer
     first_file = quote_files[0] if quote_files else ""
-    spoken = format_citation(
-        answer, quote_texts[0] if quote_texts else "", {"file": first_file}, list(file_names)
-    )
+    # ticket 352: the SPOKEN citation lead - the document's human name, never a
+    # filename/extension/path (the card's title/kind feed the spoken label)
     card_ = card(first_file) if card is not None else None
+    spoken = format_citation_spoken(
+        answer,
+        {"file": first_file},
+        list(file_names),
+        title=card_field(card_, "title"),
+        kind=card_field(card_, "kind"),
+    )
     year = source_year(
         str((card_ or {}).get("date_max") or ""), first_file, str((card_ or {}).get("title") or "")
     )
@@ -1524,8 +1530,16 @@ async def read_documents(
         # the same fields the accepted path resolves (the citation lead, the source's
         # period label, the card's date range) - so the spoken combination and the
         # sufficiency fields match the legacy lane's web branch
-        spoken = format_citation(answer, quote or "", {"file": file_}, list(file_names))
         card_ = card(file_) if card is not None else None
+        # ticket 352: the SPOKEN citation lead - the document's human name, never
+        # a filename/extension/path
+        spoken = format_citation_spoken(
+            answer,
+            {"file": file_},
+            list(file_names),
+            title=card_field(card_, "title"),
+            kind=card_field(card_, "kind"),
+        )
         year = source_year(
             str((card_ or {}).get("date_max") or ""), file_, str((card_ or {}).get("title") or "")
         )
@@ -1559,7 +1573,9 @@ async def read_documents(
                 quote_found=_quote_found(quote, document),
                 quote_files=[file_] if file_ else [],
             )
-        spoken += " I couldn't confirm the rest on the web."
+        # ticket 352: the doc part may be empty (the reader put everything on the
+        # web): the spoken lead is then dropped, never an empty "As per ...:"
+        spoken = f"{spoken} I couldn't confirm the rest on the web.".strip()
         return DocResult(
             "accepted",
             spoken=spoken,
@@ -1606,10 +1622,18 @@ async def read_documents(
             quote_files=[file_],
         )
 
-    spoken = format_citation(answer, quote or "", {"file": file_}, list(file_names))
+    card_ = card(file_) if card is not None else None
+    # ticket 352: the SPOKEN citation lead - the document's human name, never a
+    # filename/extension/path
+    spoken = format_citation_spoken(
+        answer,
+        {"file": file_},
+        list(file_names),
+        title=card_field(card_, "title"),
+        kind=card_field(card_, "kind"),
+    )
     # the source's period label (ticket 259, R2-2) and the card's date range (ticket 263):
     # the same fields the legacy lane resolves, so the sufficiency date logic is unchanged
-    card_ = card(file_) if card is not None else None
     year = source_year(
         str((card_ or {}).get("date_max") or ""), file_, str((card_ or {}).get("title") or "")
     )

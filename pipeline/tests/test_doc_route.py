@@ -1775,7 +1775,7 @@ async def test_sources_followup_with_checked_sources(tmp_path: Path) -> None:
 
 
 async def test_doc_race_returns_cited_text(tmp_path: Path) -> None:
-    """doc_race returns 'As per <file>:' citation when accepted, not bare got.text."""
+    """doc_race returns the spoken citation lead when accepted, not bare got.text (352)."""
     server, agent, search_tool, _, doc_asked, _ = _make_server(
         tmp_path,
         search_result=[T2_SECTION],
@@ -1785,7 +1785,9 @@ async def test_doc_race_returns_cited_text(tmp_path: Path) -> None:
     )
     text, fields = await server.doc_race("Where does Project Zephyr launch?")
     assert text is not None
-    assert text.startswith("As per notes.md:")
+    # ticket 352: the lead is the human document name, never a filename
+    assert text.startswith("As per the notes document:")
+    assert "notes.md" not in text
     assert "Project Zephyr launches in Cebu" in text
     assert fields["docs"] == "accepted"
     assert "citation_metadata" in fields

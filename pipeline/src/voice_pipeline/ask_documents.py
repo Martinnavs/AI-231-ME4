@@ -32,7 +32,7 @@ from voice_pipeline.doc_answer import (
     quote_spans,
     user_content,
 )
-from voice_pipeline.doc_route import document_cue, format_citation
+from voice_pipeline.doc_route import card_field, document_cue, format_citation_spoken
 from voice_pipeline.temporal import _YEAR_RE, has_temporal_cue, source_year
 
 GREP_STOP = frozenset(
@@ -1219,12 +1219,19 @@ async def _verdict(
         )
 
     cited_pages, quote_files = _resolve_quote_citations(reply, answer, file_, passages)
-    Path(file_).name if file_ else "your documents"
-    spoken = format_citation(answer, joined, {"file": file_}, list(file_names))
+    card_ = card(file_) if card is not None else None
+    # ticket 352: the SPOKEN citation lead - the document's human name, never a
+    # filename/extension/path
+    spoken = format_citation_spoken(
+        answer,
+        {"file": file_},
+        list(file_names),
+        title=card_field(card_, "title"),
+        kind=card_field(card_, "kind"),
+    )
     # the source's period label (ticket 259, R2-2): the file card's date_max wins (a file
     # card may carry a fiscal-year label the file name does not), else the year in the
     # file name or title; it rides on the DocResult for the sufficiency gate
-    card_ = card(file_) if card is not None else None
     year = source_year(
         str((card_ or {}).get("date_max") or ""), file_, str((card_ or {}).get("title") or "")
     )

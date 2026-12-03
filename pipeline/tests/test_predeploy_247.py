@@ -264,7 +264,7 @@ async def test_doc_then_web_fills_the_placeholder(tmp_path: Path) -> None:
     assert res["compound"] is True
     assert res["compound_kind"] == "doc_then_web"
     assert res["docs"] == "accepted"  # the doc half's verdict is logged
-    assert res["text"] == "As per country_sheet_2031.csv: Norbria. The capital is Norbeth."
+    assert res["text"] == "As per the country sheet 2031 document: Norbria. The capital is Norbeth."
 
 
 # --- doc_and_web: both independent halves are spoken, doc first ---
@@ -280,7 +280,9 @@ async def test_doc_and_web_speaks_both_halves(tmp_path: Path) -> None:
     res = await miss_turn(server, Q_AND_WEB, "none")
     assert res["compound_kind"] == "doc_and_web"
     assert res["docs"] == "accepted"
-    assert res["text"] == "As per country_sheet_2031.csv: 12.5. The krona trades at 0.11 dollars."
+    assert res["text"] == (
+        "As per the country sheet 2031 document: 12.5. The krona trades at 0.11 dollars."
+    )
     assert res["text"].index("12.5") < res["text"].index("krona")  # doc sentence, then web
     assert rec.web_calls == ["What is today's exchange rate for the krona?"]
 
@@ -299,7 +301,7 @@ async def test_doc_vs_web_speaks_both_facts(tmp_path: Path) -> None:
     assert res["compound_kind"] == "doc_vs_web"
     assert res["docs"] == "accepted"
     assert res["text"] == (
-        "As per briefing_notes_2031.md: Keira Moss. "
+        "As per the briefing notes 2031 document: Keira Moss. "
         "The current chief of the Zorblat bureau is Keira Moss."
     )
     assert rec.web_calls == ["Who is the current chief of the Zorblat bureau?"]
@@ -332,7 +334,9 @@ async def test_a_hedged_web_keeps_the_doc_half_and_says_so(tmp_path: Path) -> No
     )
     res = await miss_turn(server, Q_AND_WEB, "none")
     assert res["compound"] is True
-    assert res["text"] == "As per country_sheet_2031.csv: 12.5. I couldn't check the web part."
+    assert res["text"] == (
+        "As per the country sheet 2031 document: 12.5. I couldn't check the web part."
+    )
     assert len(rec.web_calls) == 1  # the hedged lookup still ran (and was not retried here)
 
 
@@ -466,7 +470,7 @@ async def test_the_router_web_fallback_path_reaches_the_hook(tmp_path: Path) -> 
     assert server.route == "docs_miss"  # the route stays docs_miss
     assert res["compound"] is True
     assert res["compound_kind"] == "doc_then_web"
-    assert res["text"] == "As per country_sheet_2031.csv: Norbria. The capital is Norbeth."
+    assert res["text"] == "As per the country sheet 2031 document: Norbria. The capital is Norbeth."
 
     # a 'single' split falls through to the web fallback, as before 247 (the fallback is
     # reached with check_failed; a 'none' with a document cue takes the DOCS_DONT_SAY line)

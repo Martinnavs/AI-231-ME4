@@ -652,12 +652,16 @@ class AgentServer:
         if got.status == "accepted" and got.text is not None:
             fields["citation_metadata"] = doc_route.citation_metadata(got.passage, got.quote or "")
             fields["sources"] = [str(p.get("source", "")) for p in passages_list if p.get("source")]
-            return doc_route.format_citation(
-                got.text,
-                got.quote or "",
-                got.passage,
-                doc_route.cached_files(self),
-            ), fields
+            # ticket 352: the SPOKEN citation lead - the human document name, never a
+            # filename/extension/path
+            return (
+                doc_route.format_citation_spoken(
+                    got.text,
+                    got.passage,
+                    doc_route.cached_files(self),
+                ),
+                fields,
+            )
         return None, fields
 
     async def raced_lookup(
@@ -854,8 +858,10 @@ class AgentServer:
         if got.status == "accepted" and got.text is not None:
             if not claim():
                 return None, []
-            body = doc_route.format_citation(
-                got.text, got.quote or "", got.passage, doc_route.cached_files(self)
+            # ticket 352: the SPOKEN citation lead - the human document name, never a
+            # filename/extension/path
+            body = doc_route.format_citation_spoken(
+                got.text, got.passage, doc_route.cached_files(self)
             )
             doc_s = round(time.perf_counter() - started, 3)
             meta = doc_route.citation_metadata(got.passage, got.quote or "")
@@ -1318,9 +1324,23 @@ class AgentServer:
             and doc_result.status in ("none", "check_failed")
             and doc_route.names_documents(said, doc_route.cached_files(self))
         ):
-            prefix = (
-                DOCS_NO_COVER_PREFIX if doc_result.status == "none" else DOCS_UNCONFIRMED_PREFIX
-            )
+            # ticket 352: the honest miss names the checked documents in the same
+            # human form as the citation lead (humanized stems, never filenames or
+            # paths); the generic prefix stands when the miss carries nothing to name
+            miss = doc_route.docs_miss_phrase(doc_result.sources)
+            if doc_result.status == "none":
+                if miss is None:
+                    prefix = DOCS_NO_COVER_PREFIX
+                else:
+                    phrase, singular = miss
+                    verb = "doesn't" if singular else "don't"
+                    # the prefix opens the spoken sentence: a capital first letter
+                    prefix = f"{phrase[0].upper()}{phrase[1:]} {verb} cover that. "
+            elif miss is None:
+                prefix = DOCS_UNCONFIRMED_PREFIX
+            else:
+                phrase, _singular = miss
+                prefix = f"I couldn't confirm that in {phrase}. "
         # 247/331: before the plain miss line, a compound question (a document fact plus a
         # web fact) is split and answered per lane. The split is paid for only by a miss
         # that explicitly names the user's documents (the 247 gate,

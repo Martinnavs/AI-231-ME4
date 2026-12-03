@@ -94,7 +94,8 @@ async def test_accepted_answer() -> None:
         "How quickly notify GSA IT about a suspected incident?", context=ctx, request=req, now=NOW
     )
     assert r.status == "accepted"
-    assert r.spoken == "As per security_incidents.md: Within 1 hour."
+    # ticket 352: the spoken lead is the human document name, never the filename
+    assert r.spoken == "As per the security incidents document: Within 1 hour."
     assert r.calls == 1
 
 
@@ -360,7 +361,8 @@ async def test_web_composition() -> None:
     r = await ask_documents("What processor and speed?", context=ctx, request=req, web=web, now=NOW)
     assert r.status == "accepted"
     assert r.spoken is not None
-    assert r.spoken.startswith("As per pico_datasheet.pdf:")
+    # ticket 352: the spoken lead is the human document name, never the filename
+    assert r.spoken.startswith("As per the pico datasheet document:")
     assert "example.org" in r.spoken
 
 
@@ -1212,7 +1214,8 @@ async def test_refusal_regex_misses_only_lists_facts() -> None:
     )
     assert r.status == "accepted", r.rejected
     assert r.spoken == (
-        "As per gs_salary_table_2026.pdf: The provided salary table only lists grades 1 through 15."
+        "As per the gs salary table 2026 document: "
+        "The provided salary table only lists grades 1 through 15."
     )
 
 
@@ -1255,7 +1258,7 @@ async def test_answer_with_no_word_is_not_refusal() -> None:
         ),
     )
     assert r.status == "accepted", r.rejected
-    assert r.spoken == "As per campus_calendar.pdf: No classes are held on University Day."
+    assert r.spoken == "As per the campus calendar document: No classes are held on University Day."
 
 
 @pytest.mark.asyncio
@@ -1296,7 +1299,7 @@ async def test_refusal_not_applied_when_calc_present() -> None:
                 file="gsa-tts/security_incidents.md",
                 quotes=["within 1 hour of suspected"],
             ),
-            "As per security_incidents.md: Within 1 hour.",
+            "As per the T document: Within 1 hour.",
         ),
         (
             "What is the percentage point difference?",
@@ -1308,7 +1311,7 @@ async def test_refusal_not_applied_when_calc_present() -> None:
                 quotes=["70% (7 out of 10) passed", "80% (8 out of 10) passed"],
                 calc="80 - 70",
             ),
-            "As per stats.md: 10 percentage points",
+            "As per the T document: 10 percentage points",
         ),
         (
             "What is the GSA budget?",
@@ -1319,7 +1322,7 @@ async def test_refusal_not_applied_when_calc_present() -> None:
                 file="gsa/budget_2026.md",
                 quotes=["budget is 34 billion"],
             ),
-            "As per budget_2026.md: 34 billion",
+            "As per the T document: 34 billion",
         ),
     ],
 )
@@ -1362,7 +1365,7 @@ async def test_spoken_byte_identical_without_temporal_cue(
                 quotes=["within 1 hour of suspected"],
             ),
             lambda _f: {"date_max": "2026-10-07", "title": "T"},
-            "As per security_incidents.md (2026): Within 1 hour.",
+            "As per the T document (2026): Within 1 hour.",
         ),
         (
             "What's the latest GSA budget?",
@@ -1374,7 +1377,7 @@ async def test_spoken_byte_identical_without_temporal_cue(
                 quotes=["budget is 34 billion"],
             ),
             None,
-            "As per budget_2026.md (2026): 34 billion",
+            "As per the budget 2026 document (2026): 34 billion",
         ),
         (
             "What's the newest pico processor?",
@@ -1386,7 +1389,7 @@ async def test_spoken_byte_identical_without_temporal_cue(
                 quotes=["Cortex-M0+ processor"],
             ),
             lambda _f: {"date_max": None, "title": "Pico Datasheet"},
-            "As per pico_datasheet.pdf: Cortex-M0+ processor",
+            "As per the Pico Datasheet document: Cortex-M0+ processor",
         ),
     ],
 )

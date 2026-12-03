@@ -638,7 +638,7 @@ async def test_docs_miss_fallthrough_is_logged() -> None:
         assert row["sources"] == ["syllabus.md"]
         assert row["rejected"]["failed"] == "quote"
         assert len(row["rejected"]["excerpt"]) <= 120
-        assert row["text"].startswith("I couldn't confirm that in your documents. ")
+        assert row["text"].startswith("I couldn't confirm that in your syllabus document. ")
     finally:
         await fx.close()
 

@@ -140,6 +140,15 @@ TITLE_CHUNK_SAMPLE = 4
 _TITLE_PAGE_MARKER_RE = re.compile(
     r"^(?:\[ocr\]\s*)?(?:page|p)\.?\s*\d+(?:\s*(?:of|/)\s*\d+)?(?:\s*\[ocr\])?$", re.I
 )
+# The OCR ingest locator ("harbor_cafe_receipt.jpg [OCR]", "page 10 / image 4 [OCR]")
+# is parser text, not a document name (ticket 352): the title must come from the
+# content. The [OCR] marker is what distinguishes it from the text/md parser's
+# bare-filename header convention (ticket 339), which is kept.
+_TITLE_OCR_LOCATOR_RE = re.compile(
+    r"^\s*(?:\[ocr\]\s+)?\S+?\.\w{1,8}\s*\[ocr\]\s*$"
+    r"|^\s*(?:page|p)\.?\s*\d+(?:\s*/\s*(?:image|img|figure|fig)\.?\s*\d+)?\s*\[ocr\]\s*$",
+    re.IGNORECASE,
+)
 _TITLE_URL_RE = re.compile(r"^(?:https?://|www\.)\S+", re.I)
 _TITLE_GENERATED_HEADER_RE = re.compile(r">\s*p{1,2}\.\s*\d+$", re.I)
 _TITLE_CHECKBOX_RE = re.compile(r"^[xo☑☒]\s+")
@@ -221,7 +230,8 @@ def extract_title_from_chunks(chunks: Sequence[Chunk], rel_key: str) -> str:
     """The first meaningful heading/line of a document's first pages
     (ticket 339, defect 2), shared by the ingest-time card title and the
     v2 routing title channel (see ``DbIndex._v2_file_title``). Skips page
-    markers and ``[OCR]`` tags, generated ``file > p. N`` page headers,
+    markers and ``[OCR]`` tags, the OCR ingest locator section
+    ("<file> [OCR]", ticket 352), generated ``file > p. N`` page headers,
     URLs, and known cover-page boilerplate; a bare filename header (the
     text/md parser convention) is kept, so text-file card titles are
     exactly what they were before this fix while PDFs (whose header is the
@@ -240,6 +250,10 @@ def extract_title_from_chunks(chunks: Sequence[Chunk], rel_key: str) -> str:
         nonlocal structural
         if len(candidates) >= TITLE_MAX_CANDIDATES:
             return False
+        if is_structural and _TITLE_OCR_LOCATOR_RE.match(line):
+            # the OCR ingest section ("<file> [OCR]") is the file's locator, not a
+            # title (ticket 352): keep scanning, the content lines stand
+            return True
         s = _clean_title_line(line)
         if s is None or not _title_line_ok(s, structural=is_structural):
             return True

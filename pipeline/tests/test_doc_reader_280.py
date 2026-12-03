@@ -104,7 +104,7 @@ async def test_accepted_answer_known_file() -> None:
     )
     assert r.status == "accepted"
     assert r.spoken is not None
-    assert r.spoken.startswith("As per fy2026_per_diem.md: ")
+    assert r.spoken.startswith("As per the fy2026 per diem document: ")
     assert r.spoken.endswith("New York City lodging is $342 per night.")
     assert r.file == FILE
     assert r.cited_pages == [1]

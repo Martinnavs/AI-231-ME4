@@ -317,6 +317,192 @@ def format_citation(
     return f"As per {display}: {answer_text}"
 
 
+# --- the spoken citation lead (ticket 352) ---------------------------------------
+# A voice agent never says a filename, extension, folder path, or URL. The
+# text-mode lead above is kept for the offline evals (they parse the filename);
+# the SPOKEN lead says the document's human name plus the word a person uses for
+# the file's kind: "As per the Alexander Wade House report: ...". The name comes
+# from the file card's title when it looks like a name, else from the humanized
+# file stem. When neither yields a sayable label the lead is dropped (the answer
+# stands alone) - an empty citation lead is never spoken.
+
+#: file kind -> the word a person would use for that kind of file in the lead
+_KIND_NOUN: dict[str, str] = {
+    "pdf": "report",
+    "docx": "report",
+    "doc": "report",
+    "odt": "report",
+    "html": "report",
+    "htm": "report",
+    "md": "note",
+    "txt": "note",
+    "csv": "table",
+    "tsv": "table",
+    "xlsx": "spreadsheet",
+    "xls": "spreadsheet",
+    "ods": "spreadsheet",
+    "pptx": "presentation",
+    "ppt": "presentation",
+    "odp": "presentation",
+}
+
+#: a trailing file extension of any kind (the title is still a filename, not a name)
+_SPOKEN_EXT_ANY = re.compile(r"\.[A-Za-z]{1,8}$")
+#: a trailing version tag "(v2)": never said (the digits would be read oddly)
+_SPOKEN_VERSION_TAG = re.compile(r"\s*\(\s*[vV]\d+\s*\)\s*$")
+#: sentence punctuation inside a title: prose past the mark, not a name
+_SPOKEN_PROSE_MARKS = (". ", ": ", "? ", "! ")
+_SPOKEN_TITLE_MAX_CHARS = 60
+#: more words than this is a sentence (a slide's first line), not a document name
+_SPOKEN_TITLE_MAX_WORDS = 12
+#: an auto-generated table description is not a document name
+_SPOKEN_TABLE_LIKE = re.compile(r"\btable\b|\brow headers?\b", re.IGNORECASE)
+
+
+def _spoken_name_from_title(title: str | None) -> str | None:
+    """A file card title in sayable form (ticket 352), or ``None`` when the title
+    is not a usable document name: the ingest locator text or a parser header
+    (a folder path, an ``[OCR]`` marker, a URL, a trailing file extension), an
+    auto-generated table description, a sentence (sentence punctuation or prose
+    length), or nothing after cleaning. The stem then stands."""
+    if title is None:
+        return None
+    candidate = " ".join(re.sub(r"[_-]+", " ", str(title)).split())
+    if not candidate:
+        return None
+    low = candidate.lower()
+    if "[ocr]" in low or "/" in low:
+        return None  # ingest locator text or a folder path, never a document name
+    if low.startswith(("http://", "https://", "www.")):
+        return None  # a URL is never said
+    if _SPOKEN_EXT_ANY.search(candidate):
+        return None  # still a filename
+    if _SPOKEN_TABLE_LIKE.search(candidate):
+        return None  # an auto-generated table description
+    for mark in _SPOKEN_PROSE_MARKS:
+        if mark in candidate:
+            head = candidate.split(mark, 1)[0].strip()
+            candidate = head if len(head.split()) >= 3 else None
+            break
+    if candidate is None:
+        return None
+    if ":" in candidate:
+        # a clock time or similar kept inside the name: it would break the
+        # lead's single ": " separator, so the stem stands
+        return None
+    if any(tok.lstrip("([\"'").startswith("#") for tok in candidate.split()):
+        # a ticket/receipt ID number ("#HC-9042") is not part of a sayable name
+        return None
+    if len(candidate.split()) > _SPOKEN_TITLE_MAX_WORDS:
+        return None  # prose (e.g. a slide's first sentence), not a name
+    candidate = _SPOKEN_VERSION_TAG.sub("", candidate).strip()
+    if candidate[:4].lower() == "the ":
+        candidate = candidate[4:]  # the lead supplies the article: no "the The X"
+    if len(candidate) > _SPOKEN_TITLE_MAX_CHARS:
+        cut = candidate[: _SPOKEN_TITLE_MAX_CHARS + 1]
+        candidate = cut[: cut.rfind(" ")] if " " in cut else cut[:_SPOKEN_TITLE_MAX_CHARS]
+    candidate = candidate.rstrip(" .,:;!?-").strip()
+    if not candidate or not any(ch.isalnum() for ch in candidate):
+        return None
+    return candidate
+
+
+def _spoken_name_from_stem(file_path: str) -> str | None:
+    """The file stem in sayable form (ticket 352): the basename only (no folder
+    path), the extension dropped, underscores/hyphens/dots as spaces, a leading
+    run of number-only tokens (a date) and a trailing version token ("v2")
+    dropped. ``None`` when no word is left to say (an all-number stem)."""
+    name = Path(str(file_path or "").strip()).name
+    if not name:
+        return None
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    tokens = [t for t in re.split(r"[_\-.]+", stem) if t]
+    while tokens and tokens[0].isdigit():
+        tokens.pop(0)
+    while tokens and re.fullmatch(r"[vV]\d+", tokens[-1]):
+        tokens.pop()
+    words = " ".join(tokens)
+    return words or None
+
+
+def spoken_source_label(
+    file_path: str, title: str | None = None, kind: str | None = None
+) -> str | None:
+    """The document's spoken source label (ticket 352): "the <name> <kind word>",
+    e.g. "the Alexander Wade House report" - the card's title when it looks like a
+    name, else the humanized stem, plus the kind word from :data:`_KIND_NOUN`
+    (default "document"). ``None`` when the file has no sayable name: the caller
+    drops the citation lead, never says it empty."""
+    name = _spoken_name_from_title(title) or _spoken_name_from_stem(file_path)
+    if not name:
+        return None
+    noun = _KIND_NOUN.get(str(kind or "").strip().lower(), "document")
+    return f"the {name} {noun}"
+
+
+def format_citation_spoken(
+    answer_text: str,
+    meta: Mapping[str, Any] | None,
+    all_files: Sequence[str] = (),
+    title: str | None = None,
+    kind: str | None = None,
+) -> str:
+    """The citation lead in the form a voice says it (ticket 352):
+    "As per the <name> <kind word>: <answer>" via :func:`spoken_source_label` -
+    never a filename, extension, path, or URL, and never an empty lead: an empty
+    answer returns "" (the lane treats that as a miss, never a bare lead), an
+    unknown file falls back to "As per your documents: ...", and a file with no
+    sayable label drops the lead so the answer stands alone. ``all_files`` is
+    accepted for call-site parity with :func:`format_citation`; the spoken lead
+    never disambiguates with a path suffix."""
+    answer = str(answer_text or "").strip()
+    if not answer:
+        return ""
+    file_path = str((meta or {}).get("file") or "").strip()
+    if not file_path:
+        return f"As per your documents: {answer}"
+    label = spoken_source_label(file_path, title=title, kind=kind)
+    if label is None:
+        return answer
+    return f"As per {label}: {answer}"
+
+
+def card_field(card_: Mapping[str, Any] | None, key: str) -> str | None:
+    """A file card's ``title``/``kind`` for the spoken citation label (ticket 352):
+    a non-empty string, else None (the spoken label then falls back to the file
+    stem). Shared by the wholedoc and legacy lanes."""
+    val = (card_ or {}).get(key)
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    return None
+
+
+def docs_miss_phrase(paths: Sequence[str], limit: int = 3) -> tuple[str, bool] | None:
+    """The checked documents in sayable form for the honest-miss prefix (ticket 352):
+    ("your Panchalimedu document", True) for one checked document, ("your documents
+    on Panchalimedu and population total", False) for several - the humanized stems,
+    deduplicated, capped at ``limit`` with an "and N more" tail. None when there is
+    nothing to name (the prefix keeps its generic wording)."""
+    names: list[str] = []
+    for p in paths:
+        n = _spoken_name_from_stem(str(p))
+        if n and n not in names:
+            names.append(n)
+    if not names:
+        return None
+    if len(names) == 1:
+        return f"your {names[0]} document", True
+    shown = names[: max(limit, 1)]
+    more = len(names) - len(shown)
+    if len(shown) == 2:
+        joined = f"{shown[0]} and {shown[1]}"
+    else:
+        joined = f"{', '.join(shown[:-1])} and {shown[-1]}"
+    if more > 0:
+        joined = f"{joined} and {more} more"
+    return f"your documents on {joined}", False
+
+
 def citation_metadata(meta: Mapping[str, Any] | None, quote: str) -> dict[str, Any]:
     """Return full source metadata for logging: ``{file, path, section, page, date, quote}``."""
     info = meta or {}

@@ -15,6 +15,7 @@ from voice_agent.rag.file_cards import (
     FileCard,
     build_card,
     card_to_json,
+    extract_title_from_chunks,
 )
 from voice_agent.rag.ingest import ingest
 
@@ -153,6 +154,78 @@ class TestCardToJson:
         assert data["rel_key"] == "test.md"
         assert data["title"] == "Test"
         assert data["sections"] == ["Intro", "Setup"]
+
+
+class TestOcrTitle352:
+    """Ticket 352: the card title comes from the content, never from the OCR
+    ingest locator section ("<file> [OCR]") - the receipt whose title used to
+    be 'harbor_cafe_receipt.jpg' now takes its first content line."""
+
+    def test_ocr_locator_is_not_the_title(self) -> None:
+        chunks = [
+            _make_chunk(
+                "Harbor Cafe\nReceipt #HC-9042\n2026-08-19\nSubtotal: $46.80",
+                section="harbor_cafe_receipt.jpg [OCR]",
+                source="harbor_cafe_receipt.jpg",
+            )
+        ]
+        title = extract_title_from_chunks(chunks, "extra/scans/harbor_cafe_receipt.jpg")
+        assert title.startswith("Harbor Cafe")
+        assert "harbor_cafe_receipt" not in title.lower()
+        assert "[OCR]" not in title
+
+    def test_page_image_locator_is_not_the_title(self) -> None:
+        chunks = [
+            _make_chunk(
+                "Brambleton Fares\nLocal fare is $1.25.",
+                section="page 10 / image 4 [OCR]",
+                source="brambleton.pdf",
+            )
+        ]
+        title = extract_title_from_chunks(chunks, "extra/scans/brambleton.pdf")
+        assert title.startswith("Brambleton Fares")
+        assert "image" not in title.lower()
+
+    def test_ocr_locator_without_content_falls_back_to_rel_key(self) -> None:
+        chunks = [
+            _make_chunk(
+                "https://x.y\npage 2\n[OCR] 9",
+                section="scan.jpg [OCR]",
+                source="scan.jpg",
+            )
+        ]
+        title = extract_title_from_chunks(chunks, "scan.jpg")
+        assert title == "scan.jpg"  # the rel_key fallback, never the locator text
+
+    def test_build_card_ocr_title_from_content(self) -> None:
+        chunks = [
+            _make_chunk(
+                "Harbor Cafe\nReceipt #HC-9042\nSubtotal: $46.80",
+                section="harbor_cafe_receipt.jpg [OCR]",
+                source="harbor_cafe_receipt.jpg",
+            )
+        ]
+        card = build_card("extra/scans/harbor_cafe_receipt.jpg", chunks, kind="image")
+        assert card.title.startswith("Harbor Cafe")
+        assert card.title != "harbor_cafe_receipt.jpg"
+
+    def test_bare_filename_header_convention_kept(self) -> None:
+        """The text/md parser's bare-filename header (ticket 339) is not an OCR
+        locator: it stays the title, byte-identical to pre-352 behaviour."""
+        chunk = Chunk(
+            id="test#0",
+            file_sha256="abc",
+            chunk_sha256="def",
+            position=0,
+            page=None,
+            section="",
+            file_date="",
+            source="netflix.md",
+            header="netflix.md",
+            text="First body line here\nmore text",
+        )
+        title = extract_title_from_chunks([chunk], "netflix.md")
+        assert title == "netflix.md"
 
 
 class TestDbIndexFileCard:

@@ -288,7 +288,8 @@ async def test_router_doc_question_still_calls_docs_once() -> None:
         row = await fx.send("Where does my base schedule live, in my notes?")
         assert len(fx.doc_calls) == 1
         assert row["route"] == "docs_miss"
-        assert row["text"].startswith("Your documents don't cover that. ")
+        # ticket 352: the miss names the checked document in human form
+        assert row["text"].startswith("Your test document doesn't cover that. ")
     finally:
         await fx.close()
 
@@ -317,7 +318,8 @@ async def test_router_docs_miss_web_fallback_skips_doc_race() -> None:
         row = await fx.send("Is the capital of Peru in my notes?")
         assert race_calls == []
         assert "decoy" not in row["text"].lower()
-        assert row["text"].startswith("Your documents don't cover that. ")
+        # ticket 352: the miss names the checked document in human form
+        assert row["text"].startswith("Your test document doesn't cover that. ")
         assert "The capital is Lima." in row["text"]
         assert fx.web_calls == ["capital of Peru"]
         assert len(fx.doc_calls) == 1
@@ -348,7 +350,8 @@ async def test_router_docs_miss_check_failed_web_fallback_unconfirmed_prefix() -
         row = await fx.send("Is the capital of Peru in my notes?")
         assert race_calls == []
         assert row["docs"] == "check_failed"
-        assert row["text"].startswith("I couldn't confirm that in your documents. ")
+        # ticket 352: the miss names the checked document in human form
+        assert row["text"].startswith("I couldn't confirm that in your test document. ")
         assert "The capital is Lima." in row["text"]
         assert row["route"] == "routed"
     finally:

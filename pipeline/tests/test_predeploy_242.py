@@ -382,8 +382,11 @@ async def test_sources_lane_speaks_titles_not_filenames() -> None:
         row_1 = await fx.send("What is the launch date?", session="s1")
         assert row_1["route"] == "docs"
         assert row_1["docs"] == "accepted"
-        # the text-mode lead is what the evals parse: unchanged
-        assert row_1["text"].strip() == "As per alpha_report_2031.pdf: The launch date is April 9."
+        # ticket 352: the docs lane's spoken lead is the human document name (the
+        # offline evals strip any "As per ...:" lead before scoring)
+        assert row_1["text"].strip() == (
+            "As per the alpha report 2031 document: The launch date is April 9."
+        )
 
         row_2 = await fx.send("Your sources?", session="s1")
         assert row_2["route"] == "sources"

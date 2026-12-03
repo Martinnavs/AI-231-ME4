@@ -329,7 +329,9 @@ async def test_a_named_document_word_still_fires_the_split(tmp_path: Path) -> No
     assert res["compound"] is True
     assert res["compound_kind"] == "doc_and_web"
     assert res["docs"] == "accepted"
-    assert res["text"] == "As per fact_sheet_2031.csv: 12.5. The krona trades at 0.11 dollars."
+    assert res["text"] == (
+        "As per the fact sheet 2031 document: 12.5. The krona trades at 0.11 dollars."
+    )
     assert rec.web_calls == ["What is the krona rate right now?"]
 
 
@@ -346,7 +348,7 @@ async def test_a_named_file_stem_still_fires_the_split(tmp_path: Path) -> None:
     assert res["compound_kind"] == "doc_vs_web"
     assert res["docs"] == "accepted"
     assert res["text"] == (
-        "As per briefing_notes_2031.md: Keira Moss. "
+        "As per the briefing notes 2031 document: Keira Moss. "
         "The current chief of the Zorblat bureau is Keira Moss."
     )
     assert rec.web_calls == ["Who is the current chief of the Zorblat bureau?"]
@@ -484,7 +486,7 @@ async def test_each_rep40_combo_fires_the_split_and_speaks_both_halves(
     assert res["compound_kind"] == kind
     assert res["docs"] == "accepted"  # the doc half's verdict is logged
     # both halves are spoken: the document fact, then the web fact
-    assert res["text"] == f"As per fact_sheet_2031.csv: {doc_answer}. {web_text}"
+    assert res["text"] == f"As per the fact sheet 2031 document: {doc_answer}. {web_text}"
     assert res["text"].index(doc_answer) < res["text"].index(web_text)
     assert rec.web_calls == [web_q.replace("{doc}", doc_answer)]
 
@@ -603,7 +605,7 @@ async def test_each_standin_combo_fires_the_split_and_speaks_both_halves(
     assert res["compound"] is True
     assert res["compound_kind"] == kind
     assert res["docs"] == "accepted"
-    assert res["text"] == f"As per fact_sheet_2031.csv: {doc_answer}. {web_text}"
+    assert res["text"] == f"As per the fact sheet 2031 document: {doc_answer}. {web_text}"
     assert rec.web_calls == [web_q.replace("{doc}", doc_answer)]
 
 
@@ -656,7 +658,7 @@ async def test_a_status_web_wholedoc_result_reaches_the_split(tmp_path: Path) ->
     assert len(rec.split_calls) == 1  # the status "web" fall-through paid for the split
     assert res["compound"] is True
     assert res["docs"] == "accepted"
-    assert res["text"] == f"As per fact_sheet_2031.csv: {doc_answer}. {web_text}"
+    assert res["text"] == f"As per the fact sheet 2031 document: {doc_answer}. {web_text}"
     assert rec.web_calls == [web_q]
 
 
@@ -725,7 +727,7 @@ async def test_a_hedged_web_on_a_combo_row_keeps_the_doc_half_and_says_so(
     )
     res = await miss_turn(server, row[1], "none")
     assert res["compound"] is True
-    assert res["text"] == f"As per fact_sheet_2031.csv: {row[4]}. {compound.WEB_MISS_TAIL}"
+    assert res["text"] == f"As per the fact sheet 2031 document: {row[4]}. {compound.WEB_MISS_TAIL}"
     assert len(rec.web_calls) == 1  # the hedged lookup still ran (and was not retried)
 
 
