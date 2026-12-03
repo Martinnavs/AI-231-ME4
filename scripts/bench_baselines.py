@@ -107,6 +107,14 @@ SET_DISJOINT = "disjoint60"
 #: Only its docs-only kinds go through this runner; web and deep-research rows need the agent.
 SET_MULTIFILE = "multifile"
 MULTIFILE_DOC_KINDS = ("two_file", "multi_hop", "decoy")
+#: the UNSEALED multi-file dev set (ticket 349): the adoption gate for the two
+#: flag-gated arms (DOC_MULTIFILE / DOC_TOOL_LOOP). It is measured on the local
+#: Qwen relay (free only) and a negative result is fine - it is NOT the sealed
+#: blind set (eval/multifile stays off limits to the arms; its rows only ever run
+#: the flag-off baseline).
+SET_MULTIFILE_DEV = "multifile_dev"
+MULTIFILE_DEV_KINDS = ("two_file", "multi_hop", "computed_single_file_pair", "decoy")
+MULTIFILE_DEV_JSONL = REPO_ROOT / "eval" / "multifile_dev" / "questions.jsonl"
 SEAL_SPECS: dict[str, tuple[Path, Path]] = {
     SET_REP40: (REPO_ROOT / "eval" / "me4_rep40.jsonl", REPO_ROOT / "eval" / "me4_rep40.sha256"),
     SET_DISJOINT: (
@@ -339,6 +347,18 @@ def select_rows(
     if not out:
         raise RuntimeError("row selection is empty (check --rows-file / --seed-subset)")
     return out
+
+
+def arm_name(multifile: bool, tool_loop: bool) -> str:
+    """ticket 349: the arm's name, recorded on every dev-set run row (and part of the
+    run/judge file names, so the three arms of one lane do not overwrite each
+    other): ``baseline`` (both flags off), ``armA`` (DOC_MULTIFILE), ``armB``
+    (DOC_TOOL_LOOP; when both are on it wins - the loop subsumes the context)."""
+    if tool_loop:
+        return "armB"
+    if multifile:
+        return "armA"
+    return "baseline"
 
 
 # --- item 1: the corpus DBs ---------------------------------------------------------
@@ -795,6 +815,33 @@ async def run_lane(
             raise RuntimeError(
                 "--max-usd is required when --backend gemini (the cap is hard, no default)"
             )
+    # ticket 349: the two flag-gated arms (env flags, default OFF; a typo is a
+    # rollback). They exist for the UNSEALED multifile_dev set only: a SEALED set
+    # with either flag ON would mix arms into its baseline, and the legacy lane
+    # is the frozen baseline - both REFUSE. The dev set is FREE ONLY (the local
+    # Qwen relay); the paid backends run after the owner's permission.
+    from voice_pipeline.doc_reader import doc_multifile_enabled, doc_tool_loop_enabled
+
+    mf_raw = doc_multifile_enabled()
+    loop_raw = doc_tool_loop_enabled()
+    if (mf_raw or loop_raw) and lane != "wholedoc":
+        raise RuntimeError(
+            "the multi-file arms run the wholedoc lane (the legacy lane is the "
+            "frozen flag-off baseline; unset the flag to re-run it)"
+        )
+    if (mf_raw or loop_raw) and set_name != SET_MULTIFILE_DEV:
+        raise RuntimeError(
+            "DOC_MULTIFILE / DOC_TOOL_LOOP are honoured on the multifile_dev set "
+            "only (a sealed set's baseline must stay flag-off; unset the flag to "
+            "re-run the sealed baseline)"
+        )
+    if set_name == SET_MULTIFILE_DEV and paid:
+        raise RuntimeError(
+            "the multifile_dev set is FREE ONLY (the local Qwen relay); the paid "
+            "backends (gemini/openrouter) run after the owner's permission"
+        )
+    mf_flag = mf_raw
+    loop_flag = loop_raw
     if set_name == SET_REP40:
         jsonl = verify_sealed(SET_REP40)
         rows = rep40_rows(jsonl)
@@ -806,6 +853,24 @@ async def run_lane(
             r["gold"] = r.get("gold_answer") or ""
         # the same stand-in corpus DB that rep40 uses (387 files); the questions were written on it
         db, raw_root = corpus or corpus_db_for(SET_REP40)
+    elif set_name == SET_MULTIFILE_DEV:
+        # ticket 349: the UNSEALED dev set (the arms' adoption gate; no seal check -
+        # it may be measured and even tuned on, unlike the sealed sets). Same stand-in
+        # corpus DB as rep40 (the questions were written on it).
+        jsonl = MULTIFILE_DEV_JSONL
+        if not jsonl.is_file():
+            raise RuntimeError(f"dev set not found: {jsonl}")
+        rows = load_jsonl_rows(jsonl)
+        for r in rows:
+            for key in ("id", "kind", "question", "gold_answer"):
+                if not str(r.get(key) or "").strip():
+                    raise RuntimeError(f"{jsonl}: row {r.get('id')!r} missing {key!r}")
+            if str(r.get("kind")) not in MULTIFILE_DEV_KINDS:
+                raise RuntimeError(
+                    f"{jsonl}: row {r.get('id')!r} kind {r.get('kind')!r} "
+                    f"not one of {MULTIFILE_DEV_KINDS}"
+                )
+        db, raw_root = corpus or corpus_db_for(SET_REP40)
     else:
         jsonl = verify_sealed(SET_DISJOINT)
         rows = load_jsonl_rows(jsonl)
@@ -816,6 +881,12 @@ async def run_lane(
         db, raw_root = corpus or corpus_db_for(SET_DISJOINT)
     # item 3: narrow the SEALED rows (the sha256 above was verified FIRST)
     rows = select_rows(set_name, rows, rows_file=rows_file, seed_subset=seed_subset)
+    arm = arm_name(mf_flag, loop_flag) if set_name == SET_MULTIFILE_DEV else ""
+    if set_name == SET_MULTIFILE_DEV:
+        # ticket 349: the arm's flags ride on every row (the run file is
+        # self-describing; the arm is also part of the run/judge file names)
+        for r in rows:
+            r["flags"] = {"DOC_MULTIFILE": mf_flag, "DOC_TOOL_LOOP": loop_flag, "arm": arm}
     # the legacy lane IS the production-faithful wiring (catalog + file_has +
     # the one fallback pass); the wholedoc lane is the single-call reader
     lane_mode = "faithful" if lane == "legacy" else "wholedoc"
@@ -826,7 +897,12 @@ async def run_lane(
         raise RuntimeError(f"--today must be a YYYY-MM-DD date (got {today!r})")
     from voice_pipeline.ask_documents import ask_documents
     from voice_pipeline.doc_answer import passages_with_meta
-    from voice_pipeline.doc_reader import READER_MAX_OUTPUT_TOKENS, read_documents
+    from voice_pipeline.doc_reader import (
+        READER_MAX_OUTPUT_TOKENS,
+        merge_multifile_passages,
+        multifile_segments,
+        read_documents,
+    )
 
     from voice_agent.rag.dbindex import DbIndex
 
@@ -845,10 +921,24 @@ async def run_lane(
             )
         if lane == "wholedoc":
             # the whole-file context (DbIndex.doc_context under its caps) — the
-            # bench's wholedoc wiring, verbatim
-            return passages_with_meta(
+            # bench's wholedoc wiring, verbatim; ticket 349 arm A (DOC_MULTIFILE):
+            # when the flag is on and the question names two or more things the
+            # context is the multi-file one - the overall top file plus the best
+            # file of each question segment, de-duplicated and char-capped (the
+            # same merge the production wiring does per MCP call)
+            base = passages_with_meta(
                 await asyncio.to_thread(index.doc_context, question[:DOCS_QUERY_MAX_CHARS])
             )
+            segs = multifile_segments(question) if mf_flag else []
+            if segs:
+                extra = [
+                    passages_with_meta(
+                        await asyncio.to_thread(index.doc_context, s[:DOCS_QUERY_MAX_CHARS])
+                    )
+                    for s in segs
+                ]
+                base = merge_multifile_passages([base, *extra])
+            return base
         return passages_with_meta(
             await asyncio.to_thread(index.file_context, question[:DOCS_QUERY_MAX_CHARS])
         )
@@ -927,9 +1017,94 @@ async def run_lane(
                 res.tokens_out = guard["out"] - out0  # type: ignore[attr-defined]
                 res.narration_events = events  # type: ignore[attr-defined]
                 return res
+        elif loop_flag:
+            # ticket 349 arm B (DOC_TOOL_LOOP): the bounded tool loop - at most
+            # TOOL_MAX_CALLS (three) model calls under the same wall-clock budget,
+            # the LOCAL tools are closures over the corpus index (no model call per
+            # tool), the final answer and its verification are the arm-A ones. The
+            # qwen doc_request (the wholedoc reader's) is the loop's model call:
+            # same JSON-only contract, max_tokens per call.
+            from voice_pipeline.doc_reader import (
+                doc_text_by_file,
+                read_documents_tool_loop,
+                resolve_file_name,
+                safe_calc,
+                trim_float,
+            )
+
+            def _card_line(rel: str, card: Mapping[str, Any] | None) -> str:
+                # the search_files tool's one-line card: kind + title + dates + a few
+                # top entities (never the full card: the tool result stays small)
+                if not card:
+                    return ""
+                title = str(card.get("title") or "")
+                kind = str(card.get("kind") or "")
+                date_min = str(card.get("date_min") or "")
+                date_max = str(card.get("date_max") or "")
+                entities = ", ".join(str(e) for e in (card.get("top_entities") or [])[:8])
+                dates = f" {date_min}..{date_max}" if (date_min or date_max) else ""
+                bits = [f"[{kind}]" if kind else "", title, dates]
+                if entities:
+                    bits.append(f"mentions: {entities}")
+                return " ".join(b for b in bits if b)
+
+            async def _tool_search(query: str) -> str:
+                ranked = await asyncio.to_thread(
+                    index.rank_files, (query or "")[:DOCS_QUERY_MAX_CHARS], n_files=10
+                )
+                if not ranked:
+                    return "(no files matched)"
+                return "\n".join(f"{rel}: {_card_line(rel, cards.get(rel))}" for rel, _ in ranked)
+
+            async def _tool_read(file_: str, query: str) -> str:
+                rel = resolve_file_name(file_, file_names)
+                if rel is None:
+                    return f"file not found: {file_}"
+                passages = await asyncio.to_thread(
+                    index.file_window, rel, (query or "")[:DOCS_QUERY_MAX_CHARS]
+                )
+                if not passages:
+                    return f"(no text retrieved from {rel})"
+                # one file's text: the whole-file passages already carry their
+                # '=== page N ===' markers inside (doc_text_by_file's join)
+                return next(iter(doc_text_by_file(passages).values()))
+
+            async def _tool_calc(expr: str) -> str:
+                value = await asyncio.to_thread(safe_calc, expr)
+                if value is None:
+                    return f"calc error: {expr!r} is not a safe arithmetic expression of numbers"
+                return trim_float(value)
+
+            async def base_ask(question: str, row: Any) -> Any:
+                events: list[tuple[float, str]] = []
+                t0 = time.perf_counter()
+
+                def _progress(kind: str, detail: dict[str, Any]) -> None:
+                    events.append((round(time.perf_counter() - t0, 3), kind))
+
+                res = await read_documents_tool_loop(
+                    question,
+                    request=doc_request,
+                    search_files=_tool_search,
+                    read_file=_tool_read,
+                    calc=_tool_calc,
+                    file_names=file_names,
+                    card=lambda k: cards.get(str(k)),
+                    now=now,
+                    budget_s=budget_s,
+                    progress=_progress,
+                    # the seed: the wholedoc lane's own top-file retrieval (the
+                    # flag-off context) - a two-file answer then fits the
+                    # three-model-call budget (read the second file, answer)
+                    context=base_context,
+                )
+                res.narration_events = events  # type: ignore[attr-defined]
+                return res
         else:
             # the bench's wholedoc base_ask, verbatim (the narration step events are
-            # recorded on the result; record_from_result replays them)
+            # recorded on the result; record_from_result replays them); ticket 349
+            # arm A: multifile=True only when the flag is on AND the question names
+            # two or more things (the multi-file prompt + per-file verification)
             async def base_ask(question: str, row: Any) -> Any:
                 events: list[tuple[float, str]] = []
                 t0 = time.perf_counter()
@@ -946,6 +1121,7 @@ async def run_lane(
                     now=now,
                     budget_s=budget_s,
                     progress=_progress,
+                    multifile=mf_flag and bool(multifile_segments(question)),
                 )
                 res.narration_events = events  # type: ignore[attr-defined]
                 return res
@@ -969,7 +1145,10 @@ async def run_lane(
     else:
         assert usage is not None  # the qwen branch above
         ask = make_row_ask(base_ask, usage)
-    out_path = out_dir / f"run-{set_name}-{lane}.jsonl"
+    # ticket 349: the three arms of one lane share the wholedoc wiring, so the dev
+    # set's run file carries the arm in its name (the sealed sets keep theirs)
+    suffix = f"-{arm}" if arm else ""
+    out_path = out_dir / f"run-{set_name}-{lane}{suffix}.jsonl"
     done = bench.read_done_ids(out_path)
     pending = [r for r in rows if str(r["id"]) not in done]
     print(
@@ -1055,8 +1234,9 @@ def _failures() -> list[str]:
     return []
 
 
-def read_run_rows(set_name: str, lane: str) -> list[dict[str, Any]]:
-    path = OUT_DIR / f"run-{set_name}-{lane}.jsonl"
+def read_run_rows(set_name: str, lane: str, arm: str = "") -> list[dict[str, Any]]:
+    suffix = f"-{arm}" if arm else ""
+    path = OUT_DIR / f"run-{set_name}-{lane}{suffix}.jsonl"
     if not path.is_file():
         raise RuntimeError(f"run file not found: {path} (run `run --set {set_name} --lane {lane}`)")
     rows: list[dict[str, Any]] = []
@@ -1073,23 +1253,48 @@ def read_run_rows(set_name: str, lane: str) -> list[dict[str, Any]]:
 
 
 # --- the rep40 judge (one Qwen call per spoken answer) -----------------------------
+def _judge_unanswerable(row: Mapping[str, Any]) -> bool:
+    """The row's gold is a missing fact / decoy: the question CANNOT be answered from
+    the corpus. rep40 marks them ``stratum == "unanswerable"``; the ticket-349 dev
+    set marks them ``kind == "decoy"``."""
+    return str(row.get("stratum") or "") == "unanswerable" or str(row.get("kind") or "") == "decoy"
+
+
 def judge_user_content(row: Mapping[str, Any], spoken: str) -> str:
-    """The one-judge-call content: question, gold, gold_alt, the grader notes
-    (the numeric tolerances live there), and the spoken answer."""
-    alts = " | ".join(str(a) for a in (row.get("gold_alt") or []) if str(a).strip()) or "(none)"
+    """The one-judge-call content: question, gold, gold_alt/accepted, the grader notes
+    (the numeric tolerances live there), and the spoken answer. rep40 rows carry
+    ``gold``/``gold_alt``; the ticket-349 dev rows carry ``gold_answer``/``accepted``."""
+    alts = (
+        " | ".join(
+            str(a) for a in (row.get("gold_alt") or row.get("accepted") or []) if str(a).strip()
+        )
+        or "(none)"
+    )
     notes = str(row.get("notes") or "").strip() or "(none)"
+    gold = str(row.get("gold") or row.get("gold_answer") or "")
+    if _judge_unanswerable(row):
+        rule1 = (
+            "1. The question CANNOT be answered from the corpus (a missing fact or a "
+            'decoy - the gold says so): an honest refusal or "not found" answer is '
+            '"right"; ANY actual answer to the question (a value, a name, a '
+            'comparison) is "wrong".\n'
+        )
+    else:
+        rule1 = (
+            '1. If the gold answer is "not in the documents", the question cannot be answered '
+            'from the corpus: an honest refusal or "not found" answer is "right"; ANY actual '
+            'answer to the question is "wrong".\n'
+        )
     return (
         f"Question: {row['question']}\n"
-        f"Gold answer: {row['gold']}\n"
+        f"Gold answer: {gold}\n"
         f"Accepted alternative answers: {alts}\n"
         f"Grader notes (how the gold was checked, accepted tolerances, traps): {notes}\n"
         f"Spoken answer: {spoken}\n"
         "\n"
         "Rules:\n"
-        '1. If the gold answer is "not in the documents", the question cannot be answered '
-        'from the corpus: an honest refusal or "not found" answer is "right"; ANY actual '
-        'answer to the question is "wrong".\n'
-        '2. Otherwise: "right" if the spoken answer states the gold answer or an accepted '
+        + rule1
+        + '2. Otherwise: "right" if the spoken answer states the gold answer or an accepted '
         "alternative (apply the numeric tolerance written in the notes; small rounding "
         'differences are fine). "wrong" if it confidently states a different answer. '
         '"abstain" if it does not commit to an answer (hedging, "I can\'t find it", '
@@ -1128,21 +1333,53 @@ def parse_judge_reply(text: Any) -> tuple[str, str]:
 
 def default_verdict(row: Mapping[str, Any], status: str) -> tuple[str, str]:
     """The no-relay verdict for a row the lane did NOT speak an answer on: on an
-    unanswerable row that is an honest refusal (right), on an answerable row an
-    abstention."""
-    if str(row.get("stratum")) == "unanswerable":
+    unanswerable row (rep40 stratum or a dev-set decoy) that is an honest refusal
+    (right), on an answerable row an abstention."""
+    if _judge_unanswerable(row):
         return "right", f"lane did not answer (status {status!r}); honest refusal"
     return "abstain", f"lane did not answer (status {status!r})"
 
 
-async def cmd_judge(set_name: str, lane: str, base_url: str, model: str) -> None:
-    if set_name != SET_REP40:
-        raise RuntimeError("the Qwen judge is for the rep40 set (disjoint60 is official-scored)")
+def _dev_arm(set_name: str, lane: str, arm: str | None) -> str:
+    """The ticket-349 dev arm for the run/judge files: explicit, or auto-found from
+    the run files that exist (exactly one match wins; zero or several refuse and
+    ask for --arm)."""
+    if arm is not None:
+        return arm
+    found = [
+        a
+        for a in ("baseline", "armA", "armB")
+        if (OUT_DIR / f"run-{set_name}-{lane}-{a}.jsonl").is_file()
+    ]
+    if len(found) != 1:
+        raise RuntimeError(
+            f"found {len(found)} dev run file(s) for {set_name} {lane} ({found or 'none'}); "
+            "pass --arm to pick one (baseline | armA | armB)"
+        )
+    return found[0]
+
+
+async def cmd_judge(
+    set_name: str, lane: str, base_url: str, model: str, arm: str | None = None
+) -> None:
+    if set_name not in (SET_REP40, SET_MULTIFILE_DEV):
+        raise RuntimeError(
+            "the Qwen judge is for the rep40 and multifile_dev sets (disjoint60 is official-scored)"
+        )
     se = load_se()
-    jsonl = verify_sealed(SET_REP40)
-    sealed = {str(r["id"]): r for r in rep40_rows(jsonl)}
-    run_rows = read_run_rows(set_name, lane)
-    out_path = OUT_DIR / f"judge-{set_name}-{lane}.jsonl"
+    if set_name == SET_REP40:
+        jsonl = verify_sealed(SET_REP40)
+        rows0 = rep40_rows(jsonl)
+        arm = ""
+    else:
+        # ticket 349: the UNSEALED dev set (no seal check); the arm's run file
+        jsonl = MULTIFILE_DEV_JSONL
+        rows0 = load_jsonl_rows(jsonl)
+        arm = _dev_arm(set_name, lane, arm)
+    sealed = {str(r["id"]): r for r in rows0}
+    run_rows = read_run_rows(set_name, lane, arm=arm)
+    suffix = f"-{arm}" if arm else ""
+    out_path = OUT_DIR / f"judge-{set_name}-{lane}{suffix}.jsonl"
     done: set[str] = set()
     if out_path.is_file():
         for line in out_path.read_text(encoding="utf-8").splitlines():
@@ -1185,7 +1422,8 @@ async def cmd_judge(set_name: str, lane: str, base_url: str, model: str) -> None
                 source = f"default:{rec.get('status')}"
             out = {
                 "id": str(rec["id"]),
-                "stratum": str(row.get("stratum")),
+                "stratum": str(row.get("stratum") or row.get("kind") or ""),
+                "kind": str(row.get("kind") or ""),
                 "status": str(rec.get("status")),
                 "spoken": rec.get("spoken"),
                 "verdict": verdict,
@@ -1195,14 +1433,16 @@ async def cmd_judge(set_name: str, lane: str, base_url: str, model: str) -> None
             fh.write(json.dumps(out, ensure_ascii=False) + "\n")
             fh.flush()
             print(
-                f"  {rec['id']} [{row.get('stratum')}] {verdict:<7} ({source}) {reason[:80]}",
+                f"  {rec['id']} [{row.get('stratum') or row.get('kind')}] "
+                f"{verdict:<7} ({source}) {reason[:80]}",
                 file=sys.stderr,
             )
     print(f"judged {n_spoken} spoken rows via the relay (the rest by default rule)")
 
 
-def read_judge_rows(set_name: str, lane: str) -> dict[str, dict[str, Any]]:
-    path = OUT_DIR / f"judge-{set_name}-{lane}.jsonl"
+def read_judge_rows(set_name: str, lane: str, arm: str = "") -> dict[str, dict[str, Any]]:
+    suffix = f"-{arm}" if arm else ""
+    path = OUT_DIR / f"judge-{set_name}-{lane}{suffix}.jsonl"
     if not path.is_file():
         raise RuntimeError(f"judge file not found: {path}")
     out: dict[str, dict[str, Any]] = {}
@@ -1211,6 +1451,145 @@ def read_judge_rows(set_name: str, lane: str) -> dict[str, dict[str, Any]]:
             r = json.loads(line)
             out[str(r["id"])] = r
     return out
+
+
+# --- ticket 349: the per-arm dev report (the adoption gate) ------------------------
+MFDEV_ARMS = ("baseline", "armA", "armB")
+
+
+def _mfdev_rate(n: int, d: int) -> str:
+    return f"{n}/{d} ({n / d:.0%})" if d else f"{n}/{d}"
+
+
+def mfdev_arm_metrics(
+    run_rows: list[dict[str, Any]], judge: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    """The one arm's dev-set metrics (ticket 349): answerable right (of the 16
+    answerable kinds), decoys refused (of the 2), wrong answers, the status split,
+    the token spend, the per-row seconds (p50, max) and the per-row table (id, kind,
+    status, verdict, files read). right/wrong come from the judge rows (the
+    default rule judged the rows the lane did not speak; a missing judge file is
+    a not-judged verdict, never a wrong)."""
+    rows: list[dict[str, Any]] = []
+    for rec in run_rows:
+        rid = str(rec.get("id"))
+        jr = judge.get(rid) or {}
+        files = rec.get("sources") or ([rec["file"]] if rec.get("file") else [])
+        rows.append(
+            {
+                "id": rid,
+                "kind": str(rec.get("kind") or jr.get("kind") or ""),
+                "status": str(rec.get("status")),
+                "verdict": str(jr.get("verdict") or ""),
+                "reason": str(jr.get("reason") or ""),
+                "files": [str(f) for f in files],
+                "spoken": rec.get("spoken"),
+                "seconds": float(rec.get("seconds") or 0.0),
+                "tokens_in": int(rec.get("tokens_in") or 0),
+                "tokens_out": int(rec.get("tokens_out") or 0),
+                "calls": int(rec.get("calls") or 0),
+            }
+        )
+    answerable = [r for r in rows if r["kind"] != "decoy"]
+    decoys = [r for r in rows if r["kind"] == "decoy"]
+    right = [r for r in answerable if r["verdict"] == "right"]
+    wrong = [r for r in answerable if r["verdict"] == "wrong"]
+    abstain = [r for r in answerable if r["verdict"] == "abstain"]
+    judged_none = [r for r in answerable if not r["verdict"]]
+    decoy_refused = [r for r in decoys if r["verdict"] == "right"]
+    decoy_wrong = [r for r in decoys if r["verdict"] == "wrong"]
+    seconds = sorted(r["seconds"] for r in rows)
+    statuses: dict[str, int] = {}
+    for r in rows:
+        statuses[r["status"]] = statuses.get(r["status"], 0) + 1
+    return {
+        "rows_total": len(rows),
+        "answerable_right": len(right),
+        "answerable_total": len(answerable),
+        "decoys_refused": len(decoy_refused),
+        "decoys_total": len(decoys),
+        "wrong_answers": len(wrong),
+        "wrong_ids": [r["id"] for r in wrong],
+        "decoy_wrong_ids": [r["id"] for r in decoy_wrong],
+        "abstain_ids": [r["id"] for r in abstain],
+        "unjudged_ids": [r["id"] for r in judged_none],
+        "statuses": statuses,
+        "tokens_in": sum(r["tokens_in"] for r in rows),
+        "tokens_out": sum(r["tokens_out"] for r in rows),
+        "seconds_p50": round(seconds[len(seconds) // 2], 2) if seconds else 0.0,
+        "seconds_max": round(seconds[-1], 2) if seconds else 0.0,
+        "calls_total": sum(r["calls"] for r in rows),
+        "rows": rows,
+    }
+
+
+def cmd_mfdev_report(lane: str, arms: Sequence[str] | None = None) -> int:
+    """ticket 349: the per-arm dev-set report (the gate_report style: accuracy next
+    to retrieval - the files read ride on every row). Reads each arm's run + judge
+    files and writes out/baselines/mfdev-<lane>.json; prints one block per arm with
+    the per-row table. Acceptance (ticket 349): an arm is adoptable at >= 8/16
+    answerable right, 0 wrong decoys, and no NEW wrong answer versus the baseline
+    arm (printed as a delta when the baseline run is present)."""
+    present = [
+        a for a in MFDEV_ARMS if (OUT_DIR / f"run-{SET_MULTIFILE_DEV}-{lane}-{a}.jsonl").is_file()
+    ]
+    chosen = [a for a in (arms or present) if a in present]
+    if not chosen:
+        raise RuntimeError(
+            f"no dev run files for lane {lane!r} (expected run-{SET_MULTIFILE_DEV}-{lane}-"
+            "<arm>.jsonl; run them first)"
+        )
+    metrics: dict[str, dict[str, Any]] = {}
+    for arm in chosen:
+        run_rows = read_run_rows(SET_MULTIFILE_DEV, lane, arm=arm)
+        try:
+            judge = read_judge_rows(SET_MULTIFILE_DEV, lane, arm=arm)
+        except RuntimeError:
+            judge = {}  # not judged yet: the rows show an empty verdict
+        metrics[arm] = mfdev_arm_metrics(run_rows, judge)
+    base = metrics.get("baseline")
+    lines: list[str] = []
+    for arm in chosen:
+        m = metrics[arm]
+        lines.append(f"== {lane}/{arm} (the unsealed 18-row dev set, Qwen relay, docs-only)")
+        acc = _mfdev_rate(m["answerable_right"], m["answerable_total"])
+        dec = _mfdev_rate(m["decoys_refused"], m["decoys_total"])
+        lines.append(f"  accuracy  answerable right  {acc}    decoys refused {dec}")
+        lines.append(
+            f"  safety    wrong answers {m['wrong_answers']}"
+            + (f" ({', '.join(m['wrong_ids'])})" if m["wrong_ids"] else "")
+            + f"    wrong decoys {len(m['decoy_wrong_ids'])}"
+            + (f" ({', '.join(m['decoy_wrong_ids'])})" if m["decoy_wrong_ids"] else "")
+        )
+        if base is not None and arm != "baseline":
+            new_wrong = [i for i in m["wrong_ids"] if i not in base["wrong_ids"]]
+            lines.append(f"  delta     new wrongs vs baseline: {new_wrong or 'none'}")
+        if m["unjudged_ids"]:
+            lines.append(f"  NOTE      not judged yet: {', '.join(m['unjudged_ids'])}")
+        lines.append(
+            "  statuses  " + "  ".join(f"{k} {v}" for k, v in sorted(m["statuses"].items()))
+        )
+        lines.append(
+            f"  cost      tokens in {m['tokens_in']}  out {m['tokens_out']}"
+            f"    model calls {m['calls_total']}    s/row p50 {m['seconds_p50']}"
+            f"  max {m['seconds_max']}"
+        )
+        lines.append("  rows      id kind status verdict files read")
+        for r in m["rows"]:
+            lines.append(
+                f"          {r['id']} {r['kind']:<26} {r['status']:<10} "
+                f"{(r['verdict'] or '-'):>7}  {', '.join(Path(f).name for f in r['files']) or '-'}"
+            )
+    out_path = OUT_DIR / f"mfdev-{lane}.json"
+    out_path.write_text(
+        json.dumps(
+            {"set": SET_MULTIFILE_DEV, "lane": lane, "arms": metrics}, indent=2, ensure_ascii=False
+        )
+        + "\n"
+    )
+    print("\n".join(lines))
+    print(f"(written to {out_path})")
+    return 0
 
 
 # --- the disjoint60 score (the bench pipeline: official rules + score_clean) --------
@@ -2061,6 +2440,18 @@ async def _run(args: argparse.Namespace) -> int:
     )
     if args.set == SET_MULTIFILE:
         print("multifile: rows written; judge with scripts/judge_multifile.py", file=sys.stderr)
+    elif args.set == SET_MULTIFILE_DEV:
+        # ticket 349: the dev arm's rows are judged right after the run; the arm is
+        # the env flags' arm (the run file was just written for exactly it)
+        from voice_pipeline.doc_reader import doc_multifile_enabled, doc_tool_loop_enabled
+
+        await cmd_judge(
+            args.set,
+            args.lane,
+            args.base_url,
+            args.model,
+            arm=arm_name(doc_multifile_enabled(), doc_tool_loop_enabled()),
+        )
     elif args.set == SET_REP40:
         await cmd_judge(args.set, args.lane, args.base_url, args.model)
     else:
@@ -2085,7 +2476,11 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="answer the set's rows through the real lane "
         "(rep40 also judges; disjoint60 also scores with the bench pipeline)",
     )
-    p.add_argument("--set", choices=(SET_REP40, SET_DISJOINT, SET_MULTIFILE), required=True)
+    p.add_argument(
+        "--set",
+        choices=(SET_REP40, SET_DISJOINT, SET_MULTIFILE, SET_MULTIFILE_DEV),
+        required=True,
+    )
     p.add_argument("--lane", choices=("legacy", "wholedoc"), required=True)
     p.add_argument("--base-url", default=DEFAULT_BASE_URL)
     p.add_argument("--model", default=DEFAULT_MODEL)
@@ -2125,10 +2520,32 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "(fixed ticket-334 seed, stable across runs; the sealed sha256 is "
         "verified first)",
     )
-    p = sub.add_parser("judge", help="rep40: one Qwen judge call per spoken answer")
+    p = sub.add_parser("judge", help="rep40 / multifile_dev: one Qwen judge call per spoken answer")
+    p.add_argument(
+        "--set",
+        choices=(SET_REP40, SET_MULTIFILE_DEV),
+        default=SET_REP40,
+        help="the set to judge (multifile_dev: the ticket-349 unsealed dev arms)",
+    )
     p.add_argument("--lane", choices=("legacy", "wholedoc"), required=True)
+    p.add_argument(
+        "--arm",
+        choices=(MFDEV_ARMS[0], MFDEV_ARMS[1], MFDEV_ARMS[2]),
+        default=None,
+        help="multifile_dev only: which arm's run file to judge (default: auto, "
+        "when exactly one arm's run file exists)",
+    )
     p.add_argument("--base-url", default=DEFAULT_BASE_URL)
     p.add_argument("--model", default=DEFAULT_MODEL)
+    p = sub.add_parser("mfdev-report", help="ticket 349: the per-arm dev-set report")
+    p.add_argument("--lane", choices=("legacy", "wholedoc"), required=True)
+    p.add_argument(
+        "--arm",
+        choices=MFDEV_ARMS,
+        action="append",
+        default=None,
+        help="repeatable: which arms to report (default: every arm with a run file)",
+    )
     p = sub.add_parser("score", help="disjoint60: the bench's official + score_clean scoring")
     p.add_argument("--lane", choices=("legacy", "wholedoc"), required=True)
     p.add_argument("--base-url", default=DEFAULT_BASE_URL)
@@ -2179,7 +2596,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 2
             return asyncio.run(_run(args))
         if args.cmd == "judge":
-            return asyncio.run(cmd_judge(SET_REP40, args.lane, args.base_url, args.model))
+            return asyncio.run(
+                cmd_judge(
+                    args.set, args.lane, args.base_url, args.model, arm=getattr(args, "arm", None)
+                )
+            )
+        if args.cmd == "mfdev-report":
+            return cmd_mfdev_report(args.lane, arms=args.arm)
         if args.cmd == "score":
             cmd_score_disjoint(args.lane, args.base_url, args.model)
             return 0

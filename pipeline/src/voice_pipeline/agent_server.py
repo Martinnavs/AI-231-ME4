@@ -99,7 +99,12 @@ from voice_pipeline.doc_answer import (
 )
 from voice_pipeline.doc_answer import answer as doc_answer
 from voice_pipeline.doc_narration import Event, Narrator
-from voice_pipeline.doc_reader import read_documents
+from voice_pipeline.doc_reader import (
+    doc_multifile_enabled,
+    merge_multifile_passages,
+    multifile_segments,
+    read_documents,
+)
 from voice_pipeline.general import answer_general
 from voice_pipeline.hedge import HedgedAgent, HedgeGate, gated_tools
 from voice_pipeline.notices import NoticeQueue
@@ -917,10 +922,27 @@ class AgentServer:
             # to ask_documents - a status "web" reply (document gives one part, the rest
             # needs the web) is resolved inline, so the result is "accepted" with the web
             # half appended (no more silently discarded document half, no second lookup).
-            # The legacy closures above stay the lane's.
+            # ticket 349 (arm A; DOC_MULTIFILE env flag, default OFF): when the question
+            # names two or more things the context is the overall top file PLUS the best
+            # file of each question segment (2-3 files, total chars capped - the MCP
+            # doc_context tool does one ranking per call, so the per-segment rankings are
+            # fetched one at a time and merged: dedupe + cap in
+            # merge_multifile_passages). Flag off, or a single-thing question:
+            # byte-identical to the pre-349 wiring. The arm-B tool loop (DOC_TOOL_LOOP)
+            # ships in the bench wiring (scripts/bench_baselines.py); its production
+            # wiring is a follow-up decision. The legacy closures above stay the lane's.
+            mf = doc_multifile_enabled() and bool(multifile_segments(said))
+
             async def _doc_ctx(q: str) -> list[dict[str, Any]]:
                 raw = await self.call_tool("doc_context", {"query": q})
-                return passages_with_meta(raw)
+                passages = passages_with_meta(raw)
+                if mf:
+                    extra: list[list[dict[str, Any]]] = []
+                    for s in multifile_segments(q):
+                        raw_s = await self.call_tool("doc_context", {"query": s})
+                        extra.append(passages_with_meta(raw_s))
+                    passages = merge_multifile_passages([passages, *extra])
+                return passages
 
             if DOC_NARRATION and on_say is not None:
                 # ticket 290: honest step narration (doc_narration.py). The progress
@@ -943,6 +965,7 @@ class AgentServer:
                     now=now,
                     budget_s=DOCS_TURN_BUDGET_S,
                     progress=_progress,
+                    multifile=mf,
                 )
                 narrator = self._narrator
                 result = await narrator.run(work, on_say, events)
@@ -961,6 +984,7 @@ class AgentServer:
                     card=self.file_card,
                     now=now,
                     budget_s=DOCS_TURN_BUDGET_S,
+                    multifile=mf,
                 )
         else:
             result = await ask_documents(

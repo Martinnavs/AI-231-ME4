@@ -1164,6 +1164,151 @@ class DbIndex:
             )
         return out
 
+    def multifile_context(
+        self,
+        query: str,
+        *,
+        segments: Sequence[str],
+        n_files: int = 3,
+        whole_max_chars: int = 550_000,
+        max_pages_big: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Multi-file whole-document context (ticket 349, arm A; behind DOC_MULTIFILE,
+        default OFF). The question names several things (two entities, two metrics,
+        a comparison): each ``segments`` entry is one thing, ranked with the same
+        file ranking ``doc_context``/``rank_files`` share. The context is the
+        overall top file for the whole question first, then the best file of each
+        segment (de-duplicated), at most ``n_files`` files. The total passage
+        chars are capped at ``whole_max_chars`` (the reader's existing limit):
+        files are kept in that priority order and a file that would push the
+        total past the cap is dropped (a single file above the cap gets its own
+        page window instead, exactly as ``doc_context`` does).
+
+        Returns the same passage shape as ``doc_context``; the caller joins them
+        with one ``### FILE: <name>`` header per file (doc_reader.doc_text)."""
+        if n_files <= 0 or not query.strip():
+            return []
+        segs: list[str] = []
+        for s in segments:
+            t = str(s or "").strip()
+            if t and t not in segs:
+                segs.append(t)
+        with self._lock:
+            ranked = self._file_ranking(query)
+            if ranked is None:
+                return []
+            overall = [rk for rk, _ in ranked.order[:1]]
+            chosen: list[str] = list(overall)
+            for s in segs:
+                if len(chosen) >= n_files:
+                    break
+                sub = self._file_ranking(s)
+                if sub is None:
+                    continue
+                for rk, _ in sub.order[:1]:
+                    if rk not in chosen:
+                        chosen.append(rk)
+                        break
+            passages: list[dict[str, Any]] = []
+            total_chars = 0
+            for f in chosen[:n_files]:
+                file_passages = self._doc_context_file(
+                    f, query, whole_max_chars, max_pages_big, ranked.term_hits, ranked.idf
+                )
+                file_chars = sum(len(p["text"]) for p in file_passages)
+                if file_chars and total_chars + file_chars > whole_max_chars and passages:
+                    # over the reader's cap: drop the lower-priority file, keep the rest
+                    continue
+                passages.extend(file_passages)
+                total_chars += file_chars
+            return passages
+
+    def file_window(
+        self,
+        rel_key: str,
+        query: str,
+        *,
+        whole_max_chars: int = 550_000,
+        max_pages_big: int = 20,
+    ) -> list[dict[str, Any]]:
+        """The whole text (or the page window, for a file above ``whole_max_chars``)
+        of ONE named file, in the ``doc_context`` passage shape (ticket 349, arm B:
+        the bounded tool loop's ``read_file(file, query)``). The page window is
+        ranked by the ``query`` terms when they hit anything in the corpus; when
+        they do not (or the file is not in the index at all) the file's own name
+        is the ranking query, and a file with no usable ranking falls back to
+        its first pages in order."""
+        f = str(rel_key or "").strip()
+        if not f:
+            return []
+        with self._lock:
+            ranked = self._file_ranking(query) if query.strip() else None
+            if ranked is None:
+                ranked = self._file_ranking(f)
+            if ranked is not None:
+                return self._doc_context_file(
+                    f, query or f, whole_max_chars, max_pages_big, ranked.term_hits, ranked.idf
+                )
+            rows = self._conn.execute(
+                f"SELECT {_CHUNK_COLS} FROM chunk_data WHERE rel_key = ? ORDER BY ord", (f,)
+            ).fetchall()
+            if not rows:
+                return []
+            chunks = [_make_chunk(r) for r in rows]
+            char_count = sum(len(c.text) for c in chunks)
+            if char_count <= whole_max_chars:
+                return [
+                    {
+                        "source": f,
+                        "id": f"{f}#whole",
+                        "section": "",
+                        "page": None,
+                        "file_date": chunks[0].file_date,
+                        "text": "\n".join(c.text for c in chunks),
+                        "score": 0.0,
+                        "coverage": 0.0,
+                        "part": "whole",
+                    }
+                ]
+            pages: dict[int, list[Any]] = {}
+            head: list[Any] = []
+            for c in chunks:
+                if c.page is None:
+                    head.append(c)
+                else:
+                    pages.setdefault(c.page, []).append(c)
+            out: list[dict[str, Any]] = []
+            if head:
+                out.append(
+                    {
+                        "source": f,
+                        "id": f"{f}#head",
+                        "section": "",
+                        "page": None,
+                        "file_date": chunks[0].file_date,
+                        "text": "\n".join(c.text for c in head),
+                        "score": 0.0,
+                        "coverage": 0.0,
+                        "part": "head",
+                    }
+                )
+            for p in sorted(pages)[:max_pages_big]:
+                page_text = "\n".join(c.text for c in pages[p])
+                out.append(
+                    {
+                        "source": f,
+                        "id": f"{f}#page:{p}",
+                        "section": next((c.section for c in pages[p] if c.section), ""),
+                        "page": p,
+                        "file_date": chunks[0].file_date,
+                        "text": f"=== page {p} ===\n{page_text}",
+                        "score": 0.0,
+                        "coverage": 0.0,
+                        "part": "page",
+                    }
+                )
+            return out
+
     def _get_source_text(self, f: str, full: str) -> str:
         if (
             self._raw_root is not None

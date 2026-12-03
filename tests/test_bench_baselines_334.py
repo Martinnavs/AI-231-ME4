@@ -186,6 +186,13 @@ def _make_fake_doc_reader(
         READER_SYSTEM=FAKE_READER_SYSTEM,
         READER_SCHEMA=FAKE_READER_SCHEMA,
         calc_cue=lambda q: calc_re.search(q or "") is not None,
+        # ticket 349: the two flag helpers (default OFF in the offline test: the
+        # rep40 run is the flag-off baseline) and the arm-A context helpers the
+        # wholedoc wiring imports (unused while the flags are off)
+        doc_multifile_enabled=lambda: False,
+        doc_tool_loop_enabled=lambda: False,
+        multifile_segments=lambda q: [],
+        merge_multifile_passages=lambda groups: [p for g in groups for p in g],
     )
 
     def _result(

@@ -445,7 +445,11 @@ async def test_flag_off_ask_docs_is_unchanged(tmp_path: Path, monkeypatch: Any) 
         "card",
         "now",
         "budget_s",
+        "multifile",
     }
+    # ticket 349: the multi-file flag defaults to off, so the call site passes
+    # multifile=False and the pre-349 single-file path runs unchanged
+    assert seen["kwargs"]["multifile"] is False
     assert "progress" not in seen["kwargs"]
     assert said == []  # nothing is spoken
     assert server._doc_narration is None
