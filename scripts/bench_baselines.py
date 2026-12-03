@@ -895,17 +895,10 @@ async def run_lane(
     now = se.manila_now(today)
     if now is None:
         raise RuntimeError(f"--today must be a YYYY-MM-DD date (got {today!r})")
+    from voice_pipeline import doc_reader as _doc_reader
     from voice_pipeline.ask_documents import ask_documents
     from voice_pipeline.doc_answer import passages_with_meta
-    from voice_pipeline.doc_reader import (
-        MULTIFILE_MAX_FILES,
-        MULTIFILE_PER_FILE_CHARS,
-        MULTIFILE_TOTAL_CHARS,
-        READER_MAX_OUTPUT_TOKENS,
-        merge_multifile_passages,
-        multifile_segments,
-        read_documents,
-    )
+    from voice_pipeline.doc_reader import READER_MAX_OUTPUT_TOKENS, read_documents
 
     from voice_agent.rag.dbindex import DbIndex
 
@@ -929,7 +922,7 @@ async def run_lane(
             # context is the multi-file one - the overall top file plus the best
             # file of each question segment, de-duplicated and char-capped (the
             # same merge the production wiring does per MCP call)
-            segs = multifile_segments(question) if mf_flag else []
+            segs = _doc_reader.multifile_segments(question) if mf_flag else []
             if segs:
                 # ticket 367 stage 1: per-segment BOUNDED windows instead of whole
                 # files - the overall question and each segment take their top
@@ -941,7 +934,7 @@ async def run_lane(
                     await asyncio.to_thread(
                         index.doc_window_context,
                         question[:DOCS_QUERY_MAX_CHARS],
-                        per_file_max_chars=MULTIFILE_PER_FILE_CHARS,
+                        per_file_max_chars=_doc_reader.MULTIFILE_PER_FILE_CHARS,
                     )
                 )
                 extra = [
@@ -949,15 +942,15 @@ async def run_lane(
                         await asyncio.to_thread(
                             index.doc_window_context,
                             s[:DOCS_QUERY_MAX_CHARS],
-                            per_file_max_chars=MULTIFILE_PER_FILE_CHARS,
+                            per_file_max_chars=_doc_reader.MULTIFILE_PER_FILE_CHARS,
                         )
                     )
                     for s in segs
                 ]
-                base = merge_multifile_passages(
+                base = _doc_reader.merge_multifile_passages(
                     [base, *extra],
-                    whole_max_chars=MULTIFILE_TOTAL_CHARS,
-                    n_files=MULTIFILE_MAX_FILES,
+                    whole_max_chars=_doc_reader.MULTIFILE_TOTAL_CHARS,
+                    n_files=_doc_reader.MULTIFILE_MAX_FILES,
                 )
                 return base
             base = passages_with_meta(
@@ -1146,7 +1139,7 @@ async def run_lane(
                     now=now,
                     budget_s=budget_s,
                     progress=_progress,
-                    multifile=mf_flag and bool(multifile_segments(question)),
+                    multifile=mf_flag and bool(_doc_reader.multifile_segments(question)),
                 )
                 res.narration_events = events  # type: ignore[attr-defined]
                 return res
