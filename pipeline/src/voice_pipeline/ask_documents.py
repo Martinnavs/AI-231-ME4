@@ -125,6 +125,10 @@ class DocResult:
     # of the document text after whitespace/case fold. Information only - the wholedoc lane
     # never vetoes on it; the legacy lane leaves it None
     quote_found: bool | None = None
+    # ticket 414a (DOC_ANALYZE_V2): explicit fields for verified analysis output
+    analysis_verified: bool = False
+    analysis_sections: list[str] = field(default_factory=list)
+    faithfulness_dropped: list[str] = field(default_factory=list)
 
 
 class JsonRequest(Protocol):

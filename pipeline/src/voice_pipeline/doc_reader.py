@@ -858,69 +858,15 @@ def doc_quote_norm_enabled() -> bool:
 
 
 def doc_analyze_enabled() -> bool:
-    """Bounded open-ended analysis mode (ticket 407c): env ``DOC_ANALYZE``,
+    """Deprecated 407c flag (ticket 414a): accepted as a documented no-op for
+    one release; never imports or runs the removed 407c analyzer."""
+    return False
+
+
+def doc_analyze_v2_enabled() -> bool:
+    """Bounded open-ended analysis v2 flag (ticket 414a): env ``DOC_ANALYZE_V2``,
     default OFF. Flag off = current behaviour byte-identical."""
-    return _env_flag("DOC_ANALYZE")
-
-
-def _run_doc_analyze(
-    question: str,
-    *,
-    passages: list[dict[str, Any]],
-    sources: list[str],
-    file_names: Sequence[str],
-    card: Callable[[str], Mapping[str, Any] | None] | None,
-    now: datetime,
-    sheets_db: str | Path | None,
-    file_cards: Mapping[str, Mapping[str, Any]] | Sequence[Mapping[str, Any]] | None,
-    diagram_edges: Sequence[str] | None,
-) -> DocResult:
-    from voice_pipeline import doc_analyze as _doc_analyze
-
-    resolved_cards: Mapping[str, Mapping[str, Any]] | Sequence[Mapping[str, Any]] | None
-    if file_cards is not None:
-        resolved_cards = file_cards
-    elif card is not None:
-        collected: dict[str, Mapping[str, Any]] = {}
-        for name in dict.fromkeys([*file_names, *sources]):
-            c = card(name)
-            if c is not None:
-                collected[name] = c
-        resolved_cards = collected
-    else:
-        resolved_cards = None
-
-    resolved_db = sheets_db or os.environ.get("VOICE_AGENT_SHEETS_DB") or None
-    res = _doc_analyze.analyze(
-        question,
-        sheets_db=resolved_db,
-        file_cards=resolved_cards,
-        file_context=passages,
-        diagram_edges=diagram_edges,
-        now=now,
-    )
-    if not res.headline or not res.sections:
-        out = DocResult("none", sources=sources, calls=0)
-        out.__dict__["analysis_sections"] = list(res.sections)
-        out.__dict__["analysis_caveats"] = list(res.caveats)
-        return out
-
-    cited_files = [c["file"] for c in res.citations if c.get("file")]
-    quotes = [c["quote"] for c in res.citations if c.get("quote")]
-    all_sources = list(dict.fromkeys([*sources, *cited_files]))
-    out = DocResult(
-        "accepted",
-        spoken=res.headline,
-        answer=res.headline,
-        file=cited_files[0] if cited_files else (sources[0] if sources else None),
-        quotes=quotes,
-        quote_files=cited_files,
-        sources=all_sources,
-        calls=0,
-    )
-    out.__dict__["analysis_sections"] = list(res.sections)
-    out.__dict__["analysis_caveats"] = list(res.caveats)
-    return out
+    return _env_flag("DOC_ANALYZE_V2")
 
 
 _PARTIAL_VIEW_MARKER = "[PARTIAL VIEW:"
@@ -1934,6 +1880,7 @@ async def read_documents(
     file_cards: Mapping[str, Mapping[str, Any]] | Sequence[Mapping[str, Any]] | None = None,
     diagram_edges: Sequence[str] | None = None,
     doc_analyze: bool | None = None,
+    doc_analyze_v2: bool | None = None,
 ) -> DocResult:
     """One turn's whole-file answer (ticket 280, DOC_LANE="wholedoc").
 
@@ -1992,21 +1939,86 @@ async def read_documents(
     passages = await context(question)
     passages = _strip_directive_paragraphs(passages)
     sources = _sources_of(passages)
-    if doc_analyze_enabled() if doc_analyze is None else bool(doc_analyze):
-        from voice_pipeline import doc_analyze as _doc_analyze
+    v2_on = doc_analyze_v2_enabled() if doc_analyze_v2 is None else bool(doc_analyze_v2)
+    v2_attempted = False
 
-        if _doc_analyze.is_open_ended(question):
-            return _run_doc_analyze(
-                question,
-                passages=passages,
-                sources=sources,
-                file_names=file_names,
-                card=card,
-                now=now,
-                sheets_db=sheets_db or getattr(context, "_sheets_db", None),
-                file_cards=file_cards,
-                diagram_edges=diagram_edges,
-            )
+    def _try_doc_analyze_v2() -> DocResult | None:
+        from voice_pipeline import doc_analyze_v2 as _doc_analyze_v2
+
+        resolved_cards: Mapping[str, Mapping[str, Any]] | Sequence[Mapping[str, Any]] | None
+        if file_cards is not None:
+            resolved_cards = file_cards
+        elif card is not None:
+            collected: dict[str, Mapping[str, Any]] = {}
+            for name in dict.fromkeys([*file_names, *sources]):
+                c = card(name)
+                if c is not None:
+                    collected[name] = c
+            resolved_cards = collected
+        else:
+            resolved_cards = None
+
+        resolved_db = (
+            sheets_db
+            or getattr(context, "_sheets_db", None)
+            or os.environ.get("VOICE_AGENT_SHEETS_DB")
+            or None
+        )
+        return _doc_analyze_v2.analyze(
+            question,
+            cards=resolved_cards,
+            sheets_db=resolved_db,
+            now=now,
+            budget_s=budget_s,
+            started=started,
+            file_names=file_names,
+        )
+
+    if v2_on:
+        from voice_pipeline import doc_analyze_v2 as _doc_analyze_v2
+
+        if _doc_analyze_v2.is_open_ended(question):
+            v2_attempted = True
+            v2_res = _try_doc_analyze_v2()
+            if v2_res is not None:
+                return v2_res
+
+    normal_res = await _read_documents_normal(
+        question=question,
+        passages=passages,
+        sources=sources,
+        request=request,
+        web=web,
+        file_names=file_names,
+        card=card,
+        now=now,
+        budget_s=budget_s,
+        started=started,
+        progress=progress,
+        multifile=multifile,
+    )
+    if v2_on and not v2_attempted and normal_res.status in ("none", "timeout", "error"):
+        v2_res = _try_doc_analyze_v2()
+        if v2_res is not None:
+            return v2_res
+    return normal_res
+
+
+async def _read_documents_normal(
+    *,
+    question: str,
+    passages: list[dict[str, Any]],
+    sources: list[str],
+    request: Callable[..., Awaitable[str]],
+    web: Callable[[str], Awaitable[str | None]] | None,
+    file_names: Sequence[str],
+    card: Callable[[str], Mapping[str, Any] | None] | None,
+    now: datetime,
+    budget_s: float,
+    started: float,
+    progress: Progress | None,
+    multifile: bool,
+) -> DocResult:
     docweb_on = doc_docweb_enabled()
     needs_web = False
     if docweb_on:
