@@ -355,6 +355,12 @@ _SPOKEN_PROSE_MARKS = (". ", ": ", "? ", "! ")
 _SPOKEN_TITLE_MAX_CHARS = 60
 #: more words than this is a sentence (a slide's first line), not a document name
 _SPOKEN_TITLE_MAX_WORDS = 12
+#: a boilerplate first line ("Effective AY 2027-2028", "Page 3", "Total 20 units") is not a name
+_SPOKEN_BOILERPLATE = re.compile(
+    r"^(?:effective|as of|revised|last updated|updated|version|rev\.?|page|date|draft"
+    r"|confidential)\b|\b\d+\s+units?\b",
+    re.IGNORECASE,
+)
 #: an auto-generated table description is not a document name
 _SPOKEN_TABLE_LIKE = re.compile(r"\btable\b|\brow headers?\b", re.IGNORECASE)
 
@@ -379,6 +385,8 @@ def _spoken_name_from_title(title: str | None) -> str | None:
         return None  # still a filename
     if _SPOKEN_TABLE_LIKE.search(candidate):
         return None  # an auto-generated table description
+    if _SPOKEN_BOILERPLATE.search(candidate):
+        return None  # a boilerplate line picked as the card title: the file stem stands
     for mark in _SPOKEN_PROSE_MARKS:
         if mark in candidate:
             head = candidate.split(mark, 1)[0].strip()

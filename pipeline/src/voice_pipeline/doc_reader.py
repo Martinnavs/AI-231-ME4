@@ -1443,9 +1443,7 @@ def finalize_multifile_answer(
         title=card_field(card_, "title"),
         kind=card_field(card_, "kind"),
     )
-    year = source_year(
-        str((card_ or {}).get("date_max") or ""), first_file, str((card_ or {}).get("title") or "")
-    )
+    year = _label_year(card_, first_file)
     card_min = (card_ or {}).get("date_min")
     card_max = (card_ or {}).get("date_max")
     date_min = str(card_min) if isinstance(card_min, str) and card_min else None
@@ -2425,6 +2423,18 @@ async def _read_documents_normal(
     return local_res
 
 
+_SPREADSHEET_KINDS = frozenset({"xlsx", "xlsm", "xls", "csv", "tsv", "ods"})
+
+
+def _label_year(card_: Mapping[str, Any] | None, file_: str) -> str | None:
+    """The year tag of a spoken citation. A spreadsheet's latest cell date is an expiry or due
+    date, not the period the file describes, so for spreadsheets only a year in the file name
+    or title counts (a dated document keeps its card date)."""
+    kind = str(card_field(card_, "kind") or "").lower()
+    date_max = "" if kind in _SPREADSHEET_KINDS else str((card_ or {}).get("date_max") or "")
+    return source_year(date_max, file_, str((card_ or {}).get("title") or ""))
+
+
 def _build_accepted_local_result(
     *,
     question: str,
@@ -2452,9 +2462,7 @@ def _build_accepted_local_result(
     )
     # the source's period label (ticket 259, R2-2) and the card's date range (ticket 263):
     # the same fields the legacy lane resolves, so the sufficiency date logic is unchanged
-    year = source_year(
-        str((card_ or {}).get("date_max") or ""), file_, str((card_ or {}).get("title") or "")
-    )
+    year = _label_year(card_, file_)
     card_min = (card_ or {}).get("date_min")
     card_max = (card_ or {}).get("date_max")
     date_min = str(card_min) if isinstance(card_min, str) and card_min else None
