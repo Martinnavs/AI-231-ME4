@@ -1972,6 +1972,7 @@ async def read_documents(
             budget_s=budget_s,
             started=started,
             file_names=file_names,
+            passages=passages,
         )
 
     if v2_on:
