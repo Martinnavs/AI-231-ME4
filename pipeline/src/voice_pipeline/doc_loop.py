@@ -101,6 +101,7 @@ from voice_pipeline.doc_reader import (
     _emit_progress,
     _now_stamp,
     doc_bridge_hop_enabled,
+    doc_docweb_enabled,
     doc_loop_force,
     doc_text,
     doc_text_by_file,
@@ -380,18 +381,32 @@ def step0_missed(result: DocResult) -> bool:
     return result.status == "none"
 
 
+def loop_eligible_kinds(
+    *, docweb: bool | None = None, has_local_half: bool = False
+) -> frozenset[str]:
+    """Return the active loop-eligible intent kinds (ticket 407b: ``doc_plus_web``
+    enters only when ``DOC_DOCWEB`` is ON and a local half is present)."""
+    on = doc_docweb_enabled() if docweb is None else bool(docweb)
+    if on and has_local_half:
+        return LOOP_ELIGIBLE_KINDS | {"doc_plus_web"}
+    return LOOP_ELIGIBLE_KINDS
+
+
 def loop_eligible(
     question: str,
     file_names: Sequence[str] = (),
     *,
     sheet_sql: bool | None = None,
     has_sheets: bool = False,
+    docweb: bool | None = None,
+    has_local_half: bool = False,
 ) -> bool:
     """The parser gate: the rules-only intent parser's kind is loop-eligible.
     ``DOC_LOOP_FORCE`` (test-only) bypasses THIS gate only - never step 0."""
     if doc_loop_force():
         return True
-    if parse_intent(question, list(file_names))["kind"] in LOOP_ELIGIBLE_KINDS:
+    kinds = loop_eligible_kinds(docweb=docweb, has_local_half=has_local_half)
+    if parse_intent(question, list(file_names))["kind"] in kinds:
         return True
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
     return on and has_sheets and _SHEET_AGG_CUE_RE.search(question or "") is not None
@@ -496,6 +511,7 @@ async def cascade(
     sql_author_on: bool | None = None,
     sql_author_fn: Callable[[str, Sequence[Mapping[str, Any]], Sequence[str]], Awaitable[str]]
     | None = None,
+    docweb: bool | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     """The CASCADE entry (ticket 366). The caller runs step 0 - the unchanged
     single pass (``read_documents`` with its own gate) - first, and hands the
@@ -545,9 +561,21 @@ async def cascade(
 
     has_sheets = sheet_sql_on and (resolved_sql is not None or bool(resolved_cards))
 
+    docweb_on = doc_docweb_enabled() if docweb is None else bool(docweb)
+    has_local_half = bool(
+        (step0.answer or "").strip() or step0.sources or step0.quotes or step0.file
+    )
+
     if not step0_missed(step0):
         return step0, _trace(step0, entered=False, loop_calls=0, stop_reason=None, loop_s=0.0)
-    if not loop_eligible(question, file_names, sheet_sql=sheet_sql_on, has_sheets=has_sheets):
+    if not loop_eligible(
+        question,
+        file_names,
+        sheet_sql=sheet_sql_on,
+        has_sheets=has_sheets,
+        docweb=docweb_on,
+        has_local_half=has_local_half,
+    ):
         return step0, _trace(
             step0, entered=False, loop_calls=0, stop_reason="not_eligible", loop_s=0.0
         )
