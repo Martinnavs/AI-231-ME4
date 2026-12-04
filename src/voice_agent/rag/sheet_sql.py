@@ -1326,6 +1326,75 @@ def validate_readonly_sql(sql: str) -> str:
     return stripped
 
 
+_COPIED_FIGURE_RE = re.compile(r"(?<![\w.])(?:\d{2,}\.\d{2,}|\d{6,})(?![\w.])")
+
+
+def _select_list_texts(sql: str) -> list[str]:
+    """The text of every ``SELECT ... FROM`` list of ``sql`` (string literals blanked out)."""
+    blanked: list[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch in ("'", '"'):
+            j = i + 1
+            while j < n:
+                if sql[j] == ch:
+                    if j + 1 < n and sql[j + 1] == ch:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            blanked.append(" " * (j - i + 1))
+            i = j + 1
+            continue
+        blanked.append(ch)
+        i += 1
+    flat = "".join(blanked)
+    out: list[str] = []
+    for m in re.finditer(r"\bSELECT\b", flat, re.IGNORECASE):
+        depth = 0
+        k = m.end()
+        start = k
+        while k < n:
+            c = flat[k]
+            if c == "(":
+                depth += 1
+            elif c == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif depth == 0 and re.match(r"\bFROM\b", flat[k:], re.IGNORECASE):
+                break
+            k += 1
+        out.append(flat[start:k])
+    return out
+
+
+def require_table_read(sql: str) -> None:
+    """Reject a query that echoes figures instead of computing them from a table.
+
+    Qwen sealed run, sl-014: asked which store has more stock value, the model called
+    ``SELECT '7-Eleven' AS store, 2727742.23 AS total ... UNION ALL SELECT 'Mighty Mart',
+    3681388.25`` (figures copied from the schema cards into literals, then wrapped in a
+    ``FROM <table> WHERE ...`` the second time round): the "result" only echoed them. A query
+    must (a) contain a ``FROM`` clause and (b) carry no copied figure (a number with two or more
+    integer digits and two or more decimals, or six or more digits) in a SELECT list;
+    thresholds and keys in WHERE are fine.
+    Raises :class:`SqlValidationError` with a repair message.
+    """
+    if not any(k == "word" and v.upper() == "FROM" for k, v in _tokenize_sql(sql)):
+        raise SqlValidationError(
+            "the query must read from one of the spreadsheet tables (a SELECT of literal "
+            "values is not a computation): use FROM <table> with the table's columns"
+        )
+    for lst in _select_list_texts(sql):
+        if _COPIED_FIGURE_RE.search(lst):
+            raise SqlValidationError(
+                "the SELECT list contains a figure copied into the query: compute every "
+                "number from the table columns (SUM/COUNT/AVG over the table), do not type it"
+            )
+
+
 def open_readonly_connection(db_path: Path | str) -> sqlite3.Connection:
     """Open ``db_path`` read-only with ``mode=ro`` and ``PRAGMA query_only = ON``."""
     p = Path(db_path)
