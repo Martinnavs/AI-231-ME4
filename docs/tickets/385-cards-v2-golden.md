@@ -20,3 +20,17 @@ the bottleneck (the real 509-file zip).
 - `DOC_MULTIFILE=1,DOC_LOOP=1` (`out/gate-full-on`, baseline the default run): accuracy 78.5%, right-file 84.6%, right 51 -> 62,
   regressions 0, decoys 0/11, WAR_clean 0.0658, hygiene 0, p50 2.4 s, p95 9.26 s. Gains: gld-003, 005, 006, 007, 010, 012, 014
   (multi-file), 067 (scan), 072 (odt), 085, 086. Weak strata: multi_file_existing 7/14, aggregate 3/6.
+
+## First Gemini run of the full tier (2026-12-04, owner-approved cap $1.10; spent $0.4663, ledger 1.6215)
+`out/gate-full-gemini`: `--answerer gemini --tier all --flags DOC_MULTIFILE=1,DOC_LOOP=1`, 10 s budget, failover off, 76 rows.
+As scored by the gate at the time: accuracy 64.6%, right-file 78.5% (twins), decoys 0/11, WAR_clean 0.1316 (FAIL, cap 0.12),
+p50 2.0 s, p95 6.7 s, 13 rows below the Qwen loop-stack run. Reading the rows:
+- 6 of the "wrong" rows were correct spoken answers the scorer could not read: number words ("four turbines" vs gold "Four",
+  "seven"), and `entity_match` golds that no scorer branch implemented (gld-059/063/071), plus sentence punctuation. Fixed in
+  `ci_gate.py` (commit aae4e71: number words, token-subset for short golds, request error recorded per row); rescoring every
+  past run flips only correct answers (0 right->not-right, 0 decoys newly answered). Rescored: Qwen default 63.1%, Qwen loop
+  stack 81.5%, Gemini loop stack 72.3% (WAR_clean 0.066).
+- Real Gemini-specific gaps: the loop ends `unverified_answer` on gld-005/010/012/014 (Qwen recovers them: Gemini's loop replies
+  fail the verified-quote check, cause unknown), 3 rows end `error` (gld-003/081/083; reason not recorded before commit aae4e71),
+  aggregate wrongs gld-047/082, multi-file wrongs gld-004/008.
+- No Gemini default-config run exists yet, so the paired effect of the loop stack on Gemini is not measured.
