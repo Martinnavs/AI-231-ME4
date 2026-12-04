@@ -10,20 +10,25 @@ Testing policy (owner, 2026-12-03): dev and testing use Qwen as the stand-in for
 
 Rules in force: sealed sets are run once per system version (`eval/multifile/final_set.jsonl` is the only set written blind of all results; rep40 and disjoint60 are soft dev sets now); every accuracy number is quoted with its right-file rate (`scripts/gate_report.py`); free Qwen runs first, paid runs capped (under $1 per experiment unless raised); Qwen at most 2 at once; push only on the owner's word; paid runs: ask first, give the estimate and the `--max-usd` cap.
 
-## 0. Status board (updated 2026-12-03, late afternoon)
+## 0. Status board (updated 2026-12-04)
+
+Golden core gate (Qwen, free; `scripts/ci_gate.py`, 68 active rows): merged stack with `DOC_MULTIFILE=1` was 65.5 to 67.2% (run to run noise: 1 row of 68). With `DOC_LOOP=1` and ticket 384: 52 -> 58 right at a 60 s budget, 0 regressions, decoys 0/10 (`out/gate-384c`). Right-file rate counts format twins since ticket 383 (strict 60.3%, twin-aware 77.6% baseline, 96.5% on the 384 head).
 
 | Ticket | State | Notes |
 |---|---|---|
-| 349, 367 multi-file reader | **merged to `v2/main`** (flag `DOC_MULTIFILE`, default off) | Qwen dev: 12 of 16 answerable right (flag off 2), 0 wrong, decoys 2 of 2, tokens 0.96x the flag-off baseline, p50 3.2 s, max 7.3 s. Gemini promotion P2 pending. Arm B (tool loop) stays a negative record. |
-| 350 provider failover | **merged** | Offline-verified; live test is promotion P3 (about $0.02). Brain not covered. |
-| 360 per-file cards | **merged** (flag `DOC_CARDS_V2`, default off) | Qwen gate passed narrowly; promotion P1 (Gemini cards, about $0.55). |
-| 370 golden gate design (neon) | design done, **fixtures not materialized** (neon's sandbox could not write) | `docs/research/GOLDEN-SET-NEON-2026-12-03.md`. |
-| 372 fixtures builder (Qwen) | running | extras, parse expectations, OCR ground truth, gold_calc, verify_golden. |
-| golden question wave 1 (Sonnet, blind) | 24 rows written | `eval/golden/questions_wave1.jsonl`; verification is ticket 373 (Qwen, running). |
-| golden question wave 2 | waits for 372 | the strata that need the synthetic extras (OCR scans, charts, alt formats, extras aggregates, follow-ups, web, spoken noise). |
-| 371 CI gate runner (agy hydrogen) | running | built offline against the schemas. |
-| 368 intent parser, 366 loop, 357, 353, 355, 356, 359, 361 to 365, 369 | queued | order: 368 then 366; 369 readers independent. |
-| Promotions P1 to P4 | **waiting** | start after the CI gate and the golden fixtures exist (policy section 3). |
+| 349, 367 multi-file reader | **merged** (flag `DOC_MULTIFILE`, default off) | Promotion P2 pending. Arm B stays a negative record. |
+| 350 provider failover | **merged** | Offline-verified; live test is promotion P3 (about $0.02). |
+| 360 per-file cards | **merged** (flag `DOC_CARDS_V2`, default off) | The golden corpus has NO `file_cards_v2` table (`gen_file_cards.py` not run on it); promotion P1 pending. |
+| 352 spoken citation, 359 OCR default on, 369 stdlib readers, 372/373/377/378 golden fixtures, set and verifier | **merged** | Golden set: 93 rows, sealed 11/11 (`eval/golden/MANIFEST.json`). |
+| 371, 374, 379, 380 CI gate runner | **merged** | `docs/CI-GATE.md`. Preflight timeout 30 s; `CI_GATE_BUDGET_S` overrides the per-row budget (production 6 s). |
+| 368 intent parser | **merged** | Rules-only; gates the multi-file path (+4 right, 0 regressions). |
+| 366 bounded agentic loop | **merged** (flag `DOC_LOOP`, default off) | Cascade behind the single pass. 52 vs 49 right, 0 regressions, stop test passed. |
+| 383 twin-aware right-file + numeric-equivalence scoring | **merged** | Strict rate kept beside it. |
+| 384 no-file rows | **merged** | flat tool args, content-aware re-read dedupe, `hours_between`, version-comparison rule. 60 s gate: 52 -> 58, 0 regressions. gld-048 stays negative (needs file cards). |
+| 10 s latency check for 366 + 384 | **open** | p95 criterion not verified: the Qwen endpoint was slow on 2026-12-04 (control run of unchanged `v2/main` also failed at 10 s). Re-run `CI_GATE_BUDGET_S=10` when p50 is back near 2 s. |
+| 381 neon: advanced-RAG repo for right-file | report done | `docs/research/RAG-TECHNIQUES-RIGHTFILE-NEON-2026-12-04.md`; routing v2 alone tested: no gain (47 vs 49, 2 timeouts). Cards v2 need generation first. |
+| 357, 353, 355, 356, 358, 361 to 365 | queued | not started. |
+| Gemini promotions P1 to P4 and the golden core Gemini run | **waiting for owner approval** | golden core estimate $0.53 to $0.76, cap $1.10. |
 
 ## 1. Done since the freeze (all on `v2/main` unless noted)
 
