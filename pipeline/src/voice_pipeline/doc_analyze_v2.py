@@ -357,6 +357,47 @@ _EVERYDAY_COMMON_WORDS: frozenset[str] = frozenset(
     }
 )
 
+# Generic container/place nouns that can never ground or scope an entity by themselves
+# unless paired in a >= 2-token distinctive phrase.
+_GENERIC_ENTITY_WORDS: frozenset[str] = frozenset(
+    {
+        "branch",
+        "branches",
+        "data",
+        "depot",
+        "depots",
+        "file",
+        "files",
+        "inventory",
+        "inventories",
+        "item",
+        "items",
+        "list",
+        "lists",
+        "location",
+        "locations",
+        "outlet",
+        "outlets",
+        "product",
+        "products",
+        "record",
+        "records",
+        "report",
+        "reports",
+        "sheet",
+        "sheets",
+        "shop",
+        "shops",
+        "stock",
+        "store",
+        "stores",
+        "table",
+        "tables",
+        "warehouse",
+        "warehouses",
+    }
+)
+
 # Closed class of device and general-assistant commands that veto Gate 0 before anything else.
 _DEVICE_ASSISTANT_COMMAND_PATTERNS: tuple[str, ...] = (
     r"^\s*(?:please\s+)?turn\s+(?:on|off)\b",
@@ -393,7 +434,7 @@ _EXPLICIT_DOC_CUE_RE = re.compile(
     r"|\bthe\s+(?:workbook|spreadsheet|inventory|curriculum|directory|roster|files?"
     r"|documents?|tables?|sheets?)\b"
     r"|\bboth\s+(?:stores?|clinics?|warehouses?|branches?|locations?|sites?"
-    r"|departments?|files?|tables?|sheets?|workbooks?)\b",
+    r"|shops?|outlets?|markets?|departments?|files?|tables?|sheets?|workbooks?)\b",
     re.IGNORECASE,
 )
 
@@ -487,17 +528,32 @@ _CONTRADICTING_STATUS_RE = re.compile(
     r"\b(?:reorder|low(?:\s+stock)?|out\s+of\s+stock|below)\b", re.IGNORECASE
 )
 _FLAG_STATUS_HEADER_RE = re.compile(
-    r"\b(?:is_?active|active|enabled|disabled|flag)\b|\?\s*$",
+    r"\b(?:is_?active|active|inactive|enabled|disabled|discontinued|flag)\b|\?\s*$",
     re.IGNORECASE,
 )
 _FLAG_BINARY_VALUES: frozenset[str] = frozenset({"yes", "no", "y", "n", "true", "false", "1", "0"})
-_FLAG_ACTIVE_VALUES: frozenset[str] = _FLAG_BINARY_VALUES | frozenset({"active", "inactive"})
+_FLAG_ACTIVE_VALUES: frozenset[str] = _FLAG_BINARY_VALUES | frozenset(
+    {
+        "active",
+        "inactive",
+        "discontinued",
+        "enabled",
+        "disabled",
+        "archived",
+        "retired",
+    }
+)
 _COLLECTIVE_CUE_RE = re.compile(
-    r"\b(?:both|all|every|each)\s+(?:the\s+)?"
+    r"\b(?:both|all|each|every|either|the\s+two)\s+(?:of\s+)?(?:the\s+)?"
     r"(?:stores?|clinics?|warehouses?|branches?|locations?|sites?|depots?"
-    r"|pharmacies|pharmacy|files?|tables?|sheets?|workbooks?|directories"
-    r"|schedules?|curriculums?|curricula|departments?|teams?)\b"
-    r"|\bacross\s+(?:both|all|every)\b",
+    r"|shops?|outlets?|markets?|pharmacies|pharmacy|files?|tables?|sheets?"
+    r"|workbooks?|directories|schedules?|curriculums?|curricula|departments?|teams?)\b"
+    r"|\bacross\s+(?:(?:both|all|each|every|either|the)\s+)?(?:(?:two|2)\s+)?"
+    r"(?:stores?|branches?|clinics?|shops?|sites?|warehouses?|locations?|depots?"
+    r"|outlets?|markets?|files?|tables?|sheets?|workbooks?|departments?|teams?)\b"
+    r"|\bacross\s+(?:both|all|every|each)\b"
+    r"|\bbetween\s+(?:the\s+)?(?:two\s+)?(?:stores?|branches?|clinics?|shops?|sites?"
+    r"|warehouses?|locations?|depots?|outlets?|markets?|files?|tables?|sheets?)\b",
     re.IGNORECASE,
 )
 
@@ -744,7 +800,7 @@ _CATEGORY_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 _ACTIVE_INACTIVE_CUE_RE = re.compile(
-    r"\b(?:active|inactive|enabled|disabled|yes|no|flag)\b",
+    r"\b(?:active|inactive|discontinued|enabled|disabled|flag|status\s+of\s+items?)\b",
     re.IGNORECASE,
 )
 _ROW_COUNT_CUE_RE = re.compile(
@@ -1003,6 +1059,8 @@ def _extract_entity_phrases(text: str) -> tuple[str, ...]:
         a, b = toks[i], toks[i + 1]
         if a in _STOPWORDS or b in _STOPWORDS:
             continue
+        if a in _GENERIC_ENTITY_WORDS and b in _GENERIC_ENTITY_WORDS:
+            continue
         if a.isalpha() and (b.isalpha() or b.isdigit()):
             phrases.append(f"{a} {b}")
     return tuple(dict.fromkeys(phrases))
@@ -1013,7 +1071,7 @@ def _name_match_tokens(name: str, question: str) -> set[str]:
         return set()
     q_norm = _norm_name(question)
     q_padded = f" {q_norm} " if q_norm else ""
-    hits = _domain_tokens(name) & _domain_tokens(question)
+    hits = (_domain_tokens(name) & _domain_tokens(question)) - _GENERIC_ENTITY_WORDS
     for phrase in _extract_entity_phrases(name):
         if q_padded and f" {phrase} " in q_padded:
             hits.add(phrase)
@@ -1383,7 +1441,8 @@ def _match_entity_phrases(question: str, phrases: Sequence[str]) -> list[str]:
 
 
 def _table_query_overlap(entry: TableEntry, q_tokens: set[str], question: str = "") -> list[str]:
-    hits = list(q_tokens & entry.searchable_tokens) if q_tokens else []
+    effective_q = q_tokens - _GENERIC_ENTITY_WORDS
+    hits = list(effective_q & entry.searchable_tokens) if effective_q else []
     if question:
         hits.extend(_match_qualified_values(question, entry.phrase_values, entry.code_values))
         hits.extend(_match_entity_phrases(question, entry.entity_phrases))
@@ -1467,7 +1526,7 @@ def grounded(
         return None
 
     q_tokens = _domain_tokens(q)
-    schema_matches = sorted(q_tokens & catalog.schema_tokens)
+    schema_matches = sorted((q_tokens - _GENERIC_ENTITY_WORDS) & catalog.schema_tokens)
     value_matches = _match_qualified_values(q, catalog.phrase_values, catalog.code_values)
     entity_phrase_matches = _match_entity_phrases(q, catalog.entity_phrases)
     explicit_cue = _EXPLICIT_DOC_CUE_RE.search(q) is not None
@@ -2055,9 +2114,10 @@ def table_rollup(
         counts_map = {str(r[0]): int(r[1]) for r in st_rows if r[0] is not None}
         val_keys = {k.strip().lower() for k in counts_map}
         is_flag_col = bool(val_keys) and (
-            val_keys <= _FLAG_BINARY_VALUES
+            val_keys <= _FLAG_ACTIVE_VALUES
             or (
-                _FLAG_STATUS_HEADER_RE.search(label) is not None and val_keys <= _FLAG_ACTIVE_VALUES
+                _FLAG_STATUS_HEADER_RE.search(label) is not None
+                and not any(_CONTRADICTING_STATUS_RE.search(k) for k in val_keys)
             )
         )
         if is_flag_col and question.strip() and not _ACTIVE_INACTIVE_CUE_RE.search(question):
@@ -2202,13 +2262,19 @@ def _res_matches_question(res: PrimitiveResult, question: str) -> bool:
         return True
     q_toks = _domain_tokens(question)
     if not q_toks:
-        return _EXPLICIT_DOC_CUE_RE.search(question) is not None
+        return (
+            _EXPLICIT_DOC_CUE_RE.search(question) is not None
+            or _COLLECTIVE_CUE_RE.search(question) is not None
+        )
     res_toks = (
         _domain_tokens(res.sheet)
         | _domain_tokens(file_stem)
         | _domain_tokens(res.table_name.replace("_", " "))
     )
-    return bool(q_toks & res_toks)
+    return bool(q_toks & res_toks) or (
+        _EXPLICIT_DOC_CUE_RE.search(question) is not None
+        or _COLLECTIVE_CUE_RE.search(question) is not None
+    )
 
 
 def _fact_matches_question(
@@ -2306,13 +2372,27 @@ def _fact_matches_question(
     return True, strength
 
 
+def _plan_priority(fact: Fact) -> int:
+    mag = fact.magnitude if fact.magnitude is not None else 0.0
+    if fact.kind in ("threshold", "zero_stock"):
+        return 5 if mag > 0 else 2
+    if fact.kind == "date_windows":
+        return 4 if mag > 0 else 2
+    if fact.kind == "urgent_dates":
+        return 3
+    if fact.kind == "status_rollup":
+        return 1
+    return 0
+
+
 def _rank_facts(
     primitive_results: Sequence[PrimitiveResult],
     question: str,
     *,
     route_class: str | None = None,
 ) -> list[tuple[PrimitiveResult, Fact]]:
-    items: list[tuple[float, float, float, str, PrimitiveResult, Fact]] = []
+    is_plan = (route_class == "plan") or (_PLAN_CUE_RE.search(question or "") is not None)
+    items: list[tuple[int, float, float, float, str, PrimitiveResult, Fact]] = []
     for res in primitive_results:
         for fact in res.facts:
             eligible, overlap_strength = _fact_matches_question(
@@ -2325,9 +2405,12 @@ def _rank_facts(
                 if fact.magnitude is not None
                 else max((abs(n) for n in fact.numbers), default=0.0)
             )
-            items.append((-overlap_strength, -magnitude, -fact.relevance, fact.text, res, fact))
-    items.sort(key=lambda t: (t[0], t[1], t[2], t[3]))
-    return [(res, fact) for _, _, _, _, res, fact in items]
+            plan_tier = _plan_priority(fact) if is_plan else 0
+            items.append(
+                (-plan_tier, -overlap_strength, -magnitude, -fact.relevance, fact.text, res, fact)
+            )
+    items.sort(key=lambda t: (t[0], t[1], t[2], t[3], t[4]))
+    return [(res, fact) for _, _, _, _, _, res, fact in items]
 
 
 def _truncate_words(text: str, budget_words: int) -> str:
@@ -2340,31 +2423,89 @@ def _truncate_words(text: str, budget_words: int) -> str:
     return trimmed
 
 
+def _compact_fact_clause(clause: str, max_list_items: int) -> str:
+    if ": " not in clause:
+        return clause
+    head, tail = clause.split(": ", 1)
+    if "," not in tail:
+        return clause
+    if max_list_items <= 0:
+        return head
+    parts = [p.strip() for p in tail.split(",") if p.strip()]
+    if len(parts) <= max_list_items:
+        return clause
+    return f"{head}: {', '.join(parts[:max_list_items])}"
+
+
+def _pick_headline_pairs(
+    ranked: Sequence[tuple[PrimitiveResult, Fact]],
+) -> list[tuple[PrimitiveResult, Fact]]:
+    if not ranked:
+        return []
+    distinct_tables: list[str] = []
+    per_table_first: list[tuple[PrimitiveResult, Fact]] = []
+    seen: set[str] = set()
+    for res, fact in ranked:
+        if res.table_name not in seen:
+            seen.add(res.table_name)
+            distinct_tables.append(res.table_name)
+            per_table_first.append((res, fact))
+            if len(per_table_first) >= 3:
+                break
+    if len(distinct_tables) <= 1:
+        return list(ranked[:3])
+    chosen = list(per_table_first)
+    for pair in ranked:
+        if pair not in chosen:
+            chosen.append(pair)
+            if len(chosen) >= 3:
+                break
+    return chosen
+
+
 def _build_headline_from_facts(
     ranked: Sequence[tuple[PrimitiveResult, Fact]],
     budget_words: int = 45,
 ) -> str:
     if not ranked:
         return ""
-    lead_res = ranked[0][0]
+    selected = _pick_headline_pairs(ranked)
+    distinct_table_count = len({res.table_name for res, _ in selected})
+    lead_res = selected[0][0]
     lead_label = _result_label(lead_res)
     prefix = f"From your files, in {lead_label}: "
-    chosen_clauses: list[str] = []
-    for res, fact in ranked[:3]:
-        clause = fact.text.strip().rstrip(".")
-        res_label = _result_label(res)
-        if res_label != lead_label and not clause.startswith(res_label):
-            clause = f"in {res_label}, {clause}"
-        cand = prefix + "; ".join([*chosen_clauses, clause]) + "."
-        if len(cand.split()) <= budget_words:
-            chosen_clauses.append(clause)
-        elif not chosen_clauses:
-            return _truncate_words(cand, budget_words)
-        else:
-            break
-    if not chosen_clauses:
-        return _truncate_words(prefix + ranked[0][1].text.strip(), budget_words)
-    return prefix + "; ".join(chosen_clauses) + "."
+
+    def _assemble(pairs: Sequence[tuple[PrimitiveResult, Fact]], list_cap: int | None) -> str:
+        chosen_clauses: list[str] = []
+        for res, fact in pairs:
+            clause = fact.text.strip().rstrip(".")
+            if list_cap is not None and fact.kind in (
+                "threshold",
+                "zero_stock",
+                "urgent_dates",
+                "group_rollup",
+            ):
+                clause = _compact_fact_clause(clause, list_cap)
+            res_label = _result_label(res)
+            if res_label != lead_label and not clause.startswith(res_label):
+                clause = f"in {res_label}, {clause}"
+            cand = prefix + "; ".join([*chosen_clauses, clause]) + "."
+            if len(cand.split()) <= budget_words:
+                chosen_clauses.append(clause)
+            elif not chosen_clauses:
+                return _truncate_words(cand, budget_words)
+            else:
+                break
+        if not chosen_clauses:
+            return _truncate_words(prefix + pairs[0][1].text.strip(), budget_words)
+        return prefix + "; ".join(chosen_clauses) + "."
+
+    if distinct_table_count > 1:
+        for list_cap in (None, 2, 1, 0):
+            headline = _assemble(selected, list_cap)
+            if _result_label(selected[1][0]) in headline:
+                return headline
+    return _assemble(selected, None)
 
 
 def render(
@@ -2535,7 +2676,10 @@ def _has_question_overlap(
         if _name_match_tokens(res.sheet, question) or _name_match_tokens(file_stem, question):
             return True
     if not q_tokens:
-        return _EXPLICIT_DOC_CUE_RE.search(question) is not None
+        return (
+            _EXPLICIT_DOC_CUE_RE.search(question) is not None
+            or _COLLECTIVE_CUE_RE.search(question) is not None
+        )
     for res in primitive_results:
         res_toks: set[str] = set()
         res_toks.update(_domain_tokens(res.sheet))
@@ -2675,6 +2819,27 @@ def _is_rollup_capable(entry: TableEntry) -> bool:
     return any(r in entry.roles for r in _ROLLUP_CAPABLE_ROLES)
 
 
+def _select_target_tables(
+    ranked_matching: Sequence[TableEntry], *, max_tables: int = 4
+) -> list[TableEntry]:
+    """Pick top matching tables, ensuring distinct files are represented first."""
+    chosen: list[TableEntry] = []
+    seen_files: set[str] = set()
+    for entry in ranked_matching:
+        fkey = entry.file or entry.table_name
+        if fkey not in seen_files:
+            chosen.append(entry)
+            seen_files.add(fkey)
+            if len(chosen) >= max_tables:
+                return chosen
+    for entry in ranked_matching:
+        if entry not in chosen:
+            chosen.append(entry)
+            if len(chosen) >= max_tables:
+                break
+    return chosen
+
+
 def analyze(
     question: str,
     *,
@@ -2734,13 +2899,17 @@ def analyze(
 
     q_tokens = _domain_tokens(question)
     matching = [t for t in ranked if _table_query_overlap(t, q_tokens, question)]
+    if route_class == "plan":
+        rollup_matching = [t for t in matching if _is_rollup_capable(t)]
+        if rollup_matching:
+            matching = rollup_matching
     if matching:
-        targets = matching[:2]
+        targets = _select_target_tables(matching, max_tables=4)
     else:
         capable = [t for t in ranked if _is_rollup_capable(t)]
         if not capable:
             return None
-        targets = capable[:1]
+        targets = capable[:4] if _COLLECTIVE_CUE_RE.search(question) else capable[:1]
 
     if route_class == "plan" and not any(_is_rollup_capable(t) for t in targets):
         return None
