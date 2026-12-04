@@ -7174,9 +7174,7 @@ def _unresolved_named_entity(question: str, catalog: Catalog) -> bool:
         if words and words[0].casefold() in _UNRES_STOP:
             span = " ".join(words[1:])
         if span and not in_phrases(span):
-            head = _norm_name(span).split()[0] if _norm_name(span) else ""
-            if head and head in universe:
-                return True
+            return True  # a product/spec the data does not hold, whether or not its head word is
     for m in _UNRES_CODE_RE.finditer(q):
         if not in_phrases(m.group(0)):
             return True
@@ -7195,6 +7193,48 @@ def _unresolved_named_entity(question: str, catalog: Catalog) -> bool:
         if any(t not in universe for t in toks if t.isalpha() and len(t) >= 3):
             return True
     return False
+
+
+_AGG_ASK_RE = re.compile(
+    r"\b(?:how\s+many|how\s+much|total|sum\s+of|average|avg|mean|count\s+of|number\s+of)\s+"
+    r"(?P<x>[^?.,;:]+)",
+    re.IGNORECASE,
+)
+_AGG_X_STOP_TEXT = (
+    "item items record records entry entries thing things number count total all any each "
+    "every current currently today now do does did have has had are is was were be been of in "
+    "on at for from to by with as per the a an and or that which who whom whose this these "
+    "those january february march april may june july august september october november "
+    "december monday tuesday wednesday thursday friday saturday sunday start starting begin "
+    "beginning end ending since until before after during within next last past coming "
+    "upcoming still yet already"
+)
+_AGG_X_STOP = frozenset(_AGG_X_STOP_TEXT.split())
+_AGG_X_MAX_WORDS = 7
+
+
+def _aggregate_metric_covered(question: str, evidence_text: str) -> bool:
+    """True unless the question asks for an aggregate ("how many X", "total X") whose subject X
+    is mostly absent from the facts V2 would speak.
+
+    A bare aggregate request is the SQL lane's job. V2 may answer it after a miss only when the
+    words naming what is being counted or summed appear in the facts (table, column, group or
+    entity names); otherwise it would answer a different question with a verified-looking fact.
+    At least half of the subject's content stems must be covered."""
+    m = _AGG_ASK_RE.search(question or "")
+    if m is None:
+        return True
+    words = m.group("x").split()[:_AGG_X_MAX_WORDS]
+    subject = [
+        w
+        for w in _norm_name(" ".join(words)).split()
+        if w not in _STOPWORDS and w not in _AGG_X_STOP and not w.isdigit()
+    ]
+    if not subject:
+        return True
+    ev_stems = _content_stems(evidence_text)
+    covered = sum(1 for w in subject if any(v in ev_stems for v in _stem_variants(w)))
+    return covered / len(subject) >= 0.5
 
 
 def analyze(
@@ -7463,4 +7503,14 @@ def analyze(
     verified = verify(rendered, primitive_results, question, route_class=route_class)
     if not verified.accepted:
         return None
+    if route_class in ("rollup", "plan") and not is_open_ended(question):
+        evidence = " ".join(
+            [
+                str(rendered.headline or ""),
+                *[str(x) for x in rendered.sections],
+                *[str(x) for x in rendered.fact_entities],
+            ]
+        )
+        if not _aggregate_metric_covered(question, evidence):
+            return None
     return verified.as_doc_result()

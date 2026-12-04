@@ -47,3 +47,27 @@ def test_plain_questions_and_file_names_are_resolved() -> None:
         "Where do these files disagree or look suspicious?",
     ):
         assert not v2._unresolved_named_entity(q, cat), q
+
+
+def test_aggregate_subject_must_be_covered_by_the_facts() -> None:
+    ev = "Orchard Employees: Status counts: Active (11), On leave (1)."
+    # the subject (fine accrued / approved annual-leave days) is not in the facts
+    assert not v2._aggregate_metric_covered(
+        "What is the total fine accrued on the loans that are overdue?", ev
+    )
+    assert not v2._aggregate_metric_covered(
+        "How many approved annual-leave days do Finance employees have?", ev
+    )
+    # the subject is covered
+    assert v2._aggregate_metric_covered("How many employees are on leave?", ev)
+    ev2 = "Mighty Mart: Expiry Date as of 2026-12-04: 0 past due, 281 within 7 days."
+    assert v2._aggregate_metric_covered(
+        "How many Mighty Mart products expire within the next week?", ev2
+    )
+    # not an aggregate ask: never blocked here
+    assert v2._aggregate_metric_covered("Which store has more money tied up in stock?", ev2)
+
+
+def test_unknown_product_spec_is_unresolved_even_when_its_head_word_is_unknown() -> None:
+    cat = _catalog()
+    assert v2._unresolved_named_entity("What is the price of the Warfarin 5 mg tablet?", cat)
