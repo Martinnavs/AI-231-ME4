@@ -2415,6 +2415,72 @@ def _file_matches_gold(
     return any(_file_stem(c) in gold_stems for c in cited)
 
 
+def make_openrouter_web(
+    model: str,
+    today: str,
+    *,
+    post: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    max_calls: int = 6,
+) -> Callable[[str], Awaitable[str | None]]:
+    """Gate-only web seam: one OpenRouter chat call in web-search mode (``<model>:online``).
+
+    Used with ``CI_GATE_WEB_OR_MODEL`` so web rows can be measured with a cheap model. The call
+    count is hard-capped (``max_calls``; each search costs about USD 0.02 of plugin fees), the
+    key is read in-process and never printed, any failure returns None (an honest miss).
+    """
+    state = {"calls": 0}
+
+    def _default_post(payload: dict[str, Any]) -> dict[str, Any]:
+        bb = load_baselines_mod()
+        req = urllib.request.Request(
+            bb.OPENROUTER_URL,
+            data=json.dumps(payload).encode(),
+            headers={
+                "Authorization": f"Bearer {bb.read_openrouter_key()}",
+                "Content-Type": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.load(resp)
+
+    do_post = post or _default_post
+    system = (
+        f"Today is {today}. Search the web and answer in at most 150 words with specific facts, "
+        "dates and the names of your sources. If you cannot verify something, say so. "
+        "Do not guess."
+    )
+
+    async def _web(question: str) -> str | None:
+        if state["calls"] >= max_calls:
+            return None
+        state["calls"] += 1
+        payload = {
+            "model": f"{model}:online",
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": question},
+            ],
+            "max_tokens": 700,
+        }
+        try:
+            data = await asyncio.to_thread(do_post, payload)
+            msg = data["choices"][0]["message"]
+            text = str(msg.get("content") or "").strip()
+        except Exception:  # noqa: BLE001 - an honest miss, never a guess
+            return None
+        if not text:
+            return None
+        hosts: list[str] = []
+        for ann in msg.get("annotations") or []:
+            url = str((ann.get("url_citation") or {}).get("url") or "")
+            host = url.split("//")[-1].split("/")[0]
+            if host and host not in hosts:
+                hosts.append(host)
+        return text + (f" Sources: {', '.join(hosts[:4])}." if hosts else "")
+
+    return _web
+
+
 def _is_web_row(row: Mapping[str, Any]) -> bool:
     if str(row.get("stratum") or "") in WEB_STRATA:
         return True
@@ -3164,8 +3230,14 @@ def run_questions_stage(
     pending_359c: list[dict[str, str]] = []
     active_rows: list[dict[str, Any]] = []
 
+    if web is None and os.environ.get("CI_GATE_WEB_OR_MODEL", "").strip():
+        web = make_openrouter_web(
+            os.environ["CI_GATE_WEB_OR_MODEL"].strip(),
+            today or "",
+            max_calls=int(os.environ.get("CI_GATE_WEB_MAX_CALLS", "6")),
+        )
     for r in tier_rows:
-        if _is_web_row(r):
+        if _is_web_row(r) and web is None:
             skipped_web.append(
                 {"id": r["id"], "stratum": r["stratum"], "reason": "web/deep-research out of scope"}
             )
