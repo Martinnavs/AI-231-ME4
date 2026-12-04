@@ -1504,12 +1504,18 @@ def _marker_bridges_to_box(
         if _dist_bbox_to_bbox(m_bbox, bbox) > marker_box_tol:
             continue
         mcx, mcy = _bbox_center(m_bbox)
-        if vert_align and (bl - 2.0 <= mcx <= br + 2.0):
-            if (py > bt and mcy >= bt - 2.0) or (py < bb and mcy <= bb + 2.0):
-                return True
-        if horiz_align and (bb - 2.0 <= mcy <= bt + 2.0):
-            if (px < bl and mcx <= bl + 2.0) or (px > br and mcx >= br - 2.0):
-                return True
+        if (
+            vert_align
+            and (bl - 2.0 <= mcx <= br + 2.0)
+            and ((py > bt and mcy >= bt - 2.0) or (py < bb and mcy <= bb + 2.0))
+        ):
+            return True
+        if (
+            horiz_align
+            and (bb - 2.0 <= mcy <= bt + 2.0)
+            and ((px < bl and mcx <= bl + 2.0) or (px > br and mcx >= br - 2.0))
+        ):
+            return True
     return False
 
 
@@ -1535,12 +1541,12 @@ def _snap_endpoint_stub_or_marker(
         dist = _dist_point_to_rect_boundary(pt, bbox)
         if dist <= snap_tolerance or dist > stub_tol:
             continue
-        if _stub_points_at_box(pt, end_seg, bbox) or _marker_bridges_to_box(
-            pt, bbox, markers, snap_tolerance
-        ):
-            if dist < best_dist:
-                best_dist = dist
-                best_idx = idx
+        if (
+            _stub_points_at_box(pt, end_seg, bbox)
+            or _marker_bridges_to_box(pt, bbox, markers, snap_tolerance)
+        ) and dist < best_dist:
+            best_dist = dist
+            best_idx = idx
     return best_idx, best_dist
 
 
