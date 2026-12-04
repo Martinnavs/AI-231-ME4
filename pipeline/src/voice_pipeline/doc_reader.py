@@ -1852,32 +1852,45 @@ async def read_documents(
         # the retrieval consumed the whole turn budget before the model call could fit:
         # an honest miss, no model call
         return DocResult("timeout", sources=sources, calls=0)
-    try:
-        raw = await asyncio.wait_for(
-            request(
-                system,
-                content,
-                schema,
-                thinking=thinking,
-                max_output_tokens=(
-                    READER_MAX_OUTPUT_TOKENS_CALC
-                    if thinking == READER_THINKING_CALC
-                    else READER_MAX_OUTPUT_TOKENS
+    # DOC_READER_RETRY=1 (2026-12-04, Gemini baseline: 4 of 31 rows ended as a lane "error" at
+    # step 0 - a request failure or a reply that is not JSON): ONE more attempt when the budget
+    # still has room. Flag off = a single attempt, byte-identical to before.
+    attempts = 2 if os.environ.get("DOC_READER_RETRY", "").strip() == "1" else 1
+    reply: dict[str, Any] = {}
+    calls = 0
+    for attempt in range(attempts):
+        calls = attempt + 1
+        try:
+            raw = await asyncio.wait_for(
+                request(
+                    system,
+                    content,
+                    schema,
+                    thinking=thinking,
+                    max_output_tokens=(
+                        READER_MAX_OUTPUT_TOKENS_CALC
+                        if thinking == READER_THINKING_CALC
+                        else READER_MAX_OUTPUT_TOKENS
+                    ),
                 ),
-            ),
-            timeout=remaining,
-        )
-    except TimeoutError:
-        return DocResult("timeout", sources=sources, calls=1)
-    except Exception:
-        return DocResult("error", sources=sources, calls=1)
-
-    try:
-        reply = json.loads(raw)
-        if not isinstance(reply, dict):
-            raise ValueError
-    except (json.JSONDecodeError, ValueError):
-        return DocResult("error", sources=sources, calls=1)
+                timeout=remaining,
+            )
+        except TimeoutError:
+            return DocResult("timeout", sources=sources, calls=calls)
+        except Exception:
+            raw = None
+        parsed: Any = None
+        if raw is not None:
+            try:
+                parsed = json.loads(raw)
+            except (json.JSONDecodeError, ValueError, TypeError):
+                parsed = None
+        if isinstance(parsed, dict):
+            reply = parsed
+            break
+        remaining = budget_s - (time.monotonic() - started)
+        if attempt + 1 >= attempts or remaining < 3.0:
+            return DocResult("error", sources=sources, calls=calls)
 
     if multifile:
         # ticket 349 (arm A): the per-file verification (every quote verbatim in its
@@ -1893,7 +1906,7 @@ async def read_documents(
             card=card,
             now=now,
             sources=sources,
-            calls=1,
+            calls=calls,
         )
 
     status = reply.get("status")
@@ -1915,9 +1928,9 @@ async def read_documents(
         # fall-through DocResult("web") stands for the caller's own web fallback/miss
         # path (the document part rides along for the logs).
         if not web_q:
-            return DocResult("none", sources=sources, calls=1)
+            return DocResult("none", sources=sources, calls=calls)
         if file_ and not _file_known(file_, file_names):
-            return DocResult("none", sources=sources, calls=1)
+            return DocResult("none", sources=sources, calls=calls)
         if web is None:
             return DocResult(
                 "web",
@@ -1927,7 +1940,7 @@ async def read_documents(
                 web_question=web_q,
                 calc=calc_expr,
                 sources=sources,
-                calls=1,
+                calls=calls,
                 cited_pages=pages,
                 quote_found=_quote_found(quote, document),
                 quote_files=[file_] if file_ else [],
@@ -1955,9 +1968,15 @@ async def read_documents(
         if has_temporal_cue(question) and year:
             head, _, tail = spoken.partition(": ")
             spoken = f"{head} ({year}): {tail}"
+        # ticket 405: the model call above may have consumed most of the budget, so the
+        # `remaining` computed before it is stale - recompute it right before the web call
+        # (one turn must not run ~2x budget_s); below 1.5 s the web call cannot fit, so
+        # skip it and fall through to the honest hedge below
+        remaining = budget_s - (time.monotonic() - started)
         web_text = None
-        with contextlib.suppress(TimeoutError, Exception):
-            web_text = await asyncio.wait_for(web(web_q), timeout=remaining)
+        if remaining >= 1.5:
+            with contextlib.suppress(TimeoutError, Exception):
+                web_text = await asyncio.wait_for(web(web_q), timeout=remaining)
         if web_text:
             spoken = f"{spoken}. {web_text}".strip() if answer.strip() else web_text
             return DocResult(
@@ -1970,7 +1989,7 @@ async def read_documents(
                 web_text=web_text,
                 calc=calc_expr,
                 sources=sources,
-                calls=1,
+                calls=calls,
                 source_year=year,
                 date_min=date_min,
                 date_max=date_max,
@@ -1990,7 +2009,7 @@ async def read_documents(
             web_question=web_q,
             calc=calc_expr,
             sources=sources,
-            calls=1,
+            calls=calls,
             source_year=year,
             date_min=date_min,
             date_max=date_max,
@@ -2002,11 +2021,11 @@ async def read_documents(
     if status != "answer" or not answer:
         # "none" (or an "answer" with no answer text): the documents do not state it -
         # exactly the lane's honest miss, so the web fallback runs unchanged
-        return DocResult("none", sources=sources, calls=1)
+        return DocResult("none", sources=sources, calls=calls)
 
     if not _file_known(file_, file_names):
         # the answer is attributed to a file the corpus does not have
-        return DocResult("none", sources=sources, calls=1)
+        return DocResult("none", sources=sources, calls=calls)
 
     # ticket 281 (L1B): the wrong-answer guards - evidence presence and verified
     # arithmetic, never answer formatting. A veto is an honest miss, so the web
@@ -2023,7 +2042,7 @@ async def read_documents(
         return DocResult(
             "none",
             sources=sources,
-            calls=1,
+            calls=calls,
             rejected={"check": veto},
             quotes=[quote] if quote else [],
             quote_found=_quote_found(quote, document),
@@ -2061,7 +2080,7 @@ async def read_documents(
         quotes=[quote] if quote else [],
         calc=calc_expr,
         sources=sources,
-        calls=1,
+        calls=calls,
         source_year=year,
         date_min=date_min,
         date_max=date_max,

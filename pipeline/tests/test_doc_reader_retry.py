@@ -1,0 +1,92 @@
+"""DOC_READER_RETRY: one more reader attempt after a request failure or a non-JSON reply."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from voice_pipeline.doc_reader import read_documents
+
+NOW = datetime(2026, 11, 28, 12, 0, tzinfo=ZoneInfo("Asia/Manila"))
+FILE = "gsa/fy2026_per_diem.md"
+OK = json.dumps(
+    {
+        "status": "answer",
+        "answer": "342 dollars",
+        "quote": "New York City; $342 per night",
+        "file": FILE,
+    }
+)
+
+
+async def _context(_q: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "source": FILE,
+            "id": f"{FILE}#whole",
+            "section": "",
+            "page": None,
+            "file_date": "2025-10-01",
+            "text": "City; Lodging\nNew York City; $342 per night",
+            "score": 0.0,
+            "coverage": 0.0,
+            "part": "whole",
+        }
+    ]
+
+
+def _flaky(replies: list[Any]) -> Any:
+    calls = {"n": 0}
+
+    async def request(*_a: Any, **_k: Any) -> str:
+        r = replies[min(calls["n"], len(replies) - 1)]
+        calls["n"] += 1
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    request.calls = calls  # type: ignore[attr-defined]
+    return request
+
+
+async def _go(request: Any) -> Any:
+    return await read_documents(
+        "What is the New York per diem?",
+        context=_context,
+        request=request,
+        file_names=[FILE],
+        card=None,
+        now=NOW,
+        budget_s=15.0,
+    )
+
+
+@pytest.mark.asyncio
+async def test_flag_off_single_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DOC_READER_RETRY", raising=False)
+    req = _flaky([RuntimeError("boom"), OK])
+    res = await _go(req)
+    assert res.status == "error"
+    assert req.calls["n"] == 1
+
+
+@pytest.mark.asyncio
+async def test_flag_on_retries_once_after_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOC_READER_RETRY", "1")
+    req = _flaky([RuntimeError("boom"), OK])
+    res = await _go(req)
+    assert res.status != "error"
+    assert req.calls["n"] == 2
+
+
+@pytest.mark.asyncio
+async def test_flag_on_gives_up_after_two_bad_replies(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOC_READER_RETRY", "1")
+    req = _flaky(["{not json", "still {not json"])
+    res = await _go(req)
+    assert res.status == "error"
+    assert req.calls["n"] == 2

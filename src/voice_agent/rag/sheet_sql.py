@@ -1076,6 +1076,12 @@ def open_readonly_connection(db_path: Path | str) -> sqlite3.Connection:
         raise FileNotFoundError(f"sheets database not found: {p}")
     conn = sqlite3.connect(f"{p.as_uri()}?mode=ro", uri=True)
     conn.execute("PRAGMA query_only = ON")
+    # SQLite quietly treats a double-quoted name that is NOT a column as a string literal, so
+    # WHERE "Total Qty" = 0 (the original header instead of total_qty) compares two constants
+    # and returns a confident wrong 0 (Gemini sealed run, sl-007). With DQS off the same
+    # query raises "no such column" and the loop's one repair turn sees the real names.
+    with contextlib.suppress(AttributeError, sqlite3.Error):
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)
     return conn
 
 

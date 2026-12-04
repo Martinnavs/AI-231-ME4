@@ -387,3 +387,16 @@ def test_ingest_hook_flag_and_main_corpus_db_unchanged(
     assert zip_sdb.is_file()
     res = sheet_sql.run_readonly_sql(zip_sdb, "SELECT SUM(stock_value_php) FROM t_store__inventory")
     assert res.rows == [(210.0,)]
+
+
+def test_double_quoted_unknown_name_is_an_error_not_a_string_literal(tmp_path: Path) -> None:
+    db = tmp_path / "x.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE t (total_qty INTEGER)")
+    conn.executemany("INSERT INTO t VALUES (?)", [(0,), (3,), (0,)])
+    conn.commit()
+    conn.close()
+    ro = sheet_sql.open_readonly_connection(db)
+    assert ro.execute("SELECT count(*) FROM t WHERE total_qty = 0").fetchall() == [(2,)]
+    with pytest.raises(sqlite3.OperationalError):
+        ro.execute('SELECT count(*) FROM t WHERE "Total Qty" = 0').fetchall()
