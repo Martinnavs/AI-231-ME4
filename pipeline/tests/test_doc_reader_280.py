@@ -864,10 +864,10 @@ async def test_ask_docs_wholedoc_calls_read_documents(tmp_path: Path, monkeypatc
     assert tools == ["doc_context"]
 
 
-def test_wholedoc_reader_budget_is_ten_seconds_general_path_keeps_six() -> None:
+def test_wholedoc_reader_budget_is_fifteen_seconds_general_path_keeps_six() -> None:
     import voice_pipeline.agent_server as agent_server_mod
 
-    # owner decision 2026-12-04: the wholedoc reader and the DOC_LOOP cascade get 10 s
+    # owner decision 2026-12-04: the wholedoc reader and the DOC_LOOP cascade get 15 s
     # (accuracy over the 6 s ceiling); the general-answer path keeps DOCS_TURN_BUDGET_S
-    assert agent_server_mod.DOCS_READER_BUDGET_S == 10.0
+    assert agent_server_mod.DOCS_READER_BUDGET_S == 15.0
     assert agent_server_mod.DOCS_TURN_BUDGET_S == 6.0

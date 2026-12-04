@@ -155,11 +155,12 @@ NOTICE_POLL_S = 0.25  # how often the notices file is read while a client listen
 DOCS_WARMUP_QUERY = "warm up"
 DOCS_WARMUP_TIMEOUT_S = 90.0
 DOCS_TURN_BUDGET_S = 6.0
-# The wholedoc reader + the DOC_LOOP cascade get their own, longer budget (owner decision
-# 2026-12-04: accuracy is valued over the 6 s ceiling). Golden core, Qwen, loop stack: 6 s
-# -> 44/65 right with 14 timeouts, 10 s -> 53-54/65 right with 2-4 timeouts. The general
-# answer path keeps DOCS_TURN_BUDGET_S. $DOCS_READER_BUDGET_S overrides.
-DOCS_READER_BUDGET_S = float(os.environ.get("DOCS_READER_BUDGET_S", "10.0"))
+# The wholedoc reader + the DOC_LOOP cascade get their own, longer budget (owner decisions
+# 2026-12-04: accuracy is valued over the 6 s ceiling; 15 s is the maximum for a hard
+# question). Golden full tier, local Qwen, loop stack + bridge: 6 s -> 44/65 right, 10 s -> 53,
+# 12 s -> 55, 15 s -> 59 (median turn stays ~2.5 s: only hard rows use the extra time). The
+# general answer path keeps DOCS_TURN_BUDGET_S. $DOCS_READER_BUDGET_S overrides.
+DOCS_READER_BUDGET_S = float(os.environ.get("DOCS_READER_BUDGET_S", "15.0"))
 # The document lane (ticket 280): "legacy" (the checked ask_documents path - the production
 # default) or "wholedoc" (the whole-file single-call reader, doc_reader.py). Read from the
 # $DOC_LANE env var at import; the CLI --doc-lane switch overrides it in main(). Anything
