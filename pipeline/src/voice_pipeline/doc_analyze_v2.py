@@ -6060,6 +6060,32 @@ def _build_compare_headline(
     return " ".join(sentences)
 
 
+_GRAPH_CHAIN_PATH_RE = re.compile(
+    r"^(?P<lead>.*?\bchain is \d+ courses?)\s*:\s*(?P<path>.+)$", re.I | re.S
+)
+
+
+def _graph_headline_clause(kind: str, clause: str) -> str:
+    """Shorten graph facts so several asks fit one spoken headline (details stay in sections)."""
+    if kind == "graph_group_load":
+        return clause.split("; group totals", 1)[0].strip()
+    if kind == "graph_bottlenecks":
+        head, sep, rest = clause.partition(":")
+        if sep:
+            items = [i.strip() for i in re.split(r"\),\s*", rest) if i.strip()]
+            if len(items) > 1:
+                first = items[0].rstrip(")") + ")"
+                return f"{head}:{' ' if not first.startswith(' ') else ''}{first}"
+        return clause
+    if kind == "graph_longest_chain":
+        m = _GRAPH_CHAIN_PATH_RE.match(clause)
+        if m:
+            nodes = [n.strip() for n in re.split(r"\s*->\s*", m.group("path")) if n.strip()]
+            if len(nodes) >= 2:
+                return f"{m.group('lead')}, {nodes[0]} to {nodes[-1]}"
+    return clause
+
+
 def _build_headline_from_facts(
     ranked: Sequence[tuple[PrimitiveResult, Fact]],
     budget_words: int = 45,
@@ -6081,7 +6107,7 @@ def _build_headline_from_facts(
     selected = _pick_headline_pairs(ranked, question=question, display_labels=display_labels)
     lead_res, lead_fact = selected[0]
     lead_label = _fact_label(lead_res, lead_fact, display_labels=display_labels, question=question)
-    lead_clause = lead_fact.text.strip().rstrip(".")
+    lead_clause = _graph_headline_clause(lead_fact.kind, lead_fact.text.strip().rstrip("."))
     multi_file_lead = len(lead_fact.covered_files) > 1 or lead_clause.startswith(lead_label)
     prefix = "From your files, " if multi_file_lead else f"From your files, in {lead_label}: "
 
@@ -6113,7 +6139,7 @@ def _build_headline_from_facts(
     ) -> str:
         chosen_clauses: list[str] = []
         for idx, (res, fact) in enumerate(pairs):
-            clause = fact.text.strip().rstrip(".")
+            clause = _graph_headline_clause(fact.kind, fact.text.strip().rstrip("."))
             if list_cap is not None and fact.kind in (
                 "threshold",
                 "zero_stock",
