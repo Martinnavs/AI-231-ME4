@@ -3228,6 +3228,7 @@ def run_questions_stage(
     # pipeline's own env gate says the same); default off = unchanged path.
     doc_bridge = _flag_on(flags, "DOC_BRIDGE_HOP") and doc_loop
     doc_analyze_v2 = _flag_on(flags, "DOC_ANALYZE_V2")
+    doc_conflict = _flag_on(flags, "DOC_CONFLICT")
     doc_sql_dedup = _flag_on(flags, "DOC_LOOP_SQL_DEDUP")
     index_to_close: Any = None
     if ask_fn is None:
@@ -3289,6 +3290,7 @@ def run_questions_stage(
                 doc_bridge=doc_bridge,
                 web=web,
                 doc_analyze_v2=doc_analyze_v2,
+                doc_conflict=doc_conflict,
                 doc_sql_dedup=doc_sql_dedup,
             )
             index_to_close = guard.pop("_index", None)

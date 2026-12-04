@@ -1882,6 +1882,7 @@ async def read_documents(
     diagram_edges: Sequence[str] | None = None,
     doc_analyze: bool | None = None,
     doc_analyze_v2: bool | None = None,
+    doc_conflict: bool | None = None,
 ) -> DocResult:
     """One turn's whole-file answer (ticket 280, DOC_LANE="wholedoc").
 
@@ -2006,7 +2007,7 @@ async def read_documents(
     if resolved_db is not None and normal_res.status in ("accepted", "none"):
         from voice_pipeline import doc_conflict as _doc_conflict
 
-        if _doc_conflict.conflict_enabled():
+        if _doc_conflict.conflict_enabled() if doc_conflict is None else bool(doc_conflict):
             conflicts = _doc_conflict.find_conflicts(resolved_db, question)
             if conflicts:
                 sentence = _doc_conflict.conflict_sentence(conflicts)
