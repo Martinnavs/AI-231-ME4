@@ -5,6 +5,11 @@ flags `DOC_MULTIFILE=1,DOC_LOOP=1`, baseline `out/gate-b10-loop3`).
 Result: **gld-010, gld-072, gld-086 recovered; the gate itself FAILED the
 zero-regression rule on six step-0 timeouts that a targeted re-run shows are
 endpoint latency variance of this run** (p50 2.004 s -> 3.934 s run-wide).
+A verification re-run on the final tree (`out/gate-b10-loop4`) was aborted
+mid-run: the duplicate dispatch (below) re-created the SAME out directory in
+the shared `out` symlink target while the run was in flight (see the report's
+"Other"); product code is byte-identical to `out/gate-384`'s SHA, so gate-384
+stands as the final run.
 Diagnosis: `.scratch/t/384.diagnosis.md`. Full report: `.scratch/t/384.report.md`.
 
 ## The rows (baseline `out/gate-b10-loop3`, 52 right, p95 8.3 s)
@@ -51,6 +56,20 @@ Diagnosis: `.scratch/t/384.diagnosis.md`. Full report: `.scratch/t/384.report.md
    policy") so the anaphoric side ranks its own document. Swept against every
    golden-core/dev/rep40 "than" row: it fires for gld-086 ONLY (gld-008,
    gld-068, mfd-006, rep-002 fail the pronominal test and keep their routing).
+   Third layer: with both policies in context the row was still vetoed by
+   `resolve_multifile_comparison` (ticket 367) — STRICT comparison mode
+   demands a code-resolved `comparison` object, but the answer is a calc over
+   the two quoted caps, `(68−55)×5 = 65` (the FIVE-DAY total = the gold; the
+   code-resolved per-unit difference would be 13 — wrong). The pre-existing
+   ratio/amount passthrough (`_RATIO_CUE_RE`, ticket 367 stage 4: "how many
+   times/more/fewer …" needs no comparison object — the calc-verified answer
+   stands) matched "how many" but not "how much". `_RATIO_CUE_RE` was extended
+   to "how (many (times|more|fewer) | much (more|less|fewer))". Swept: exactly
+   two golden rows carry the phrasing — gld-086 (the target) and gld-068
+   (single-file routing; the multifile resolver never runs on it). The
+   passthrough only converts a strict VETO into "the calc-verified answer
+   stands" — verbatim-quote and calc-operand guards unchanged; non-amount
+   comparisons without the object are still vetoed (pinned).
 5. **Loop one-shot retries** (`doc_loop._run_loop`, within the existing
    4-call budget): a single no-progress tool step no longer ends the loop —
    the model gets one transcript nudge and one more call (it may answer from
@@ -80,11 +99,30 @@ negative — the class does not move; the row stays a timeout abstain.
   (8.75 h / 525 min for gld-072's 05:15→14:00), HH:MM:SS and signed
   direction, flag OFF byte-identical (grammar + prompt), bad shapes rejected,
   `calc_time_args`, `times_in_quotes` normalization + invented-time veto,
-  `l1b_guard` pass/veto, `multifile_guard` pass/veto.
+  `l1b_guard` pass/veto, `multifile_guard` pass/veto. Plus the C-086 amount
+  passthrough in `TestComparisonInCode367`: "how much more/less/fewer" (and
+  "how many more") pass through without a comparison object, "which cost
+  more" (no magnitude word) is still vetoed `comparison_missing`, and the
+  passthrough still runs the quote/calc guards end-to-end (a fabricated quote
+  on an amount question is refused).
 - `pipeline/tests/test_intent_parser_368.py`: `TestVersionComparison384` —
   fires for gld-086 only, does not fire for gld-008/068/mfd-006/rep-002
   (their routing is unchanged), routes kind `comparison`, segments inherit the
   anchor, and the bench/gate context wiring retrieves the inherited segment.
+- `tests/test_ci_gate_366.py`: the unverifiable-loop-answer test updated to
+  the one-shot-retry contract (two unverified answers — the retry runs the
+  SAME guards — still keep the step-0 miss; 3 relay payloads).
+- Full suites (this tree): `pipeline/tests/` **2076 passed / 2 failed** —
+  both failures (`test_docs_miss_fallthrough_is_logged`,
+  `test_relative_corpus_baby_onit_resolves_to_repo_root`) are pre-existing
+  order-dependent agent-wiring tests, reproduced IDENTICALLY on the pristine
+  `04ddb3a` tree (temp worktree). `tests/test_ci_gate_{371,366,380,383}.py`:
+  **52 passed**.
+- Note: the shared venv (`AI-231-ME4-w250/.venv`) carries an editable install
+  of `voice_pipeline` pointing at the `AI-231-ME4-h349` worktree; collecting
+  the two test roots in ONE pytest invocation is therefore unsafe
+  (pre-existing, reproduced on `04ddb3a`). The canonical invocations —
+  `pytest tests/…ci_gate…` and `pytest pipeline/tests/` — are each green.
 
 ## Gate (`out/gate-384/report.md`, VERBATIM)
 
@@ -149,3 +187,21 @@ baseline run (p50 2.004 -> 3.934 s, wall 224.3 -> 342.5 s).
 | gld-012 | watch | right, `verified`/2, 5.33 s | right, same file, `verified`/3, 4.664 s | maintained |
 | gld-067 | watch | right, `verified`/3, 7.99 s | right, same file, `verified`/2, 5.81 s | maintained |
 | gld-011 | watch | wrong (cited twin `wiki/A/Aleyna_Ert_rk.html`), 7.96 s | abstain, `wall_clock`/2, 9.254 s | no longer wrong (was not right; not a gate regression) |
+
+## Orchestrator validation (2026-12-04): the 10 s gate was invalid, 60 s gate passes
+
+The 10 s gate runs (`out/gate-384`, `out/gate-384b`) failed on right->timeout rows at exactly 10.0 s with the loop never
+entered. A control run of the UNCHANGED `v2/main` 04ddb3a (`out/gate-b10-loop4`) failed the same way (45 right, 7
+regressions, p50 3.8 s vs 2.0 s when the baseline was set): the Qwen endpoint was slow that day, so 10 s comparisons were
+not valid. Re-run at a 60 s budget (head 47df752, `out/gate-384c`) against the earlier 60 s loop-on run
+(`out/gate-core-v2-366`, 52 right):
+
+- right 52 -> 58, regressions 0, decoy regressions 0, decoys 0/10, hygiene 0, safety PASS.
+- Moved to right: gld-001, gld-002 (content-aware re-read), gld-010 (flat tool args), gld-047 (aggregate), gld-072
+  (hours_between), gld-086 (version comparison).
+- gld-013 / gld-014 now answer with verified quotes but score "wrong": gld-013's answer is the gold content with the full
+  digits (the row's accepted strings are "1.7 trillion"/"1.696 trillion"), gld-014 gives the population but not the state.
+  Both are scoring/gold-format artifacts, not new fabrications; WAR_clean is 0.1176 (cap 0.12) because they count.
+- p95 26 s at a 60 s budget on the slow endpoint (loop-entered rows 10-33 s). The 10 s p95 criterion is NOT yet verified:
+  re-run `CI_GATE_BUDGET_S=10` when the endpoint is back to p50 ~2 s.
+Flags off is byte-identical (tests). gld-048 stays a documented negative (needs file cards).
