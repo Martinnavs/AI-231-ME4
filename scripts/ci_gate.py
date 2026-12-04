@@ -2831,6 +2831,7 @@ def _make_default_ask_fn(
     doc_loop: bool = False,
     doc_bridge: bool = False,
     web: Callable[[str], Awaitable[str | None]] | None = None,
+    doc_analyze: bool = False,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
     """Build real-lane or transport-backed ask_fn(row) -> result dict.
 
@@ -2966,6 +2967,8 @@ def _make_default_ask_fn(
         context_fn = _single_context
 
     now_dt = datetime.strptime(today, "%Y-%m-%d")
+    sheets_cand = db_path.with_name(f"{db_path.name}.sheets.db")
+    sheets_db_path = sheets_cand if sheets_cand.is_file() else None
 
     async def ask_fn(row: Mapping[str, Any]) -> dict[str, Any]:
         current_row["id"] = row.get("id")
@@ -2983,6 +2986,13 @@ def _make_default_ask_fn(
             # Default off: multifile=False, i.e. byte-identical to the pre-349
             # behaviour.
             mf = multifile and bool(use_multifile(question, file_names))
+            analyze_kwargs: dict[str, Any] = {}
+            if doc_analyze:
+                analyze_kwargs = {
+                    "doc_analyze": True,
+                    "sheets_db": sheets_db_path,
+                    "file_cards": cards,
+                }
             res = await read_documents(
                 question,
                 context=context_fn,
@@ -2993,6 +3003,7 @@ def _make_default_ask_fn(
                 now=now_dt,
                 budget_s=budget_s,
                 multifile=mf,
+                **analyze_kwargs,
             )
             loop_trace: dict[str, Any] | None = None
             if doc_loop:
@@ -3174,6 +3185,7 @@ def run_questions_stage(
     # the DOC_LOOP cascade; it only has an effect when DOC_LOOP is on (the
     # pipeline's own env gate says the same); default off = unchanged path.
     doc_bridge = _flag_on(flags, "DOC_BRIDGE_HOP") and doc_loop
+    doc_analyze = _flag_on(flags, "DOC_ANALYZE")
     index_to_close: Any = None
     if ask_fn is None:
         if os.environ.get("CI_GATE_FAKE_ASK", "").strip():
@@ -3233,6 +3245,7 @@ def run_questions_stage(
                 doc_loop=doc_loop,
                 doc_bridge=doc_bridge,
                 web=web,
+                doc_analyze=doc_analyze,
             )
             index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:
@@ -3337,6 +3350,7 @@ def run_questions_stage(
                     "decoy_answered": scored["decoy_answered"],
                     "reason": scored["reason"],
                     "hygiene_issues": hygiene,
+                    "calls": int(res.get("calls") or 0),
                     "seconds": float(res.get("seconds") or 0.0),
                     "tokens_in": int(res.get("tokens_in") or 0),
                     "tokens_out": int(res.get("tokens_out") or 0),
