@@ -1821,6 +1821,30 @@ def _numbers_match(
     return False
 
 
+def _numeric_fallback_match(
+    pred_text: str, candidates: Sequence[str], *, rel_tol: float, abs_tol: float
+) -> bool:
+    """Free-form rows (no judge model on the Qwen gate): a spoken answer that carries the gold
+    number in another format counts ("1,695,627,535,475.80 US dollars" for "about 1.70 trillion").
+    Only candidates whose numbers are all "significant" (a scale word or at least four digits,
+    so a bare "2" or a year never matches by accident) are compared, and EVERY such number of
+    the candidate must be matched by a number in the answer (ticket 383 follow-up)."""
+    pred_nums = _extract_scaled_numbers(pred_text)
+    if not pred_nums:
+        return False
+    for cand in candidates:
+        cand_nums = _extract_scaled_numbers(cand)
+        sig = [n for n in cand_nums if n[1] or len(str(abs(int(n[0])))) >= 4]
+        if not sig or len(sig) != len(cand_nums):
+            continue
+        if all(
+            any(_numbers_match(pn, cn, rel_tol=rel_tol, abs_tol=abs_tol) for pn in pred_nums)
+            for cn in sig
+        ):
+            return True
+    return False
+
+
 def _anls(a: str, b: str, threshold: float = 0.5) -> float:
     sa, sb = _norm_text(a), _norm_text(b)
     if not sa and not sb:
@@ -2072,6 +2096,13 @@ def score_question_row(
                 "decoy_answered": False,
                 "reason": "mechanical match",
             }
+    if _numeric_fallback_match(pred_text, candidates, rel_tol=rel_tol, abs_tol=abs_tol):
+        return {
+            "verdict": "right",
+            "score": 1.0,
+            "decoy_answered": False,
+            "reason": "numeric equivalence (free-form fallback)",
+        }
     if judge_fn is not None:
         verdict, reason = judge_fn(row, spoken)
         return {

@@ -69,3 +69,35 @@ def test_summary_reports_both_rates() -> None:
     s = cg._summarize_rows(rows)
     assert s["right_file_rate"] == 0.5
     assert s["right_file_rate_exact"] == 0.0
+
+
+def _free_row(gold: str, accepted: list[str]) -> dict:
+    return {
+        "id": "t",
+        "question": "q",
+        "gold_answer": gold,
+        "accepted": accepted,
+        "unanswerable": False,
+        "scoring": {"type": "judge", "refusal_expected": False},
+    }
+
+
+def _score(row: dict, spoken: str) -> dict:
+    return cg.score_question_row(row, {"spoken": spoken, "status": "accepted"}, judge_fn=None)
+
+
+def test_free_form_numeric_equivalence_credits_full_digits() -> None:
+    row = _free_row("About 1.70 trillion US dollars (1,695,627,535,475.8)", ["1.7 trillion"])
+    out = _score(row, "Australia's GDP in 2022 was 1,695,627,535,475.80 US dollars.")
+    assert out["verdict"] == "right"
+
+
+def test_free_form_numeric_equivalence_rejects_a_different_number() -> None:
+    row = _free_row("About 1.70 trillion US dollars", ["1.7 trillion"])
+    out = _score(row, "Australia's GDP in 2022 was 1,234,567,890,123 US dollars.")
+    assert out["verdict"] == "wrong"
+
+
+def test_free_form_numeric_fallback_ignores_small_numbers_and_years() -> None:
+    row = _free_row("It is 2 days after 2022", ["2 days after 2022"])
+    assert _score(row, "It is 5 days, counted from 2021.")["verdict"] == "wrong"
