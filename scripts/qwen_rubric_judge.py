@@ -20,8 +20,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-BASE_URL = os.environ.get("JUDGE_BASE_URL", "http://127.0.0.1:18080/v1")
-MODEL = os.environ.get("JUDGE_MODEL", "Qwen/Qwen3.8-27B")
+# JUDGE_BACKEND=openrouter (owner 2026-12-05: the free local Qwen is slow today): the same model
+# family through OpenRouter, cents per judgement; default stays the local relay.
+BACKEND = os.environ.get("JUDGE_BACKEND", "local").strip().lower()
+if BACKEND == "openrouter":
+    BASE_URL = "https://openrouter.ai/api/v1"
+    MODEL = os.environ.get("JUDGE_OR_MODEL", "qwen/qwen3.8-27b")
+else:
+    BASE_URL = os.environ.get("JUDGE_BASE_URL", "http://127.0.0.1:18080/v1")
+    MODEL = os.environ.get("JUDGE_MODEL", "Qwen/Qwen3.8-27B")
 
 SYSTEM = (
     "You are a strict grader. You get a QUESTION, a numbered list of REQUIREMENTS and an ANSWER. "
@@ -36,6 +43,9 @@ SYSTEM = (
 
 
 def _key() -> str:
+    if BACKEND == "openrouter":
+        path = Path.home() / ".secrets" / "openrouter" / "api-key.txt"
+        return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
     env = os.environ.get("JUDGE_API_KEY", "").strip()
     if env:
         return env
@@ -49,7 +59,11 @@ def _call(user: str) -> dict[str, Any]:
         "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
         "temperature": 0,
         "max_tokens": 8000,
-        "chat_template_kwargs": {"enable_thinking": False},
+        **(
+            {"reasoning": {"effort": "low"}, "usage": {"include": True}}
+            if BACKEND == "openrouter"
+            else {"chat_template_kwargs": {"enable_thinking": False}}
+        ),
     }
     req = urllib.request.Request(
         BASE_URL.rstrip("/") + "/chat/completions",
