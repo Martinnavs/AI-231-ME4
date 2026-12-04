@@ -83,7 +83,8 @@ tool.
   calls; trace shape; seed fetched once and shared).
 - Full `pipeline/tests`: 2109 passed, 4 failed — all four pre-existing on
   parent `9e01be8` (verified in a temp worktree) or a concurrent-load flake
-  (`test_named_file_perf`, passes alone on this branch).
+  (`test_named_file_perf`, passes alone on this branch; a later clean re-run
+  of the suite: 2110 passed, 3 failed — only the three pre-existing ones).
 - ci_gate suite (`PYTHONPATH=pipeline/src`, root venv python, per the
   ticket): `tests/test_ci_gate_371/366/380/383/386.py` -> 50 passed, 19
   skipped; same under the pipeline venv -> 69 passed, 0 failed.
