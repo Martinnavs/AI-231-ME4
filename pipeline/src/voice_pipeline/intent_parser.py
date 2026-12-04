@@ -46,6 +46,7 @@ calculation). The arm-A cue lists are still read (``multifile_cue`` lands in
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Sequence
 from typing import Any
@@ -77,14 +78,77 @@ _CONTENT_RE = re.compile(r"[a-z0-9]{3,}", re.IGNORECASE)
 #: Sentence-start / filler capitals a token is NOT a proper noun for.
 _SENTENCE_START_STOPS: frozenset[str] = frozenset(
     {
-        "The", "A", "An", "In", "On", "At", "By", "For", "From", "With", "After",
-        "Before", "During", "Over", "Under", "Around", "About", "Since", "When",
-        "Where", "Which", "Who", "Whose", "Whom", "What", "How", "Why", "Was",
-        "Were", "Is", "Are", "Did", "Does", "Do", "Had", "Has", "Have", "I",
-        "We", "You", "He", "She", "They", "It", "That", "This", "These",
-        "Those", "So", "And", "Or", "But", "If", "Then", "There", "Here", "Um",
-        "Uh", "Okay", "Ok", "Hi", "Hello", "Yes", "No", "Thanks", "Thank",
-        "Please", "Just", "Really", "Basically", "Quick",
+        "The",
+        "A",
+        "An",
+        "In",
+        "On",
+        "At",
+        "By",
+        "For",
+        "From",
+        "With",
+        "After",
+        "Before",
+        "During",
+        "Over",
+        "Under",
+        "Around",
+        "About",
+        "Since",
+        "When",
+        "Where",
+        "Which",
+        "Who",
+        "Whose",
+        "Whom",
+        "What",
+        "How",
+        "Why",
+        "Was",
+        "Were",
+        "Is",
+        "Are",
+        "Did",
+        "Does",
+        "Do",
+        "Had",
+        "Has",
+        "Have",
+        "I",
+        "We",
+        "You",
+        "He",
+        "She",
+        "They",
+        "It",
+        "That",
+        "This",
+        "These",
+        "Those",
+        "So",
+        "And",
+        "Or",
+        "But",
+        "If",
+        "Then",
+        "There",
+        "Here",
+        "Um",
+        "Uh",
+        "Okay",
+        "Ok",
+        "Hi",
+        "Hello",
+        "Yes",
+        "No",
+        "Thanks",
+        "Thank",
+        "Please",
+        "Just",
+        "Really",
+        "Basically",
+        "Quick",
     }
 )
 
@@ -178,6 +242,320 @@ _FRESH_RE = re.compile(
 _CLAUSE_BREAK_RE = re.compile(r"[.?!;:]")
 # A 4-digit year stated in the question (inline fact, not a file lookup).
 _YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+
+# --- count and two-entity comparative cues (ticket 403; DOC_INTENT_COUNTS) ---
+_FLAG_ON = frozenset({"1", "true", "on", "yes"})
+_COMP_WORDS = (
+    r"more|less|fewer|most|least|larger|smaller|bigger|greater|cheaper"
+    r"|higher|lower|older|younger|earlier|later|longer|shorter|faster|slower"
+    r"|better|worse"
+)
+_COMP_WORD_RE = re.compile(rf"\b(?:{_COMP_WORDS})\b", re.IGNORECASE)
+_PREP_WHICH_RE = re.compile(
+    r"\b(?:in|on|at|by|for|from|to|of|during|under)\s+which\b", re.IGNORECASE
+)
+_WHICH_NOUN_VERB_RE = re.compile(
+    r"\bwhich\s+(?!of\b)[\w'-]+(?:\s+[\w'-]+){0,3}\s+"
+    r"(?:has|have|had|holds?|carries|carry|carried|is|are|was|were|offers?|shows?"
+    r"|gets?|got|pays?|paid|earns?|spends?|spent|costs?|ships?|sells?|sold|uses?"
+    r"|contains?|maintains?|runs?|keeps?|generates?|requires?)\b",
+    re.IGNORECASE,
+)
+_NUMERIC_THAN_RE = re.compile(
+    r"\bthan\s+(?:about\s+|around\s+|roughly\s+|over\s+|at\s+least\s+)?[$€£¥]?\d",
+    re.IGNORECASE,
+)
+_IS_THAN_COMP_RE = re.compile(
+    rf"(?:^|[.?!;:,]\s*)(?:is|are|was|were|does|do|did|has|have)\s+.+?"
+    rf"\b(?:{_COMP_WORDS})\b.+?\bthan\b\s+"
+    r"(?!(?:about|around|roughly|over|at\s+least)?\s*[$€£¥]?\d)\S+",
+    re.IGNORECASE,
+)
+_OR_PAIR_RE = re.compile(
+    r"\b([A-Za-z0-9][\w'-]*(?:\s+[A-Za-z0-9][\w'-]*){0,3})\s+or\s+"
+    r"([A-Za-z0-9][\w'-]*(?:\s+[A-Za-z0-9][\w'-]*){0,3})",
+    re.IGNORECASE,
+)
+_OR_NON_ENTITY_RHS: frozenset[str] = frozenset(
+    {
+        "not",
+        "so",
+        "more",
+        "less",
+        "fewer",
+        "most",
+        "least",
+        "higher",
+        "lower",
+        "larger",
+        "smaller",
+        "bigger",
+        "greater",
+        "cheaper",
+        "older",
+        "younger",
+        "longer",
+        "shorter",
+        "earlier",
+        "later",
+        "faster",
+        "slower",
+        "better",
+        "worse",
+        "highest",
+        "lowest",
+        "largest",
+        "smallest",
+        "cheapest",
+    }
+)
+_HOW_MUCH_TOTAL_RE = re.compile(r"\bhow\s+(?:much|many)\b.+\bin\s+total\b", re.IGNORECASE)
+_HOW_OFTEN_RE = re.compile(r"\bhow\s+often\b", re.IGNORECASE)
+_TOTAL_COUNT_OF_RE = re.compile(r"\b(?:total\s+number|count)\s+of\b", re.IGNORECASE)
+_NUMBER_OF_RE = re.compile(r"\bnumber\s+of\b", re.IGNORECASE)
+_ID_NUMBER_PREFIX_RE = re.compile(
+    r"\b(?:phone|telephone|fax|serial|model|part|item|order|invoice|ticket|account"
+    r"|tracking|reference|room|badge|lot|batch|case|file|page|line|row|id|pin|zip"
+    r"|postal|code|tax|vat|policy|contract|permit|license|chassis|vin|ssn|isbn|sku)"
+    r"\s+number\s+of\b",
+    re.IGNORECASE,
+)
+_HOW_MANY_RE = re.compile(r"\bhow\s+many\b", re.IGNORECASE)
+_HM_OF_PREFIX_RE = re.compile(r"^of\s+(?:(?:the|these|those|our|your|their)\s+)?", re.IGNORECASE)
+_HM_BOUNDARY_RE = re.compile(
+    r"\b(?:is|are|was|were|do|does|did|have|has|had|can|could|will|would|shall|should"
+    r"|may|might|must|in|on|at|from|to|for|with|by|per|than|that|which|who|whom|whose"
+    r"|where|when)\b",
+    re.IGNORECASE,
+)
+_DIVERSITY_CUE_RE = re.compile(
+    r"\b(?:different|distinct|unique|separate|types\s+of|kinds\s+of|varieties\s+of"
+    r"|categories\s+of)\b",
+    re.IGNORECASE,
+)
+_SINGLE_ATTR_VERB_RE = re.compile(
+    r"\b(?:does|did)\s+(?:the|a|an|this|that|each|one)\s+[\w'-]+(?:\s+[\w'-]+){0,2}\s+"
+    r"(?:have|contain|take|cost|weigh|include|feature|measure|last)\b",
+    re.IGNORECASE,
+)
+_ROW_ID_RE = re.compile(
+    r"(?i:\b(?:this|that)\s+(?:item|product|part|sku|row|entry|record|order|ticket"
+    r"|invoice|unit|model|device|machine|turbine|pump|cabin|room|suite|van|truck"
+    r"|manual|form|bar|bottle|box|package|shipment)\b)"
+    r"|(?i:\b(?:item|sku|part|unit|model|room|turbine|pump|order|ticket|invoice)\s+)"
+    r"(?:#?\d+|[A-Z]\b|[A-Za-z0-9-]*\d[A-Za-z0-9-]*\b)"
+    r"|#\d+\b"
+    r"|\b[A-Z]{2,}-\d+\b"
+)
+_UNIT_NOUNS: frozenset[str] = frozenset(
+    {
+        "second",
+        "seconds",
+        "minute",
+        "minutes",
+        "hour",
+        "hours",
+        "day",
+        "days",
+        "week",
+        "weeks",
+        "month",
+        "months",
+        "year",
+        "years",
+        "decade",
+        "decades",
+        "century",
+        "centuries",
+        "gram",
+        "grams",
+        "kilogram",
+        "kilograms",
+        "kg",
+        "milligram",
+        "milligrams",
+        "ounce",
+        "ounces",
+        "pound",
+        "pounds",
+        "ton",
+        "tons",
+        "tonne",
+        "tonnes",
+        "milliliter",
+        "milliliters",
+        "liter",
+        "liters",
+        "gallon",
+        "gallons",
+        "quart",
+        "quarts",
+        "pint",
+        "pints",
+        "cup",
+        "cups",
+        "millimeter",
+        "millimeters",
+        "centimeter",
+        "centimeters",
+        "meter",
+        "meters",
+        "kilometer",
+        "kilometers",
+        "km",
+        "inch",
+        "inches",
+        "foot",
+        "feet",
+        "yard",
+        "yards",
+        "mile",
+        "miles",
+        "acre",
+        "acres",
+        "hectare",
+        "hectares",
+        "dollar",
+        "dollars",
+        "cent",
+        "cents",
+        "euro",
+        "euros",
+        "peso",
+        "pesos",
+        "calorie",
+        "calories",
+        "watt",
+        "watts",
+        "kilowatt",
+        "kilowatts",
+        "megawatt",
+        "megawatts",
+        "volt",
+        "volts",
+        "amp",
+        "amps",
+        "degree",
+        "degrees",
+        "percent",
+        "percentage",
+        "point",
+        "points",
+        "page",
+        "pages",
+        "word",
+        "words",
+        "character",
+        "characters",
+        "byte",
+        "bytes",
+        "kilobyte",
+        "kilobytes",
+        "megabyte",
+        "megabytes",
+        "gigabyte",
+        "gigabytes",
+        "terabyte",
+        "terabytes",
+        "time",
+        "times",
+    }
+)
+_IRREG_PLURALS: frozenset[str] = frozenset(
+    {
+        "people",
+        "children",
+        "men",
+        "women",
+        "staff",
+        "personnel",
+        "faculty",
+        "sheep",
+        "fish",
+        "deer",
+        "aircraft",
+        "species",
+        "series",
+    }
+)
+_SINGULAR_S_WORDS: frozenset[str] = frozenset(
+    {"this", "his", "its", "has", "was", "does", "yes", "less", "plus", "thus"}
+)
+
+
+def doc_intent_counts_enabled() -> bool:
+    """Count/comparison intent routing flag (ticket 403): env ``DOC_INTENT_COUNTS``,
+    default OFF. Flag off keeps parser behaviour byte-identical."""
+    return os.environ.get("DOC_INTENT_COUNTS", "").strip().lower() in _FLAG_ON
+
+
+def _is_plural_noun(word: str) -> bool:
+    """True when ``word`` looks like a plural/set noun rather than singular."""
+    w = word.lower()
+    if w in _IRREG_PLURALS:
+        return True
+    if len(w) < 3 or w in _SINGULAR_S_WORDS:
+        return False
+    return w.endswith("s") and not w.endswith(("ss", "us", "is", "as", "os"))
+
+
+def _has_or_comparative(question: str) -> bool:
+    """True when ``question`` pairs two alternatives with ``or`` and a comparative."""
+    if _COMP_WORD_RE.search(question) is None and _SUPERLATIVE_RE.search(question) is None:
+        return False
+    for m in _OR_PAIR_RE.finditer(question):
+        lhs = m.group(1).strip()
+        rhs = m.group(2).strip()
+        if rhs.split()[0].lower() in _OR_NON_ENTITY_RHS:
+            continue
+        if re.fullmatch(r"[\d.,]+", lhs):
+            continue
+        if re.search(r"[A-Za-z]{2,}", lhs) and re.search(r"[A-Za-z]{2,}", rhs):
+            return True
+    return False
+
+
+def _two_entity_comparative(question: str) -> bool:
+    """Two-entity comparative cue (ticket 403): ``which <noun> has more|...``,
+    ``is X more|less ... than Y``, or ``X or Y`` with a comparative."""
+    if (
+        _PREP_WHICH_RE.search(question) is None
+        and _WHICH_NOUN_VERB_RE.search(question) is not None
+        and _COMP_WORD_RE.search(question) is not None
+        and _NUMERIC_THAN_RE.search(question) is None
+    ):
+        return True
+    return _IS_THAN_COMP_RE.search(question) is not None or _has_or_comparative(question)
+
+
+def _is_set_count(question: str) -> bool:
+    """Count/frequency over a set (ticket 403), guarded against single-row attributes."""
+    if _HOW_MUCH_TOTAL_RE.search(question) is not None:
+        return True
+    if _HOW_OFTEN_RE.search(question) is not None:
+        return True
+    if _ROW_ID_RE.search(question) is not None:
+        return False
+    if _TOTAL_COUNT_OF_RE.search(question) is not None:
+        return True
+    num_m = _NUMBER_OF_RE.search(question)
+    if num_m is not None and _ID_NUMBER_PREFIX_RE.search(question) is None:
+        tail = _HM_BOUNDARY_RE.split(question[num_m.end() :].strip(), maxsplit=1)[0]
+        tail_words = re.findall(r"[A-Za-z][A-Za-z'-]*", tail)[:4]
+        if any(_is_plural_noun(w) and w.lower() not in _UNIT_NOUNS for w in tail_words):
+            return True
+    hm_m = _HOW_MANY_RE.search(question)
+    if hm_m is None:
+        return False
+    after = _HM_OF_PREFIX_RE.sub("", question[hm_m.end() :].strip())
+    chunk = _HM_BOUNDARY_RE.split(after, maxsplit=1)[0]
+    words = re.findall(r"[A-Za-z][A-Za-z'-]*", chunk)[:4]
+    if not words or any(w.lower() in _UNIT_NOUNS for w in words):
+        return False
+    has_diversity = _DIVERSITY_CUE_RE.search(question) is not None
+    if _SINGLE_ATTR_VERB_RE.search(question) is not None and not has_diversity:
+        return False
+    return any(_is_plural_noun(w) for w in words)
 
 
 def _join_parts(question: str) -> list[str]:
@@ -437,9 +815,8 @@ def parse_intent(
     # dates live in the same file, and the single pass carries the same
     # date-function calc (days_between, ticket 367 stage 3). The two-fact
     # temporal cases already routed above (R5a/R5b) are unaffected.
-    if (
-        not _intro_single(q)
-        and not (_TEMPORAL_UNIT_RE.search(q) is not None and _EXPLICIT_DATE_RE.search(q) is None)
+    if not _intro_single(q) and not (
+        _TEMPORAL_UNIT_RE.search(q) is not None and _EXPLICIT_DATE_RE.search(q) is None
     ):
         hits = [p for p in joined if _entity_like(p)]
         if len(hits) >= 2:
@@ -458,6 +835,9 @@ def parse_intent(
     # doc_reader.version_comparison.
     if version_comparison(q):
         return route("comparison", "version comparison (more/less than; 'the X one' + anchor noun)")
+    # R1c (ticket 403, behind DOC_INTENT_COUNTS): two-entity comparatives
+    if doc_intent_counts_enabled() and _two_entity_comparative(q):
+        return route("comparison", "two-entity comparative (DOC_INTENT_COUNTS)")
 
     # --- single-file kinds ----------------------------------------------------
     needs_web = compound.compound_cue(q, file_names)  # ticket 331's detection
@@ -468,14 +848,15 @@ def parse_intent(
     # the compound cue PLUS a freshness word or a second wh-clause; a single-wh
     # question without either is a plain document lookup (gld-041's comma-then-
     # "what" fires the fail-open split cue but is a single_fact).
-    web_like = needs_web and (
-        _FRESH_RE.search(q) is not None or len(list(_WH_RE.finditer(q))) >= 2
-    )
+    web_like = needs_web and (_FRESH_RE.search(q) is not None or len(list(_WH_RE.finditer(q))) >= 2)
     if _SUPERLATIVE_RE.search(q) is not None or (
         _AGG_MEAN_RE.search(q) is not None and _AGG_RANGE_RE.search(q) is not None
     ):
         out["kind"] = "aggregate"
         reasons.append("aggregate over a set (superlative or mean+range)")
+    elif doc_intent_counts_enabled() and _is_set_count(q):
+        out["kind"] = "aggregate"
+        reasons.append("count over a set (DOC_INTENT_COUNTS)")
     elif calc_cue(q) or _TEMPORAL_UNIT_RE.search(q) is not None:
         out["kind"] = "computed"
         reasons.append("calculation cue (one fact)")

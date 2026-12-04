@@ -1510,6 +1510,12 @@ class DbIndex:
         ).fetchall()
         if not rows:
             return []
+        trunc_guard = os.environ.get("DOC_TRUNC_GUARD", "").strip().lower() in {
+            "1",
+            "true",
+            "on",
+            "yes",
+        }
         chunks = [_make_chunk(r) for r in rows]
         file_date = chunks[0].file_date
         head: list[Chunk] = []
@@ -1598,19 +1604,26 @@ class DbIndex:
                     _take_head()  # nothing scored fit: the head chunks stand in
             else:
                 _take_head()
-            return [
-                {
-                    "source": f,
-                    "id": f"{f}#window",
-                    "section": "",
-                    "page": None,
-                    "file_date": file_date,
-                    "text": "\n".join(chunks[i].text for i in sorted(keep_idx)),
-                    "score": 0.0,
-                    "coverage": 0.0,
-                    "part": "window",
-                }
-            ]
+            text = "\n".join(chunks[i].text for i in sorted(keep_idx))
+            passage: dict[str, Any] = {
+                "source": f,
+                "id": f"{f}#window",
+                "section": "",
+                "page": None,
+                "file_date": file_date,
+                "text": text,
+                "score": 0.0,
+                "coverage": 0.0,
+                "part": "window",
+            }
+            if trunc_guard and len(keep_idx) < len(chunks):
+                notice = (
+                    f"[PARTIAL VIEW: first {len(text)} of {total_chars} characters; "
+                    "counts or totals computed from this view are NOT reliable]"
+                )
+                passage["text"] = f"{notice}\n{text}"
+                passage["truncated"] = True
+            return [passage]
 
         # score the pages by this query's IDF-weighted term hits (the same
         # machinery ``_doc_context_file`` uses for its big-file window)
@@ -1674,6 +1687,15 @@ class DbIndex:
                     "part": "page",
                 }
             )
+        if trunc_guard and out and len(keep) < len(pages):
+            shown_chars = sum(len(str(p["text"])) for p in out)
+            notice = (
+                f"[PARTIAL VIEW: first {shown_chars} of {total_chars} characters; "
+                "counts or totals computed from this view are NOT reliable]"
+            )
+            out[0]["text"] = f"{notice}\n{out[0]['text']}"
+            for p in out:
+                p["truncated"] = True
         return out
 
     def file_window_capped(
