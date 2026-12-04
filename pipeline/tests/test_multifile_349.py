@@ -1062,6 +1062,62 @@ class TestComparisonInCode367:
         assert v is None
         assert spoken is None
 
+    @pytest.mark.parametrize(
+        "question",
+        [
+            "How much more did the 2025 policy allow than the 2024 one?",
+            "How much less does the old plan cost than the new one?",
+            "How much fewer miles does the short route have than the long one?",
+            "How many more dollars does B spend than A?",
+        ],
+    )
+    def test_amount_question_without_object_passes_through(self, question: str) -> None:
+        # ticket 384: the "how much more/less/fewer" amount class is the same
+        # quantity-over-verified-operands shape as "how many (times|more|fewer)"
+        # (gld-086: the five-day total is a calc over the two quoted caps, NOT a
+        # code-resolvable per-unit difference) - no comparison object needed
+        v, spoken = dr.resolve_multifile_comparison(question, None, _G, _GN)
+        assert v is None
+        assert spoken is None
+
+    def test_non_amount_comparison_without_object_still_vetoes(self) -> None:
+        # "how much" WITHOUT a magnitude word is not the amount class: the
+        # strict comparison requirement is unchanged
+        v, _spoken = dr.resolve_multifile_comparison(
+            "Which plan cost more, the 2024 one or the 2025 one?",
+            None,
+            _G,
+            _GN,
+        )
+        assert v == "comparison_missing"
+
+    async def test_amount_passthrough_still_runs_the_other_guards(self) -> None:
+        # the passthrough skips only the comparison object: an amount question
+        # whose quote/calc verification fails is still a refusal end-to-end
+        passages = [_p("a.txt", "A measured 5 units."), _p("b.txt", "B measured 8 units.")]
+        req = _FakeRequest(
+            [
+                _answer_reply_multi(
+                    "3 units",
+                    [
+                        ("a.txt", "A measured 5 units."),
+                        ("b.txt", "B measured 99 units."),  # not in the file
+                    ],
+                    calc="99 - 5",
+                )
+            ]
+        )
+        res = await read_documents(
+            "How much more does B measure than A?",
+            context=_ctx(passages),
+            request=req,
+            file_names=NAMES,
+            now=NOW,
+            budget_s=60.0,
+            multifile=True,
+        )
+        assert res.status == "none"
+
     def test_parse_reply_requires_complete_operands(self) -> None:
         good = {
             "comparison": {
