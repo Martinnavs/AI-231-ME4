@@ -25,3 +25,54 @@ Found on the fresh generic hard set (`eval/generic_hard/`, question gh-019): "Wh
 No model calls, no change to routing or rendering, no new flag, no commits by the implementer.
 
 ## Execution Log
+
+2026-12-05 — implemented (flag `DOC_CONFLICT` unchanged, default OFF).
+
+What changed (generic, no dataset names in code/tests):
+- `_detect_role_layouts`: finds a role-like text column (`role|type|relationship|position|title|function|kind|category|label`) with low-cardinality or phrase-like values and pairs it with a person/contact column (`contact|person|name|holder|owner|assignee|approver|manager`) or the single remaining text column; phone/email columns become secondary facts.
+- `_build_virtual_facts`: per row, emits virtual `(attribute = role cell, value = person/contact cell)` facts plus `(attribute = role cell + phone/email header, value)` secondary facts.
+- `_compare_virtual_to_kv` / `_compare_virtual_pair`: compare those facts against KV labels of other tables and the same role in another row table for the linked entity; the question gate and normalisation are the existing ones.
+- Wired into `find_conflicts` (row↔row and row↔KV) and `scan_all_conflicts_ranked`; `_header_stems` is now LRU-cached.
+
+AC1/AC2 (invented three-domain fixtures):
+```
+$ pytest tests/test_doc_conflict_436.py tests/test_doc_conflict_414d.py tests/test_doc_packs_416.py -q
+17 passed, 1 warning in 19.37s
+```
+
+AC3 (real corpus `out/all1-probe/corpus.db.sheets.db`, run from `pipeline/`):
+```
+Q: Who manages the San Juan Corner 7-Eleven?
+   1 conflict(s) in 0.480s
+   entity='San Juan Corner' attribute='manager' values=(('me4/7-11_Branch_Directory.docx', 't_7_11_branch_directory__table_1', 'Glenn Borja'), ('me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx', 't_7_11_store_inventory_v2_no_circular_refs__store_info', 'Maria Santos'))
+Q: Who manages the Makati Central branch?          0 conflict(s) in 0.160s
+Q: What are the opening hours for San Juan Corner? 0 conflict(s) in 0.341s
+Q: How many branches are in Metro Manila?          0 conflict(s) in 0.000s
+Q: What is the contact number for San Juan Corner? 0 conflict(s) in 0.331s
+```
+
+AC4 (generic DB `/tmp/claude-1077000508/h436/corpus.db.sheets.db`, copy of `gh-on/`):
+```
+Q: Who is the pharmacist-in-charge of branch LRP-07?
+elapsed: 0.012s
+n: 1
+ entity='LRP-07' attribute='pharmacist-in-charge' values=(('Larkspur_Pharmacy_Stock_2026-12.xlsx', 't_larkspur_pharmacy_stock_2026_12__profile', 'Imelda Okonkwo-Hart'), ('Larkspur_Supplier_Directory.docx', 't_larkspur_supplier_directory__table_1', 'Desmond Achterberg'))
+sentence: Your files disagree on pharmacist-in-charge for LRP-07: Larkspur Pharmacy Stock 2026-12 says Imelda Okonkwo-Hart, Larkspur Supplier Directory says Desmond Achterberg.
+negatives: branch phone hours 0 in 0.002s; main wholesaler contact 0 in 0.005s; how many suppliers 0 in 0.000s
+scan_all: Larkspur Road Pharmacy pharmacist-in-charge (Imelda Okonkwo-Hart vs Desmond Achterberg) in 0.007s
+```
+
+AC5:
+```
+$ ruff format pipeline/src/voice_pipeline/doc_conflict.py pipeline/tests/test_doc_conflict_436.py
+$ ruff check ...
+All checks passed!
+```
+
+Regression selection:
+```
+$ pytest tests -q -k "conflict or analyze or packs or doc_reader"
+510 passed, 2276 deselected
+```
+
+Files: `pipeline/src/voice_pipeline/doc_conflict.py`, `pipeline/tests/test_doc_conflict_436.py` (new). No commits.
