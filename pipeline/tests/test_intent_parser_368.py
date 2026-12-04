@@ -42,7 +42,9 @@ from voice_pipeline.doc_reader import (  # noqa: E402
     READER_SCHEMA,
     READER_SYSTEM,
     READER_SYSTEM_MULTIFILE,
+    comparison_segments,
     read_documents,
+    version_comparison,
 )
 from voice_pipeline.intent_parser import (  # noqa: E402
     KINDS,
@@ -310,6 +312,91 @@ class TestLabelSets:
         assert len(rows) >= 24
         fps = [r["id"] for r in rows if use_multifile(r["question"], FILE_NAMES)]
         assert fps == [], f"rep40 doc rows routed multi-file: {fps}"
+
+
+# --- ticket 384: the version-comparison routing rule (gld-086) -------------------
+# "how much more ... under the revised X than under the old one" - two editions
+# of the same document, one side anaphoric. The rule fires for gld-086 ONLY:
+# gld-008 / gld-068 / mfd-006 / rep-002 fail the pronominal-NP test (no
+# "the ... one" on exactly one side) and keep their existing routing.
+
+
+GLD_086 = (
+    "On a five-day trip, how much more could I spend on meals under the revised "
+    "travel policy than under the old one?"
+)
+GLD_008 = (
+    "The Novoorsky District in Orenburg and the settlement of Novonukutsky in "
+    "Irkutsk: how many times bigger is the district's 2010 population than the "
+    "settlement's?"
+)
+GLD_068 = (
+    "In the Kestrel budget deck, how much more did Field Ops spend than Lab in the "
+    "third quarter?"
+)
+MFD_006 = (
+    "The Linguistic Knowledge Benchmark paper evaluated a number of models for "
+    "Kiswahili, and the multi-user voice benchmark paper tested a number of voice "
+    "agents. How many more models did the Kiswahili evaluation cover than the "
+    "number of voice agents?"
+)
+REP_002 = "How many times bigger was China's economy than Canada's in 2022?"
+
+
+class TestVersionComparison384:
+    def test_fires_only_for_the_version_pair(self) -> None:
+        assert version_comparison(GLD_086) is True
+        for q in (GLD_008, GLD_068, MFD_006, REP_002):
+            assert version_comparison(q) is False, q
+        # both sides pronominal ("the new one ... the old one"): not a pair the
+        # anchor can resolve (neither side names the thing's type)
+        assert (
+            version_comparison(
+                "How much more did I spend under the new one than under the old one?"
+            )
+            is False
+        )
+        # neither side pronominal: the existing comparison/multi-file rules
+        # handle these, not the version rule
+        assert version_comparison("How much more is A than B?") is False
+
+    def test_routes_comparison_and_opens_the_gate(self) -> None:
+        out = parse_intent(GLD_086)
+        assert out["kind"] == "comparison"
+        assert use_multifile(GLD_086, FILE_NAMES) is True
+        # the negatives keep their existing routing (the rule did not move them)
+        assert parse_intent(REP_002)["kind"] == "single_fact"
+        assert use_multifile(REP_002, FILE_NAMES) is False
+        assert parse_intent(GLD_068)["kind"] == "single_fact"
+        assert use_multifile(GLD_068, FILE_NAMES) is False
+        # gld-008 / mfd-006 route multi-file via the EXISTING rules (their kind
+        # is comparison/multi-file either way; the version rule is not the cause)
+        assert use_multifile(GLD_008, FILE_NAMES) is True
+        assert use_multifile(MFD_006, FILE_NAMES) is True
+
+    def test_segments_inherit_the_anchor_into_the_pronominal_side(self) -> None:
+        segs = comparison_segments(GLD_086)
+        assert segs == [
+            "On a five-day trip, how much more could I spend on meals under the "
+            "revised travel policy",
+            "under the old travel policy",  # "the old one" + the anchor noun
+        ]
+        # a non-version question: [] (the caller keeps multifile_segments)
+        assert comparison_segments(REP_002) == []
+        assert comparison_segments(GLD_068) == []
+
+    async def test_context_uses_the_inherited_segment(self) -> None:
+        # the bench/gate wiring (wholedoc_context_fn over the parser gate): the
+        # anaphoric side of the comparison gets its OWN windowed retrieval with
+        # the inherited anchor - the bare "under the old one" would rank no
+        # document
+        idx = _FakeIndex([])
+        await _ctx_on(idx)(GLD_086)
+        queries = [c[1] for c in idx.calls if c[0] == "doc_window_context"]
+        assert GLD_086[:2000] in queries
+        assert "under the old travel policy" in queries
+        # the plain arm-A split is NOT used for a version comparison
+        assert "under the old one" not in queries
 
 
 # --- flag on == flag off (the fake-model context-identity proof) -----------------

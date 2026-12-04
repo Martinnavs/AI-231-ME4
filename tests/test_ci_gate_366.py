@@ -292,21 +292,24 @@ def test_unverifiable_loop_answer_keeps_the_miss(corpus_and_db) -> None:
     _vp_or_skip()
     corpus_dir, db_path = corpus_and_db
     # the loop answers straight away (no tool call) with a quote that appears
-    # in NO file: the per-file guard vetoes it
+    # in NO file: the per-file guard vetoes it. Ticket 384: the first
+    # unverified answer gets ONE verbatim-quote retry; the retry's answer runs
+    # the SAME guards (here the unscripted reply is another miss), so a second
+    # unverified answer still stops the loop with the step-0 miss standing.
     fake = {
         "status": "answer",
         "answer": "999 trillion",
         "quotes": [{"file": "gdp.txt", "quote": "GDP is 999 trillion in 2026."}],
         "calc": None,
     }
-    relay = _FakeRelay({TWO_THING_Q: [MISS, fake]})
+    relay = _FakeRelay({TWO_THING_Q: [MISS, fake, fake]})
     ask_fn = _make_ask(corpus_dir, db_path, multifile=False, doc_loop=True, relay=relay)
     res = _run_row(ask_fn, TWO_THING_Q)
-    assert len(relay.payloads) == 2
+    assert len(relay.payloads) == 3
     assert res["status"] == "none"  # the step-0 honest miss stands
     tr = res["loop"]
     assert tr["loop_entered"] is True
-    assert tr["loop_steps"] == 1
+    assert tr["loop_steps"] == 2
     assert tr["stop_reason"] == "unverified_answer"
 
 

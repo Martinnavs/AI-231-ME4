@@ -406,7 +406,17 @@ def wholedoc_context_fn(
                 else str(question)
             )
         enabled = bool(gate(question)) if gate is not None else multifile
-        segs = _doc_reader.multifile_segments(question) if enabled else []
+        if enabled:
+            # ticket 384: a version comparison ("... under the revised X than
+            # under the old one") takes its segments from the two sides of the
+            # first " than " with the anchor inherited into the pronominal side
+            # (the bare "the old one" ranks no document); otherwise the plain
+            # arm-A segments
+            segs = _doc_reader.comparison_segments(question)
+            if not segs:
+                segs = _doc_reader.multifile_segments(question)
+        else:
+            segs = []
         if segs:
             base = passages_with_meta(
                 await asyncio.to_thread(

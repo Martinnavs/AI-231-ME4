@@ -25,6 +25,7 @@ from voice_pipeline.doc_reader import (
     READER_SCHEMA_MULTIFILE,
     READER_SYSTEM,
     READER_SYSTEM_MULTIFILE,
+    l1b_guard,
     merge_multifile_passages,
     multifile_guard,
     multifile_segments,
@@ -1061,6 +1062,62 @@ class TestComparisonInCode367:
         assert v is None
         assert spoken is None
 
+    @pytest.mark.parametrize(
+        "question",
+        [
+            "How much more did the 2025 policy allow than the 2024 one?",
+            "How much less does the old plan cost than the new one?",
+            "How much fewer miles does the short route have than the long one?",
+            "How many more dollars does B spend than A?",
+        ],
+    )
+    def test_amount_question_without_object_passes_through(self, question: str) -> None:
+        # ticket 384: the "how much more/less/fewer" amount class is the same
+        # quantity-over-verified-operands shape as "how many (times|more|fewer)"
+        # (gld-086: the five-day total is a calc over the two quoted caps, NOT a
+        # code-resolvable per-unit difference) - no comparison object needed
+        v, spoken = dr.resolve_multifile_comparison(question, None, _G, _GN)
+        assert v is None
+        assert spoken is None
+
+    def test_non_amount_comparison_without_object_still_vetoes(self) -> None:
+        # "how much" WITHOUT a magnitude word is not the amount class: the
+        # strict comparison requirement is unchanged
+        v, _spoken = dr.resolve_multifile_comparison(
+            "Which plan cost more, the 2024 one or the 2025 one?",
+            None,
+            _G,
+            _GN,
+        )
+        assert v == "comparison_missing"
+
+    async def test_amount_passthrough_still_runs_the_other_guards(self) -> None:
+        # the passthrough skips only the comparison object: an amount question
+        # whose quote/calc verification fails is still a refusal end-to-end
+        passages = [_p("a.txt", "A measured 5 units."), _p("b.txt", "B measured 8 units.")]
+        req = _FakeRequest(
+            [
+                _answer_reply_multi(
+                    "3 units",
+                    [
+                        ("a.txt", "A measured 5 units."),
+                        ("b.txt", "B measured 99 units."),  # not in the file
+                    ],
+                    calc="99 - 5",
+                )
+            ]
+        )
+        res = await read_documents(
+            "How much more does B measure than A?",
+            context=_ctx(passages),
+            request=req,
+            file_names=NAMES,
+            now=NOW,
+            budget_s=60.0,
+            multifile=True,
+        )
+        assert res.status == "none"
+
     def test_parse_reply_requires_complete_operands(self) -> None:
         good = {
             "comparison": {
@@ -1153,3 +1210,152 @@ class TestDateCalc367:
         )
         assert v is None
         assert "575" in answer
+
+
+# --- ticket 384 (class C-072): clock-time arithmetic in the safe calculator ------
+# hours_between / minutes_between join the safe AST calc ONLY with the DOC_LOOP
+# flag on (the reader prompts mention them only then too - flag off is
+# byte-identical: the functions are absent from the grammar AND from the prompt);
+# every time an expression uses must appear in the document / the verified
+# quotes (a time invented by the model fails, not at eval time).
+
+
+LAB_DOC = (
+    "Orchid Bay Clinic - Lab Schedule\n"
+    "Autoclave run: 05:15\n"
+    "Biosafety cabinet 2: 14:00\n"
+)
+
+
+class TestTimeCalc384:
+    def test_hours_between_in_safe_calc(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DOC_LOOP", "1")
+        # gld-072: autoclave run 05:15 -> biosafety cabinet 14:00 = 8.75 h
+        assert dr.safe_calc("hours_between('05:15', '14:00')") == 8.75
+        assert dr.safe_calc("minutes_between('05:15', '14:00')") == 525.0
+        # HH:MM:SS and the reverse direction (signed difference)
+        assert dr.safe_calc("hours_between('05:15:00', '14:00:00')") == 8.75
+        assert dr.safe_calc("minutes_between('14:00', '05:15')") == -525.0
+        # a time function is just arithmetic to the rest of the expression
+        assert dr.safe_calc("hours_between('05:15', '14:00') * 2") == 17.5
+
+    def test_flag_off_the_time_functions_are_absent(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # byte-identical grammar: flag off, the functions are not in the safe
+        # calc (an expression using them is just not a calc, as before 384)...
+        monkeypatch.delenv("DOC_LOOP", raising=False)
+        assert dr.safe_calc("hours_between('05:15', '14:00')") is None
+        assert dr.safe_calc("minutes_between('05:15', '14:00')") is None
+        # ...and the date functions still work
+        assert dr.safe_calc('years_between("1944", "1954")') == 10.0
+
+    async def test_flag_off_prompt_is_byte_identical(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # the clock-time note reaches the reader prompt ONLY with the flag on
+        # (the grammar and the prompt agree on when the functions exist)
+        monkeypatch.delenv("DOC_LOOP", raising=False)
+        passages = [_p("lab.odt", LAB_DOC)]
+        req = _FakeRequest([_answer_reply_single("8.75", "lab.odt", "Autoclave run: 05:15")])
+        await read_documents(
+            "How many hours between the autoclave run and the cabinet run?",
+            context=_ctx(passages),
+            request=req,
+            file_names=["lab.odt"],
+            now=NOW,
+            budget_s=60.0,
+        )
+        assert req.payloads[0]["system"] is READER_SYSTEM  # no time note
+        monkeypatch.setenv("DOC_LOOP", "1")
+        req2 = _FakeRequest([_answer_reply_single("8.75", "lab.odt", "Autoclave run: 05:15")])
+        await read_documents(
+            "How many hours between the autoclave run and the cabinet run?",
+            context=_ctx(passages),
+            request=req2,
+            file_names=["lab.odt"],
+            now=NOW,
+            budget_s=60.0,
+        )
+        assert req2.payloads[0]["system"] == READER_SYSTEM + dr.READER_TIME_CALC_NOTE
+
+    def test_bad_time_shapes_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DOC_LOOP", "1")
+        assert dr.safe_calc("hours_between('25:00', '14:00')") is None  # not a clock hour
+        assert dr.safe_calc("hours_between('14:60', '05:15')") is None  # not minutes
+        assert dr.safe_calc("hours_between('nope', '14:00')") is None  # not a time at all
+        assert dr.safe_calc("hours_between('05:15')") is None  # needs exactly two args
+        assert dr.safe_calc("hours_between('05:15', '14:00', '09:00')") is None
+        assert dr.safe_calc("hours_between(5.25, 14.0)") is None  # bare numbers are not times
+        assert dr.safe_calc("minutes_between('05:15', 14)") is None
+
+    def test_calc_time_args_extraction(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DOC_LOOP", "1")
+        assert dr.calc_time_args("hours_between('05:15', '14:00')") == ["05:15", "14:00"]
+        assert dr.calc_time_args("minutes_between('14:00:30', '05:15:00') * 2") == [
+            "14:00:30",
+            "05:15:00",
+        ]
+        assert dr.calc_time_args("40.0 - 12.5") == []
+        assert dr.calc_time_args("not json at all") == []
+
+    def test_times_in_quotes_normalizes_written_forms(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # '5:15' matches a document that writes '05:15' (the usual zero-pad)
+        assert dr.times_in_quotes(["5:15"], ["Autoclave run: 05:15"]) is True
+        assert dr.times_in_quotes(["05:15"], ["Autoclave run: 5:15"]) is True
+        assert dr.times_in_quotes(["14:00:00"], ["Biosafety cabinet 2: 14:00"]) is True
+        assert dr.times_in_quotes([], []) is True  # no times: nothing to check
+        # a time invented by the model fails
+        assert dr.times_in_quotes(["09:00"], LAB_DOC.splitlines()) is False
+        assert dr.times_in_quotes(["nope"], ["Autoclave run: 05:15"]) is False
+
+    def test_l1b_guard_passes_a_document_time_and_vetoes_an_invented_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # gld-072's single-pass path: the calc's times appear in the document
+        # -> the answer is grounded (the calc's value substitutes the number)
+        monkeypatch.setenv("DOC_LOOP", "1")
+        v, answer = l1b_guard(
+            "How many hours between the autoclave run and the cabinet run?",
+            "8.75 hours",
+            "Autoclave run: 05:15",
+            "hours_between('05:15', '14:00')",
+            LAB_DOC,
+        )
+        assert v is None
+        assert "8.75" in answer
+        # an invented time (09:00 is not in the document) is vetoed
+        v, _ = l1b_guard(
+            "How many hours between the autoclave run and the cabinet run?",
+            "8.75 hours",
+            "Autoclave run: 05:15",
+            "hours_between('09:00', '14:00')",
+            LAB_DOC,
+        )
+        assert v == "time_operand_absent"
+
+    def test_multifile_guard_vetoes_an_invented_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # the loop / multi-file path: the times must appear in the VERIFIED quotes
+        monkeypatch.setenv("DOC_LOOP", "1")
+        v, _ = multifile_guard(
+            "How many hours between the autoclave run and the cabinet run?",
+            "8.75 hours",
+            [("lab.odt", "Autoclave run: 05:15")],
+            "hours_between('09:00', '14:00')",
+            {"lab.odt": LAB_DOC},
+            file_names=["lab.odt"],
+        )
+        assert v == "time_operand_absent"
+        v, answer = multifile_guard(
+            "How many hours between the autoclave run and the cabinet run?",
+            "8.75 hours",
+            [
+                ("lab.odt", "Autoclave run: 05:15"),
+                ("lab.odt", "Biosafety cabinet 2: 14:00"),
+            ],
+            "hours_between('05:15', '14:00')",
+            {"lab.odt": LAB_DOC},
+            file_names=["lab.odt"],
+        )
+        assert v is None
+        assert "8.75" in answer

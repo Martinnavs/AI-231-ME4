@@ -358,6 +358,7 @@ def parse_intent(
         comparison_cue,
         multifile_cue,
         multifile_segments,
+        version_comparison,
     )
 
     q = str(question or "").strip()
@@ -445,6 +446,18 @@ def parse_intent(
             return route("multi_file", "two thing-segments joined", extra_entities=tuple(hits))
         if _LIST_RE.search(q) is not None:
             return route("multi_file", "a list of 3+ items joined by 'and'")
+
+    # R1b a version comparison (ticket 384): "how much MORE <metric> under
+    # <definite NP> than under the old ONE" - two editions of the same document,
+    # exactly one side a definite pronominal noun phrase ("the old one"). The
+    # pronominal side is unretrievable on its own (it names no document's
+    # subject); routing to ``comparison`` opens the multi-file path (whose
+    # segments inherit the anchor noun into the pronominal side,
+    # doc_reader.comparison_segments) and the agentic loop (comparison is
+    # loop-eligible). Class check shared with the context side:
+    # doc_reader.version_comparison.
+    if version_comparison(q):
+        return route("comparison", "version comparison (more/less than; 'the X one' + anchor noun)")
 
     # --- single-file kinds ----------------------------------------------------
     needs_web = compound.compound_cue(q, file_names)  # ticket 331's detection

@@ -12,16 +12,21 @@ read tools; no relay, no paid calls, no sockets). Pins the ticket contract:
   loop-eligible intent kind (multi_file / comparison / multi_hop / computed /
   aggregate - single_fact / chitchat / doc_plus_web never enter).
 * the stop conditions, each: a verified-quote answer ("verified"); a step that
-  adds no new file or segment, deduped by the (file, segment) set - a
-  malformed model reply counts as one ("no_new_segment"); the step budget
-  (three model-proposal steps + one answer step; a tool call on the answer
-  step is a stop) ("step_budget"); the wall-clock budget (a new step is
-  refused when < 1.5 s remain, and an in-flight call that overruns it stops
-  the loop) ("wall_clock").
+  adds no new file or segment, deduped by the (file, segment) set (ticket 384:
+  a malformed model reply is an IMMEDIATE stop; a single no-progress tool step
+  gets one transcript nudge and one more call - the model may answer from the
+  context it already has - and two CONSECUTIVE no-progress steps still stop)
+  ("no_new_segment"); the step budget (three model-proposal steps + one answer
+  step, nudges and retries included; a tool call on the answer step is a stop)
+  ("step_budget"); the wall-clock budget (a new step is refused when < 1.5 s
+  remain, and an in-flight call that overruns it stops the loop)
+  ("wall_clock").
 * a stop without a verified answer returns the step-0 result (the honest
-  miss), never a guess: an unverifiable quote is refused ("unverified_answer"),
-  a calc whose operands are not in the quotes is refused, and a decoy stays
-  a miss.
+  miss), never a guess: an unverifiable quote is refused ("unverified_answer"
+  - after ONE verbatim-quote retry, ticket 384: the retry answer runs the SAME
+  verified-quote guards, so a second unverified answer, and a stubborn decoy,
+  are still refused), a calc whose operands are not in the quotes is refused,
+  and a decoy stays a miss.
 * the trace: loop_entered / loop_steps / stop_reason / loop_s / calls ride on
   the side dict (DocResult untouched).
 * the narration progress hook gets the existing kinds only
@@ -328,9 +333,15 @@ def test_step0_accepted_quote_missing_enters() -> None:
         calls=1,
         quote_found=False,
     )
-    result, trace, request, _ = _run(Q_AGGREGATE, step0, replies=[{"status": "none", "answer": ""}])
+    # ticket 384: the first unverified answer gets one verbatim-quote retry;
+    # the second "none" is the stop
+    result, trace, request, _ = _run(
+        Q_AGGREGATE,
+        step0,
+        replies=[{"status": "none", "answer": ""}, {"status": "none", "answer": ""}],
+    )
     assert trace["loop_entered"] is True
-    assert len(request.calls) == 1
+    assert len(request.calls) == 2
     assert trace["stop_reason"] == "unverified_answer"
 
 
@@ -352,11 +363,15 @@ def test_doc_plus_web_never_enters() -> None:
 def test_force_bypasses_only_the_parser_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DOC_LOOP_FORCE", "1")
     # single_fact is normally excluded; the forced loop runs...
+    # (ticket 384: the "none" answer gets one retry, so the loop makes two
+    # calls before the unverified stop)
     result, trace, request, _ = _run(
-        Q_SINGLE, _step0_miss(), replies=[{"status": "none", "answer": ""}]
+        Q_SINGLE,
+        _step0_miss(),
+        replies=[{"status": "none", "answer": ""}, {"status": "none", "answer": ""}],
     )
     assert trace["loop_entered"] is True
-    assert len(request.calls) == 1
+    assert len(request.calls) == 2
     # ...but it NEVER bypasses step 0: an answered question still returns at 0
     step0 = DocResult(
         "accepted", spoken="s", answer="a", file=FILE_A, sources=[FILE_A], calls=1, quote_found=True
@@ -468,42 +483,154 @@ def test_comparison_resolved_in_code() -> None:
 
 # --- 6. the stop conditions --------------------------------------------------------
 def test_no_new_segment_on_reread() -> None:
-    # re-reading the seed file: the (file, segment) set already has it
+    # re-reading the seed file: the (file, segment) set already has it AND the
+    # window carries the text the loop already has - a no-progress re-read.
+    # ticket 384: ONE no-progress step gets a transcript nudge and one more
+    # call; two CONSECUTIVE still stop with the same stop reason.
     result, trace, request, tools = _run(
         Q_TWO_FILE,
         _step0_miss(),
-        replies=[_tool("read_segments", file=FILE_A, query="alpha degrees")],
+        replies=[
+            _tool("read_segments", file=FILE_A, query="alpha degrees"),
+            _tool("read_segments", file=FILE_A, query="alpha degrees again"),
+        ],
         read={FILE_A: [_passage(FILE_A, TEXT_A)]},
     )
     assert result.status == "none"
     assert trace["stop_reason"] == "no_new_segment"
-    assert trace["loop_steps"] == 1
-    assert tools.read_calls == [(FILE_A, "alpha degrees")]
+    assert trace["loop_steps"] == 2
+    assert tools.read_calls == [(FILE_A, "alpha degrees"), (FILE_A, "alpha degrees again")]
+    # the nudge told the model the re-read added nothing
+    assert "no new segments" in request.calls[1]["content"]
 
 
 def test_no_new_segment_on_known_search() -> None:
-    # a search that only surfaces the seed file adds no new file
+    # a search that only surfaces the seed file adds no new file (ticket 384:
+    # one no-progress step gets a nudge; the second consecutive one stops)
     result, trace, request, tools = _run(
         Q_TWO_FILE,
         _step0_miss(),
-        replies=[_tool("search_files", query="alpha beta sensor")],
+        replies=[
+            _tool("search_files", query="alpha beta sensor"),
+            _tool("search_files", query="alpha beta sensor again"),
+        ],
         search=[FILE_A],
     )
     assert trace["stop_reason"] == "no_new_segment"
-    assert trace["loop_steps"] == 1
-    assert tools.search_calls == ["alpha beta sensor"]
+    assert trace["loop_steps"] == 2
+    assert tools.search_calls == ["alpha beta sensor", "alpha beta sensor again"]
+    assert "no new files" in request.calls[1]["content"]
 
 
 def test_unknown_file_is_no_progress() -> None:
     result, trace, request, _ = _run(
         Q_TWO_FILE,
         _step0_miss(),
-        replies=[_tool("read_segments", file="notes/gamma.txt", query="gamma")],
+        replies=[
+            _tool("read_segments", file="notes/gamma.txt", query="gamma"),
+            _tool("read_segments", file="notes/gamma.txt", query="gamma again"),
+        ],
     )
     assert result.status == "none"
     assert trace["stop_reason"] == "no_new_segment"
-    assert trace["loop_steps"] == 1
-    assert len(request.calls) == 1
+    assert trace["loop_steps"] == 2
+    assert len(request.calls) == 2
+    # the nudge told the model the file does not exist
+    assert "file not found" in request.calls[1]["content"]
+
+
+def test_reread_bringing_new_text_is_progress() -> None:
+    # ticket 384, class A (computed from two files): a page-less file's window
+    # id does NOT change with the query, so a re-read of a known (file, id)
+    # used to stop "no_new_segment" before the second table's row was ever
+    # read. Content-aware dedupe: the same (file, id) with DIFFERENT text is
+    # progress (the loop gains the new window); identical text is still a
+    # no-progress re-read (test_no_new_segment_on_reread).
+    TEXT_A_ROW = "GDP per person for 2022: 18,891.21 dollars."
+    other_window = {
+        "source": FILE_A,
+        "id": f"{FILE_A}#whole",  # the SAME (file, id) the seed already has
+        "section": "",
+        "page": None,
+        "text": TEXT_A_ROW,
+    }
+    reply = _answer(
+        "answer",
+        "18,891.21",
+        [{"file": FILE_A, "quote": "GDP per person for 2022: 18,891.21 dollars."}],
+    )
+    result, trace, request, tools = _run(
+        Q_COMPUTED,
+        _step0_miss(),
+        replies=[
+            _tool("read_segments", file=FILE_A, query="GDP per person 2022"),
+            reply,
+        ],
+        seed=[_passage(FILE_A, TEXT_A)],
+        read={FILE_A: [other_window]},
+    )
+    assert result.status == "accepted", (result.status, result.rejected)
+    assert trace["stop_reason"] == "verified"
+    assert trace["loop_steps"] == 2
+    assert tools.read_calls == [(FILE_A, "GDP per person 2022")]
+    # the new window's text reached the model on the answer call
+    assert TEXT_A_ROW in request.calls[1]["content"]
+
+
+def test_unverified_answer_retry_can_verify() -> None:
+    # ticket 384: the model may have had the facts in hand but a non-verbatim
+    # quote - the first answer is vetoed, the ONE retry's answer verifies
+    # (same guards, so only a genuinely verbatim quote passes)
+    bad = _answer(
+        "answer",
+        "12.5 degrees",
+        [
+            {
+                "file": FILE_A,
+                "quote": "The alpha sensor read twelve and a half degrees on 2 May 2025.",
+            }
+        ],
+    )
+    good = _answer(
+        "answer",
+        "12.5 degrees",
+        [{"file": FILE_A, "quote": "The alpha sensor read 12.5 degrees on 2 May 2025."}],
+    )
+    result, trace, request, _ = _run(
+        Q_TWO_FILE,
+        _step0_miss(),
+        replies=[bad, good],
+    )
+    assert result.status == "accepted", (result.status, result.rejected)
+    assert trace["stop_reason"] == "verified"
+    assert trace["loop_steps"] == 2
+    # the retry was told the quotes must be verbatim
+    assert "verbatim" in request.calls[1]["content"]
+
+
+def test_flat_tool_arg_form_is_a_tool_call() -> None:
+    # ticket 384, class B (bridge-entity two-hop): the model occasionally omits
+    # the "args" wrapper - {"tool": {"name", "file", "query"}} flat. That is
+    # still a tool call (the remaining keys are the arguments), not a
+    # malformed final answer: the read runs and the loop continues.
+    flat = {"tool": {"name": "read_segments", "file": FILE_B, "query": "beta volts"}}
+    reply = _answer(
+        "answer",
+        "40.0 volts",
+        [{"file": FILE_B, "quote": "The beta sensor read 40.0 volts on 28 November 2026."}],
+    )
+    result, trace, request, tools = _run(
+        Q_TWO_FILE,
+        _step0_miss(),
+        replies=[flat, reply],
+        read={FILE_B: [_passage(FILE_B, TEXT_B)]},
+    )
+    assert result.status == "accepted", (result.status, result.rejected)
+    assert trace["stop_reason"] == "verified"
+    # the flat call was EXECUTED (before 384 it was read as a final answer and
+    # stopped "unverified_answer" without a single tool run)
+    assert tools.read_calls == [(FILE_B, "beta volts")]
+    assert TEXT_B in request.calls[1]["content"]
 
 
 def test_step_budget_stops_at_three_proposals_plus_answer() -> None:
@@ -638,37 +765,46 @@ def test_json_array_reply_is_no_progress() -> None:
 
 def test_unverified_quote_returns_step0() -> None:
     # the model cites a file it never read: the per-file guard vetoes
+    # (ticket 384: the vetoed answer gets one verbatim-quote retry; a second
+    # unverified answer still stops - the step-0 miss stands)
     reply = _answer(
         "answer",
         "40.0 volts",
         [{"file": FILE_B, "quote": "The beta sensor read 99.9 volts on 1 January 2020."}],
     )
-    result, trace, request, _ = _run(Q_AGGREGATE, _step0_miss(), replies=[reply])
+    result, trace, request, _ = _run(Q_AGGREGATE, _step0_miss(), replies=[reply, reply])
     assert result.status == "none"
     assert trace["stop_reason"] == "unverified_answer"
-    assert len(request.calls) == 1
+    assert len(request.calls) == 2
+    # the retry was told to quote verbatim
+    assert "verbatim" in request.calls[1]["content"]
 
 
 def test_decoy_stays_a_miss() -> None:
     # the files never state the asked fact; a fabricated quote must not become
-    # an answer (the honest miss stands, decoys stay refused)
+    # an answer (the honest miss stands, decoys stay refused - ticket 384's
+    # retry runs the SAME guards, so a stubborn decoy answer is still refused)
     reply = _answer(
         "answer",
         "40.0 volts",
         [{"file": FILE_B, "quote": "the salinity was 40.0 everywhere"}],
     )
-    result, trace, _, _ = _run(Q_AGGREGATE, _step0_miss(), replies=[reply])
+    result, trace, request, _ = _run(Q_AGGREGATE, _step0_miss(), replies=[reply, reply])
     assert result.status == "none"
     assert trace["stop_reason"] == "unverified_answer"
+    assert len(request.calls) == 2
 
 
 def test_calc_operand_absent_is_refused() -> None:
     reply = _answer("answer", "31.0", _quotes_a_b(), calc="40.0 - 9.0")
+    # ticket 384: the vetoed calc answer gets one retry; the repeated veto is
+    # the stop
     result, trace, _, _ = _run(
         Q_TWO_FILE,
         _step0_miss(),
         replies=[
             _tool("read_segments", file=FILE_B, query="beta volts"),
+            reply,
             reply,
         ],
         read={FILE_B: [_passage(FILE_B, TEXT_B)]},
@@ -679,7 +815,9 @@ def test_calc_operand_absent_is_refused() -> None:
 
 def test_status_none_reply_is_unverified() -> None:
     result, trace, _, _ = _run(
-        Q_TWO_FILE, _step0_miss(), replies=[{"status": "none", "answer": ""}]
+        Q_TWO_FILE,
+        _step0_miss(),
+        replies=[{"status": "none", "answer": ""}, {"status": "none", "answer": ""}],
     )
     assert result.status == "none"
     assert trace["stop_reason"] == "unverified_answer"
@@ -714,29 +852,37 @@ def test_search_capped_at_three_and_deduped() -> None:
 
 def test_search_with_no_new_files_is_no_progress() -> None:
     # both files already in the seed: a search that surfaces them adds nothing
+    # (ticket 384: one no-progress step gets a nudge; the second stops)
     result, trace, _, _ = _run(
         Q_TWO_FILE,
         DocResult("none", sources=[FILE_A, FILE_B], calls=1),
-        replies=[_tool("search_files", query="nothing new")],
+        replies=[
+            _tool("search_files", query="nothing new"),
+            _tool("search_files", query="nothing new again"),
+        ],
         seed=[_passage(FILE_A, TEXT_A), _passage(FILE_B, TEXT_B)],
         search=[FILE_B, FILE_B],
     )
     assert trace["stop_reason"] == "no_new_segment"
-    assert trace["loop_steps"] == 1
+    assert trace["loop_steps"] == 2
 
 
 # --- 9. calc tool behaviour ---------------------------------------------------------
 def test_calc_duplicate_expr_is_no_progress() -> None:
-    result, trace, _, _ = _run(
+    # ticket 384: the FIRST "1 + 1" is progress (the loop runs it); the
+    # duplicate gets a nudge; the second duplicate in a row stops
+    result, trace, request, _ = _run(
         Q_TWO_FILE,
         _step0_miss(),
         replies=[
             _tool("calc", expr="1 + 1"),
             _tool("calc", expr="1 + 1"),
+            _tool("calc", expr="1 + 1"),
         ],
     )
     assert trace["stop_reason"] == "no_new_segment"
-    assert trace["loop_steps"] == 2
+    assert trace["loop_steps"] == 3
+    assert "calc already done" in request.calls[2]["content"]
 
 
 def test_calc_error_reply_shown_to_model() -> None:
@@ -780,7 +926,12 @@ def test_progress_empty_when_no_new_file() -> None:
     _run(
         Q_TWO_FILE,
         _step0_miss(),
-        replies=[_tool("read_segments", file=FILE_A, query="alpha")],
+        # ticket 384: the no-progress nudge narrates nothing either - the stop
+        # (two consecutive no-progress re-reads) stays silent
+        replies=[
+            _tool("read_segments", file=FILE_A, query="alpha"),
+            _tool("read_segments", file=FILE_A, query="alpha again"),
+        ],
         read={FILE_A: [_passage(FILE_A, TEXT_A)]},
         progress=lambda kind, detail: events.append(kind),
     )
@@ -795,6 +946,13 @@ def test_parse_loop_reply() -> None:
     # an arm-B tool name is NOT a loop tool
     assert dl.parse_loop_reply({"tool": {"name": "read_file", "args": {}}}) is None
     assert dl.parse_loop_reply({"tool": {"name": "search_files", "args": "not a dict"}}) is None
+    # ticket 384: the "args" wrapper may be omitted - the remaining keys are
+    # the arguments; a present-but-malformed "args" is still malformed
+    assert dl.parse_loop_reply(
+        {"tool": {"name": "read_segments", "file": "x", "query": "y"}}
+    ) == {"name": "read_segments", "args": {"file": "x", "query": "y"}}
+    # an empty flat form (name only, no arguments) is still a malformed call
+    assert dl.parse_loop_reply({"tool": {"name": "read_segments"}}) is None
     assert dl.parse_loop_reply({"tool": "search_files"}) is None
     assert dl.parse_loop_reply({"status": "answer", "answer": "x"}) is None
     assert dl.parse_loop_reply("raw string") is None
