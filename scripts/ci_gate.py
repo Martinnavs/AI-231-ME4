@@ -2415,6 +2415,15 @@ def _file_matches_gold(
     return any(_file_stem(c) in gold_stems for c in cited)
 
 
+def _trace_web(question: str, text: str | None, secs: float, err: str) -> None:
+    path = os.environ.get("CI_GATE_WEB_TRACE", "").strip()
+    if not path:
+        return
+    with contextlib.suppress(OSError), open(path, "a", encoding="utf-8") as fh:
+        row = {"q": question[:160], "text": text, "secs": round(secs, 1), "err": err}
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
 def make_openrouter_web(
     model: str,
     today: str,
@@ -2460,14 +2469,18 @@ def make_openrouter_web(
                 {"role": "system", "content": system},
                 {"role": "user", "content": question},
             ],
-            "max_tokens": 700,
+            "max_tokens": 3000,
+            "reasoning": {"effort": "low"},
         }
+        t0 = time.monotonic()
         try:
             data = await asyncio.to_thread(do_post, payload)
             msg = data["choices"][0]["message"]
             text = str(msg.get("content") or "").strip()
-        except Exception:  # noqa: BLE001 - an honest miss, never a guess
+        except Exception as exc:  # noqa: BLE001 - an honest miss, never a guess
+            _trace_web(question, None, time.monotonic() - t0, type(exc).__name__)
             return None
+        _trace_web(question, text, time.monotonic() - t0, "")
         if not text:
             return None
         hosts: list[str] = []
