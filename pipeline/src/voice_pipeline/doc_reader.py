@@ -125,6 +125,11 @@ READER_TIME_CALC_NOTE = (
 READER_THINKING = "LOW"
 READER_THINKING_CALC = "MEDIUM"
 READER_MAX_OUTPUT_TOKENS = 1500
+#: With MEDIUM thinking (a calc question) Gemini's reasoning tokens count against the output
+#: cap: the 2026-12-04 alignment check saw a reply cut mid-JSON at about 200 characters
+#: (gld-083, "error": the thinking ate a 3000 cap). Calc questions get the larger cap;
+#: everything else keeps the shipped 1500.
+READER_MAX_OUTPUT_TOKENS_CALC = 6000
 _CALC_CUE_RE = re.compile(
     r"\b(?:ratio|percent|change|difference|average|total|per|margin|turnover|growth)\b",
     re.IGNORECASE,
@@ -465,11 +470,7 @@ def _calc_expr_ok(node: ast.AST, time_funcs: tuple[str, ...] = ()) -> bool:
     if isinstance(node, ast.Expression):
         return _calc_expr_ok(node.body, time_funcs)
     if isinstance(node, ast.Call):
-        if not (
-            isinstance(node.func, ast.Name)
-            and len(node.args) == 2
-            and not node.keywords
-        ):
+        if not (isinstance(node.func, ast.Name) and len(node.args) == 2 and not node.keywords):
             return False
         if node.func.id in _CALC_DATE_FUNCS:
             return all(_calc_arg_ok(a) for a in node.args)
@@ -1778,7 +1779,11 @@ async def read_documents(
                 content,
                 schema,
                 thinking=thinking,
-                max_output_tokens=READER_MAX_OUTPUT_TOKENS,
+                max_output_tokens=(
+                    READER_MAX_OUTPUT_TOKENS_CALC
+                    if thinking == READER_THINKING_CALC
+                    else READER_MAX_OUTPUT_TOKENS
+                ),
             ),
             timeout=remaining,
         )
@@ -2144,7 +2149,12 @@ def parse_tool_reply(obj: Any, names: tuple[str, ...] = TOOL_NAMES) -> dict[str,
             return None
     if not isinstance(args, dict):
         return None
-    return {"name": name, "args": {str(k): str(v) for k, v in args.items()}}
+    out = {str(k): str(v) for k, v in args.items()}
+    if name in ("search_files", "read_segments") and not out.get("query") and out.get("expr"):
+        # a structured-output model (Gemini) fills the schema's calc argument name for a
+        # search/read call ("expr": "Pakistan"): that is the query (2026-12-04 alignment check)
+        out["query"] = out.pop("expr")
+    return {"name": name, "args": out}
 
 
 def tool_loop_content(question: str, now: datetime, document: str = "") -> str:

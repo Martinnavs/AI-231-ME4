@@ -2692,10 +2692,28 @@ def _make_default_ask_fn(
     # error row says why (Gemini lane errors were unexplained in the 2026-12-04 full run)
     last_request_error: dict[str, str] = {}
     _inner_doc_request = doc_request
+    # $CI_GATE_TRACE_REPLIES=<jsonl>: append every raw model reply (per row id), so an
+    # answerer's loop/reader replies can be compared across models (alignment checks)
+    trace_path = os.environ.get("CI_GATE_TRACE_REPLIES") or None
+    current_row: dict[str, Any] = {"id": None}
 
     async def doc_request(*args: Any, **kwargs: Any) -> str:  # noqa: F811
         try:
-            return await _inner_doc_request(*args, **kwargs)
+            reply = await _inner_doc_request(*args, **kwargs)
+            if trace_path:
+                with open(trace_path, "a", encoding="utf-8") as fh:
+                    fh.write(
+                        json.dumps(
+                            {
+                                "row": current_row["id"],
+                                "system_head": str(args[0])[:60] if args else "",
+                                "reply": str(reply)[:3000],
+                            },
+                            ensure_ascii=False,
+                        )
+                        + "\n"
+                    )
+            return reply
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -2749,6 +2767,7 @@ def _make_default_ask_fn(
     now_dt = datetime.strptime(today, "%Y-%m-%d")
 
     async def ask_fn(row: Mapping[str, Any]) -> dict[str, Any]:
+        current_row["id"] = row.get("id")
         turns = row.get("turns") or [row["question"]]
         question = "\n".join(str(t) for t in turns) if len(turns) > 1 else str(row["question"])
         in0, out0 = guard["in"], guard["out"]
@@ -2867,6 +2886,10 @@ def run_questions_stage(
     if limit is not None and limit < 0:
         raise ValueError(f"limit must be >= 0 (got {limit})")
 
+    # $CI_GATE_ROW_IDS=id1,id2 narrows the active rows to those ids (diagnostic re-runs)
+    row_ids = {x.strip() for x in os.environ.get("CI_GATE_ROW_IDS", "").split(",") if x.strip()}
+    row_ids = row_ids or None
+
     all_rows = load_golden_questions(questions_path)
     tier_rows = [r for r in all_rows if tier == "all" or r["tier"] == tier]
 
@@ -2892,6 +2915,8 @@ def run_questions_stage(
             )
             continue
         if strata is not None and r["stratum"] not in strata:
+            continue
+        if row_ids is not None and r["id"] not in row_ids:
             continue
         active_rows.append(r)
 

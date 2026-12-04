@@ -948,9 +948,10 @@ def test_parse_loop_reply() -> None:
     assert dl.parse_loop_reply({"tool": {"name": "search_files", "args": "not a dict"}}) is None
     # ticket 384: the "args" wrapper may be omitted - the remaining keys are
     # the arguments; a present-but-malformed "args" is still malformed
-    assert dl.parse_loop_reply(
-        {"tool": {"name": "read_segments", "file": "x", "query": "y"}}
-    ) == {"name": "read_segments", "args": {"file": "x", "query": "y"}}
+    assert dl.parse_loop_reply({"tool": {"name": "read_segments", "file": "x", "query": "y"}}) == {
+        "name": "read_segments",
+        "args": {"file": "x", "query": "y"},
+    }
     # an empty flat form (name only, no arguments) is still a malformed call
     assert dl.parse_loop_reply({"tool": {"name": "read_segments"}}) is None
     assert dl.parse_loop_reply({"tool": "search_files"}) is None
@@ -1056,3 +1057,24 @@ def test_agent_server_wholedoc_cascade(tmp_path: Path, monkeypatch: pytest.Monke
     assert reads and str(reads[0]["query"]).startswith(FILE_B)
     # the verified two-quote answer
     assert "12.5 degrees" in (result.spoken or "") and "40.0 volts" in (result.spoken or "")
+
+
+def test_parse_tool_reply_maps_expr_to_query_for_search_and_read() -> None:
+    from voice_pipeline.doc_reader import parse_tool_reply
+
+    got = parse_tool_reply(
+        {"tool": {"name": "read_segments", "args": {"file": "a.csv", "expr": "Pakistan"}}},
+        ("search_files", "read_segments", "calc"),
+    )
+    assert got == {"name": "read_segments", "args": {"file": "a.csv", "query": "Pakistan"}}
+    calc = parse_tool_reply(
+        {"tool": {"name": "calc", "args": {"expr": "1 + 2"}}},
+        ("search_files", "read_segments", "calc"),
+    )
+    assert calc == {"name": "calc", "args": {"expr": "1 + 2"}}
+
+
+def test_loop_schema_spells_out_tool_args_and_allows_tool_status() -> None:
+    props = dl.LOOP_SCHEMA["properties"]
+    assert set(props["tool"]["properties"]["args"]["properties"]) == {"query", "file", "expr"}
+    assert "tool" in props["status"]["enum"]

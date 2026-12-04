@@ -77,7 +77,7 @@ from typing import Any
 from voice_pipeline.ask_documents import DocResult
 from voice_pipeline.doc_reader import (
     MULTIFILE_PER_FILE_CHARS,
-    READER_MAX_OUTPUT_TOKENS,
+    READER_MAX_OUTPUT_TOKENS_CALC,
     READER_SCHEMA_MULTIFILE,
     READER_THINKING_CALC,
     _emit_progress,
@@ -181,6 +181,13 @@ LOOP_SYSTEM = (
     'numbers from the files>"}}} evaluates the expression (days_between(a, b) '
     "and years_between(a, b) work over date strings). Use it only over numbers "
     "the files actually state.\n"
+    "The document above did not hold the answer, so your FIRST reply must be a tool "
+    'call; reply "none" only after a tool call returned nothing that helps (a question '
+    "that names a thing in one file and asks about its country, state or owner needs "
+    "a search for the other file).\n"
+    'When you call a tool, set "status" to "tool" and fill EVERY argument the tool '
+    'needs (never an empty args object); "status" "none" means the final answer '
+    "is that the files do not have it.\n"
     "You may use at most three tool calls in total; the next reply after your "
     "third tool call must be the final answer.\n" + LOOP_ANSWER_CONTRACT
 )
@@ -194,11 +201,24 @@ LOOP_SCHEMA: dict[str, Any] = {
             "type": "object",
             "properties": {
                 "name": {"type": "string", "enum": list(LOOP_TOOL_NAMES)},
-                "args": {"type": "object"},
+                # the argument names are spelled out: with a bare ``{"type": "object"}`` a
+                # structured-output model (Gemini) fills ``args: {}`` and the call is
+                # unusable (2026-12-04 alignment check: the loop ended "unverified_answer"
+                # on gld-005/010/012/014 with empty tool args)
+                "args": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "file": {"type": "string"},
+                        "expr": {"type": "string"},
+                    },
+                },
             },
             "required": ["name", "args"],
         },
         **READER_SCHEMA_MULTIFILE["properties"],
+        # "tool" is a legal status so a tool-calling reply is not forced to say "none"
+        "status": {"type": "string", "enum": ["answer", "none", "tool"]},
     },
     "required": ["status"],
 }
@@ -419,7 +439,7 @@ async def _run_loop(
                     transcript,
                     LOOP_SCHEMA,
                     thinking=READER_THINKING_CALC,
-                    max_output_tokens=READER_MAX_OUTPUT_TOKENS,
+                    max_output_tokens=READER_MAX_OUTPUT_TOKENS_CALC,
                 ),
                 timeout=remaining - LOOP_TIMEOUT_MARGIN_S,
             )
@@ -470,7 +490,7 @@ async def _run_loop(
                     "\n\nYour last answer could not be verified against the text you "
                     "have read: every quote must be an EXACT verbatim substring of a "
                     "file you have read - no paraphrase, no ellipses, no reordering. "
-                    "Answer again with verbatim quotes, or reply status \"none\".\n"
+                    'Answer again with verbatim quotes, or reply status "none".\n'
                 )
                 continue
             return _stop("unverified_answer", call_no)
@@ -571,8 +591,7 @@ async def _run_loop(
                 no_progress_streak += 1
                 transcript += _tool_block(
                     "calc",
-                    "calc already done (or an empty expression) - it changes "
-                    "nothing",
+                    "calc already done (or an empty expression) - it changes nothing",
                 )
                 continue
             no_progress_streak = 0
