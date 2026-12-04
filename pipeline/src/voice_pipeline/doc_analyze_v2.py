@@ -625,7 +625,8 @@ _GRAPH_LAYER_CUE_RE = re.compile(
 )
 _CONFLICT_CUE_RE = re.compile(
     r"\b(?:disagree\w*|conflicts?|conflicting|suspicious|mismatch(?:es)?|discrepanc(?:y|ies)"
-    r"|inconsisten(?:t|cy|cies)|contradict\w*|anomal(?:y|ies)|out\s+of\s+sync)\b",
+    r"|inconsisten(?:t|cy|cies)|contradict\w*|anomal(?:y|ies)|out\s+of\s+sync)\b"
+    r"|\bwhat\s+looks?\s+(?:wrong|off|suspicious|broken|inconsistent)\b",
     re.IGNORECASE,
 )
 _COMPARE_CUE_RE = re.compile(
@@ -886,7 +887,10 @@ _OPEN_ENDED_PLAN_RE = re.compile(
 )
 _OPEN_ENDED_ANALYSIS_RE = re.compile(
     r"\bcompare\b[^?.!]*\band\s+(?:tell\s+me|explain|show|recommend|advise|suggest)\b"
-    r"|\b(?:assess|analy[sz]e|advise|evaluate|audit|triage)\b",
+    r"|\b(?:assess|analy[sz]e|advise|evaluate|audit|triage)\b"
+    r"|\b(?:disagree\w*|suspicious|inconsisten(?:t|cy|cies)|discrepanc(?:y|ies)"
+    r"|anomal(?:y|ies)|contradict\w*|out\s+of\s+sync)\b"
+    r"|\bwhat\s+looks?\s+(?:wrong|off|suspicious|broken|inconsistent)\b",
     re.IGNORECASE,
 )
 _SINGLE_ASK_PREFIX_RE = re.compile(
@@ -1026,6 +1030,31 @@ _CATEGORY_CUE_RE = re.compile(
 _ACTIVE_INACTIVE_CUE_RE = re.compile(
     r"\b(?:active|inactive|discontinued|enabled|disabled|flag|status\s+of\s+items?)\b",
     re.IGNORECASE,
+)
+_ANOMALY_INACTIVE_CUE_RE = re.compile(
+    r"\b(?:discontinued|inactive|retired|archived|obsolete|anomal(?:y|ies)|suspicious"
+    r"|inconsisten(?:t|cy|cies)|discrepanc(?:y|ies)|contradict\w*|disagree\w*|conflicts?)\b"
+    r"|\bwhat\s+looks?\s+(?:wrong|off|suspicious|broken|inconsistent)\b",
+    re.IGNORECASE,
+)
+_DATA_QUALITY_CUE_RE = re.compile(
+    r"\b(?:missing|blank|empty|null|quality|incomplete|invalid|corrupt|bad\s+dates?)\b",
+    re.IGNORECASE,
+)
+_PACK_FACT_KINDS: frozenset[str] = frozenset(
+    {
+        "expiry_window_stock",
+        "expiry_window_groups",
+        "expiry_zero_contrast",
+        "date_data_quality",
+        "anomaly_date_order",
+        "anomaly_future_completed",
+        "anomaly_overdue_open",
+        "anomaly_inactive_stock",
+        "anomaly_reorder_order_gap",
+        "open_orders_summary",
+        "conflict_scan",
+    }
 )
 _ROW_COUNT_CUE_RE = re.compile(
     r"\b(?:how\s+many\s+rows|total\s+rows|row\s+count|total\s+records|total\s+entries"
@@ -5628,6 +5657,45 @@ def _fact_matches_question(
         cue_hit = _THRESHOLD_FACT_CUE_RE.search(q) is not None
     elif fact.kind in ("date_windows", "urgent_dates"):
         cue_hit = _DATE_FACT_CUE_RE.search(q) is not None
+    elif fact.kind in ("expiry_window_stock", "expiry_window_groups", "expiry_zero_contrast"):
+        cue_hit = (
+            _DATE_FACT_CUE_RE.search(q) is not None
+            or route_class in ("plan", "conflict")
+            or _CONFLICT_CUE_RE.search(q) is not None
+        )
+    elif fact.kind == "date_data_quality":
+        has_missing = (fact.magnitude or 0.0) > 0.0
+        cue_hit = (
+            has_missing
+            or _DATA_QUALITY_CUE_RE.search(q) is not None
+            or route_class == "conflict"
+            or _CONFLICT_CUE_RE.search(q) is not None
+        )
+    elif fact.kind in (
+        "anomaly_date_order",
+        "anomaly_future_completed",
+        "anomaly_overdue_open",
+        "anomaly_inactive_stock",
+        "anomaly_reorder_order_gap",
+        "open_orders_summary",
+        "conflict_scan",
+    ):
+        cue_hit = (
+            route_class in ("conflict", "plan")
+            or _CONFLICT_CUE_RE.search(q) is not None
+            or (
+                fact.kind == "anomaly_inactive_stock"
+                and _ANOMALY_INACTIVE_CUE_RE.search(q) is not None
+            )
+            or (
+                fact.kind in ("anomaly_overdue_open", "open_orders_summary")
+                and _DATE_FACT_CUE_RE.search(q) is not None
+            )
+            or (
+                fact.kind == "anomaly_reorder_order_gap"
+                and _THRESHOLD_FACT_CUE_RE.search(q) is not None
+            )
+        )
     elif fact.kind == "numeric_summary":
         col_header = fact.entities[0] if fact.entities else ""
         col_stems = _content_stems(col_header, exclude=_STOPWORDS)
@@ -5701,9 +5769,21 @@ def _fact_matches_question(
         "date_windows",
         "urgent_dates",
         "status_rollup",
+        "expiry_window_stock",
+        "expiry_window_groups",
+        "expiry_zero_contrast",
+        "anomaly_date_order",
+        "anomaly_future_completed",
+        "anomaly_overdue_open",
+        "anomaly_reorder_order_gap",
+        "open_orders_summary",
+        "conflict_scan",
     )
+    is_conflict = (route_class == "conflict") or (_CONFLICT_CUE_RE.search(q) is not None)
+    if is_conflict and fact.kind in _PACK_FACT_KINDS:
+        return True, float(fact.relevance) + float(len(direct_hits)) + (2.0 if cue_hit else 0.0)
     is_plan = (route_class == "plan") or (_PLAN_CUE_RE.search(q) is not None)
-    if is_plan and _res_matches_question(res, q):
+    if is_plan and (_res_matches_question(res, q) or fact.kind in _PACK_FACT_KINDS):
         if fact.kind in plan_kinds:
             strength = (
                 1.0 + float(len(direct_hits)) + (2.0 if cue_hit else 0.0) + 0.5 * header_hit_count
@@ -5751,13 +5831,49 @@ def _plan_priority(fact: Fact) -> int:
     mag = fact.magnitude if fact.magnitude is not None else 0.0
     if fact.kind in ("threshold", "zero_stock"):
         return 5 if mag > 0 else 2
-    if fact.kind == "date_windows":
+    if fact.kind in ("expiry_zero_contrast", "expiry_window_stock", "date_windows"):
         return 4 if mag > 0 else 2
-    if fact.kind == "urgent_dates":
+    if fact.kind == "anomaly_reorder_order_gap":
+        return 4 if mag > 0 else 2
+    if fact.kind in (
+        "expiry_window_groups",
+        "anomaly_overdue_open",
+        "open_orders_summary",
+        "anomaly_future_completed",
+        "anomaly_date_order",
+        "urgent_dates",
+    ):
         return 3
-    if fact.kind == "status_rollup":
+    if fact.kind in ("conflict_scan", "anomaly_inactive_stock"):
+        return 2
+    if fact.kind in ("status_rollup", "date_data_quality"):
         return 1
     return 0
+
+
+def _conflict_priority(fact: Fact) -> int:
+    """Rank combined anomaly + conflict facts by business impact (operational/financial first)."""
+    mag = fact.magnitude if fact.magnitude is not None else 0.0
+    if fact.kind in ("expiry_zero_contrast", "expiry_window_stock"):
+        return 6 if mag > 0 else 2
+    if fact.kind == "anomaly_reorder_order_gap":
+        return 5 if mag > 0 else 2
+    if fact.kind in ("anomaly_inactive_stock", "anomaly_overdue_open"):
+        return 4 if mag > 0 else 2
+    if fact.kind in (
+        "anomaly_date_order",
+        "anomaly_future_completed",
+        "expiry_window_groups",
+        "open_orders_summary",
+        "threshold",
+        "zero_stock",
+    ):
+        return 3
+    if fact.kind == "conflict_scan":
+        return 2
+    if fact.kind == "date_data_quality":
+        return 2 if mag > 0 else 1
+    return 1
 
 
 def _fact_label(
@@ -5783,12 +5899,15 @@ def _compute_render_labels(
     cmp_res = [r for r in primitive_results if r.primitive == "table_compare_join"]
     headline_labels: dict[int, str] = {}
     if non_cmp:
-        resolved = display_names_for(
-            [(r.file or r.table_name, r.sheet) for r in non_cmp],
-            question=question,
-        )
-        for r, name in zip(non_cmp, resolved, strict=True):
-            headline_labels[id(r)] = name
+        unique_keys: list[tuple[str, str]] = []
+        for r in non_cmp:
+            key = (r.file or r.table_name, r.sheet)
+            if key not in unique_keys:
+                unique_keys.append(key)
+        resolved_unique = display_names_for(unique_keys, question=question)
+        key_to_name = dict(zip(unique_keys, resolved_unique, strict=True))
+        for r in non_cmp:
+            headline_labels[id(r)] = key_to_name[(r.file or r.table_name, r.sheet)]
     for r in cmp_res:
         headline_labels[id(r)] = _result_display_label(r, question=question)
 
@@ -5833,7 +5952,12 @@ def _rank_facts(
     *,
     route_class: str | None = None,
 ) -> list[tuple[PrimitiveResult, Fact]]:
-    is_plan = (route_class == "plan") or (_PLAN_CUE_RE.search(question or "") is not None)
+    is_conflict = (route_class == "conflict") or (
+        _CONFLICT_CUE_RE.search(question or "") is not None
+    )
+    is_plan = (not is_conflict) and (
+        (route_class == "plan") or (_PLAN_CUE_RE.search(question or "") is not None)
+    )
     items: list[tuple[int, float, float, float, tuple[int, int, int], str, PrimitiveResult, Fact]]
     items = []
     for res in primitive_results:
@@ -5850,7 +5974,12 @@ def _rank_facts(
                 if fact.magnitude is not None
                 else max((abs(n) for n in fact.numbers), default=0.0)
             )
-            plan_tier = _plan_priority(fact) if is_plan else 0
+            if is_conflict:
+                plan_tier = _conflict_priority(fact)
+            elif is_plan:
+                plan_tier = _plan_priority(fact)
+            else:
+                plan_tier = 0
             items.append(
                 (
                     -plan_tier,
@@ -6066,7 +6195,7 @@ _GRAPH_CHAIN_PATH_RE = re.compile(
 
 
 def _graph_headline_clause(kind: str, clause: str) -> str:
-    """Shorten graph facts so several asks fit one spoken headline (details stay in sections)."""
+    """Shorten graph and pack facts so several asks fit one spoken headline."""
     if kind == "graph_group_load":
         return clause.split("; group totals", 1)[0].strip()
     if kind == "graph_bottlenecks":
@@ -6083,6 +6212,21 @@ def _graph_headline_clause(kind: str, clause: str) -> str:
             nodes = [n.strip() for n in re.split(r"\s*->\s*", m.group("path")) if n.strip()]
             if len(nodes) >= 2:
                 return f"{m.group('lead')}, {nodes[0]} to {nodes[-1]}"
+    if kind == "expiry_window_stock":
+        short = re.sub(r"\s*\(dates compared as written[^)]*\)", "", clause)
+        short = re.sub(r",\s*\d+\s+in\s+\d+\s+to\s+\d+\s+days(?:\s*\([^)]*\))?", "", short)
+        return short.strip()
+    if kind == "expiry_zero_contrast":
+        short = re.sub(r"\s*\(dates compared as written[^)]*\)", "", clause)
+        short = short.split("; within ", 1)[0]
+        return short.strip()
+    if kind == "conflict_scan":
+        short = re.sub(r"\s*\(\d+\s+differing\s+fields?;\s*[^)]*\)", "", clause)
+        return short.strip()
+    if kind in ("anomaly_date_order", "anomaly_future_completed", "anomaly_overdue_open"):
+        short = re.sub(r"\s*\([^)]*dates compared as written[^)]*\)", "", clause)
+        short = short.split(", e.g. ", 1)[0]
+        return short.strip()
     return clause
 
 
@@ -6223,6 +6367,8 @@ def render(
             "compare_antijoin_share",
             "compare_sensitivity",
             "entity_lookup",
+            "expiry_zero_contrast",
+            "conflict_scan",
         ) or (fact.kind == "side_total_value" and len(fact.covered_files) > 1):
             sections_list.append(f"- {fact.text}")
         else:
@@ -6986,7 +7132,7 @@ def analyze(
         return None
 
     route_class = route(question, grounding)
-    if route_class not in ("rollup", "plan", "compare", "graph"):
+    if route_class not in ("rollup", "plan", "compare", "graph", "conflict"):
         return None
 
     primitive_results: list[PrimitiveResult] = []
@@ -7028,7 +7174,45 @@ def analyze(
             primitive_results.append(
                 table_compare_join(resolved_db, entry_a, entry_b, question, rep_date, top_k=top_k)
             )
+        elif route_class == "conflict":
+            from voice_pipeline import doc_packs as _doc_packs
+
+            conflict_tables = (
+                scoped_tables
+                if len({t.file for t in scoped_tables if t.file}) >= 2
+                else list(catalog.tables)
+            )
+            cat_rep = catalog.report_date or fallback_date
+            conflict_files = list(dict.fromkeys(t.file for t in conflict_tables if t.file))
+            exp_res = _doc_packs.expiry_window_stock(
+                resolved_db, conflict_tables, question, cat_rep, top_k=3
+            )
+            anom_res = _doc_packs.anomaly_scan(
+                resolved_db,
+                conflict_tables,
+                question,
+                cat_rep,
+                include_inactive_stock=True,
+            )
+            conf_res = _doc_packs.conflict_scan_pack(
+                resolved_db,
+                question,
+                allowed_files=conflict_files,
+                report_date=cat_rep,
+            )
+            has_missing_dates = any(
+                f.kind == "date_data_quality" and (f.magnitude or 0.0) > 0.0
+                for r in exp_res
+                for f in r.facts
+            )
+            if not anom_res and not conf_res and not has_missing_dates:
+                return None
+            primitive_results.extend(exp_res)
+            primitive_results.extend(anom_res)
+            primitive_results.extend(conf_res)
         else:
+            from voice_pipeline import doc_packs as _doc_packs
+
             scoped_catalog = Catalog(
                 tables=tuple(scoped_tables),
                 file_names=catalog.file_names,
@@ -7062,11 +7246,92 @@ def analyze(
             if route_class == "plan" and not any(_is_rollup_capable(t) for t in targets):
                 return None
 
+            cat_rep = catalog.report_date or fallback_date
+            want_expiry_pack = (
+                route_class == "plan" or _DATE_FACT_CUE_RE.search(question) is not None
+            )
+            expiry_pack_results = (
+                _doc_packs.expiry_window_stock(
+                    resolved_db,
+                    scoped_tables if route_class == "plan" else targets,
+                    question,
+                    cat_rep,
+                    top_k=3,
+                )
+                if want_expiry_pack
+                else []
+            )
+            expiry_covered_tables = {
+                r.table_name for r in expiry_pack_results if "__vs__" not in r.table_name
+            }
+
+            anomaly_pack_results: list[PrimitiveResult] = []
+            conflict_pack_results: list[PrimitiveResult] = []
+            if route_class == "plan":
+                anomaly_pack_results = _doc_packs.anomaly_scan(
+                    resolved_db,
+                    scoped_tables,
+                    question,
+                    cat_rep,
+                    include_inactive_stock=bool(_ANOMALY_INACTIVE_CUE_RE.search(question)),
+                )
+                matched_files = list(
+                    dict.fromkeys(
+                        t.file
+                        for t in scoped_tables
+                        if t.file and _table_query_overlap(t, q_tokens, question)
+                    )
+                )
+                scoped_files = list(dict.fromkeys(t.file for t in scoped_tables if t.file))
+                conflict_files_for_plan = scoped_files if len(scoped_files) <= 2 else matched_files
+                if len(conflict_files_for_plan) >= 2:
+                    conflict_pack_results = _doc_packs.conflict_scan_pack(
+                        resolved_db,
+                        question,
+                        allowed_files=conflict_files_for_plan,
+                        report_date=cat_rep,
+                    )
+            elif _ANOMALY_INACTIVE_CUE_RE.search(question):
+                anomaly_pack_results = _doc_packs.anomaly_scan(
+                    resolved_db,
+                    targets,
+                    question,
+                    cat_rep,
+                    include_inactive_stock=True,
+                )
+
+            overdue_covered_tables = {
+                r.table_name
+                for r in anomaly_pack_results
+                if any(f.kind in ("anomaly_overdue_open", "open_orders_summary") for f in r.facts)
+            }
+
             for entry in targets:
                 rep_date = entry.report_date or catalog.report_date or fallback_date
-                primitive_results.append(
-                    table_rollup(resolved_db, entry, question, rep_date, top_k=top_k)
-                )
+                rollup_res = table_rollup(resolved_db, entry, question, rep_date, top_k=top_k)
+                if (
+                    entry.table_name in expiry_covered_tables
+                    or entry.table_name in overdue_covered_tables
+                ):
+                    filtered_facts = tuple(f for f in rollup_res.facts if f.kind != "date_windows")
+                    rollup_res = PrimitiveResult(
+                        primitive=rollup_res.primitive,
+                        table_name=rollup_res.table_name,
+                        file=rollup_res.file,
+                        sheet=rollup_res.sheet,
+                        report_date=rollup_res.report_date,
+                        row_count=rollup_res.row_count,
+                        facts=filtered_facts,
+                        metrics=rollup_res.metrics,
+                        matched_tokens=rollup_res.matched_tokens,
+                        dropped_facts=rollup_res.dropped_facts,
+                        extra_files=rollup_res.extra_files,
+                    )
+                primitive_results.append(rollup_res)
+
+            primitive_results.extend(expiry_pack_results)
+            primitive_results.extend(anomaly_pack_results)
+            primitive_results.extend(conflict_pack_results)
 
     rendered = render(
         primitive_results, budget_words=45, question=question, route_class=route_class

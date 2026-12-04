@@ -917,6 +917,453 @@ def find_conflicts(sheets_db: Path | str | None, question: str) -> list[Conflict
     return conflicts[:_MAX_CONFLICTS]
 
 
+_SCAN_SKIP_ATTR_STEMS: frozenset[str] = frozenset(
+    {
+        "col",
+        "date",
+        "determinism",
+        "index",
+        "modified",
+        "note",
+        "prepared",
+        "purpose",
+        "report",
+        "row",
+        "seq",
+        "updated",
+    }
+)
+_HIGH_PRIORITY_ATTR_STEMS: frozenset[str] = frozenset(
+    {
+        "manag",
+        "supervis",
+        "director",
+        "lead",
+        "head",
+        "owner",
+        "contact",
+        "phone",
+        "email",
+        "address",
+        "status",
+        "department",
+        "title",
+        "role",
+        "locat",
+    }
+)
+
+
+_SCAN_CODE_KEY_RE = re.compile(r"^[A-Za-z]{1,6}[-_]?[A-Za-z0-9]{1,8}[-_]?\d[A-Za-z0-9_-]{0,12}$")
+_OPERATIONAL_TABLE_STEMS: frozenset[str] = frozenset(
+    {"qty", "quantity", "stock", "bin", "shelf", "stockroom", "reorder", "expir", "counted"}
+)
+
+
+def _is_operational_stock_table(tbl: _TableData) -> bool:
+    """Return True when a table is a per-site operational inventory/stock/count ledger."""
+    hits = sum(1 for c in tbl.columns if bool(c.stems & _OPERATIONAL_TABLE_STEMS))
+    return hits >= 2
+
+
+def _is_strict_code_key(val: Any) -> bool:
+    if val is None:
+        return False
+    s = str(val).strip()
+    return len(s) >= 4 and " " not in s and _SCAN_CODE_KEY_RE.fullmatch(s) is not None
+
+
+def _pick_entity_label(tbl: _TableData, row: tuple[Any, ...]) -> str:
+    for col in tbl.columns:
+        if col.is_name_col:
+            raw = row[col.index]
+            if raw is not None and len(str(raw).strip()) >= 3:
+                return str(raw).strip()
+    for col in tbl.columns:
+        raw = row[col.index]
+        if raw is not None and _is_code_like_link(raw):
+            return str(raw).strip()
+    for col in tbl.columns:
+        if col.sqltype == "TEXT":
+            raw = row[col.index]
+            if raw is not None and str(raw).strip():
+                return str(raw).strip()
+    return ""
+
+
+def _col_uniqueness(
+    tbl: _TableData, col_idx: int, *, require_code: bool = False
+) -> tuple[float, int]:
+    vals: list[str] = []
+    code_hits = 0
+    for row in tbl.rows:
+        raw = row[col_idx]
+        if raw is None:
+            continue
+        nv = _norm_value(raw)
+        if not nv:
+            continue
+        vals.append(nv)
+        if require_code and _is_strict_code_key(raw):
+            code_hits += 1
+    if not vals:
+        return 0.0, 0
+    if require_code and (code_hits / len(vals)) < 0.7:
+        return 0.0, 0
+    return len(set(vals)) / len(vals), len(vals)
+
+
+def _find_scan_link_pairs(
+    tbl_a: _TableData,
+    tbl_b: _TableData,
+) -> list[tuple[_ColInfo, _ColInfo]]:
+    """Find key column pairs linking two row tables from different files."""
+    both_operational = _is_operational_stock_table(tbl_a) and _is_operational_stock_table(tbl_b)
+    pairs: list[tuple[int, _ColInfo, _ColInfo]] = []
+    for ca in tbl_a.columns:
+        if ca.sqltype != "TEXT":
+            continue
+        for cb in tbl_b.columns:
+            if cb.sqltype != "TEXT":
+                continue
+            headers_match = ca.column == cb.column or bool(ca.stems & cb.stems)
+            if headers_match and not (ca.is_name_col and cb.is_name_col):
+                ua, na = _col_uniqueness(tbl_a, ca.index, require_code=True)
+                ub, nb = _col_uniqueness(tbl_b, cb.index, require_code=True)
+                if na >= 1 and nb >= 1 and ua >= 0.7 and ub >= 0.7:
+                    pairs.append((0, ca, cb))
+                    continue
+            if not both_operational and ca.is_name_col and cb.is_name_col:
+                ua, na = _col_uniqueness(tbl_a, ca.index, require_code=False)
+                ub, nb = _col_uniqueness(tbl_b, cb.index, require_code=False)
+                if na >= 1 and nb >= 1 and ua >= 0.7 and ub >= 0.7:
+                    pairs.append((1, ca, cb))
+    pairs.sort(key=lambda t: (t[0], t[1].column, t[2].column))
+    return [(ca, cb) for _, ca, cb in pairs]
+
+
+def _attr_scan_priority(attr_label: str) -> int:
+    stems = _header_stems(attr_label)
+    if stems & _HIGH_PRIORITY_ATTR_STEMS:
+        return 0
+    if stems == frozenset({"code"}) or stems == frozenset({"id"}):
+        return 2
+    return 1
+
+
+def _scan_compare_row_pair(
+    grouped: dict[tuple[str, str], tuple[str, str, set[tuple[str, str, str]]]],
+    *,
+    entity_key: str,
+    entity_label: str,
+    tbl_a: _TableData,
+    row_a: tuple[Any, ...],
+    tbl_b: _TableData,
+    row_b: tuple[Any, ...],
+    skip_col_a: int,
+    skip_col_b: int,
+) -> None:
+    for ca in tbl_a.columns:
+        if ca.index == skip_col_a or not ca.stems or (ca.stems <= _SCAN_SKIP_ATTR_STEMS):
+            continue
+        va = row_a[ca.index]
+        na = _norm_value(va)
+        if not na:
+            continue
+        for cb in tbl_b.columns:
+            if cb.index == skip_col_b or not cb.stems or (cb.stems <= _SCAN_SKIP_ATTR_STEMS):
+                continue
+            if not _stems_compare(ca.stems, cb.stems):
+                continue
+            vb = row_b[cb.index]
+            nb = _norm_value(vb)
+            if not nb or na == nb:
+                continue
+            _record_conflict(
+                grouped,
+                entity_key=entity_key,
+                entity_label=entity_label,
+                stems_a=ca.stems,
+                header_a=ca.original_header,
+                col_a=ca.column,
+                val_a=va,
+                rel_key_a=tbl_a.rel_key,
+                table_a=tbl_a.table_name,
+                stems_b=cb.stems,
+                header_b=cb.original_header,
+                val_b=vb,
+                rel_key_b=tbl_b.rel_key,
+                table_b=tbl_b.table_name,
+            )
+
+
+def _scan_compare_row_to_kv(
+    grouped: dict[tuple[str, str], tuple[str, str, set[tuple[str, str, str]]]],
+    *,
+    entity_key: str,
+    entity_label: str,
+    tbl_a: _TableData,
+    row_a: tuple[Any, ...],
+    tbl_kv: _TableData,
+    kv_entries: Sequence[_KvEntry],
+) -> None:
+    for ca in tbl_a.columns:
+        if not ca.stems or (ca.stems <= _SCAN_SKIP_ATTR_STEMS):
+            continue
+        va = row_a[ca.index]
+        na = _norm_value(va)
+        if not na:
+            continue
+        for entry in kv_entries:
+            if not entry.stems or (entry.stems <= _SCAN_SKIP_ATTR_STEMS):
+                continue
+            if not _stems_compare(ca.stems, entry.stems):
+                continue
+            nb = _norm_value(entry.value)
+            if not nb or na == nb:
+                continue
+            _record_conflict(
+                grouped,
+                entity_key=entity_key,
+                entity_label=entity_label,
+                stems_a=ca.stems,
+                header_a=ca.original_header,
+                col_a=ca.column,
+                val_a=va,
+                rel_key_a=tbl_a.rel_key,
+                table_a=tbl_a.table_name,
+                stems_b=entry.stems,
+                header_b=entry.label,
+                val_b=entry.value,
+                rel_key_b=tbl_kv.rel_key,
+                table_b=tbl_kv.table_name,
+            )
+
+
+_KV_CODE_FINDER_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2,5}-?\d{2,}(?![A-Za-z0-9])")
+
+
+def _precompute_kv_matcher(
+    kv_entries: Sequence[_KvEntry],
+) -> tuple[frozenset[str], str, str]:
+    """Precompute fast code set and normalized haystacks for a KV table."""
+    vals = [e.value for e in kv_entries if e.value]
+    if not vals:
+        return frozenset(), "", ""
+    blob_cf = " | ".join(v.casefold() for v in vals)
+    codes = frozenset(m.group(0).casefold() for m in _KV_CODE_FINDER_RE.finditer(blob_cf))
+    blob_norm = " " + " | ".join(_norm_name_cached(v) for v in vals) + " "
+    return codes, blob_cf, blob_norm
+
+
+def _row_links_to_kv_fast(
+    tbl_a: _TableData,
+    row_a: tuple[Any, ...],
+    kv_codes: frozenset[str],
+    kv_blob_cf: str,
+    kv_blob_norm: str,
+    candidate_cols: Sequence[_ColInfo],
+) -> bool:
+    if not kv_blob_cf:
+        return False
+    for ca in candidate_cols:
+        raw = row_a[ca.index]
+        if raw is None:
+            continue
+        s = str(raw).strip()
+        if not s:
+            continue
+        s_cf = s.casefold()
+        if kv_codes and len(s) >= 4 and s_cf in kv_codes:
+            return True
+        if ca.is_name_col and len(s) >= 6:
+            norm_s = _norm_name_cached(s)
+            if not norm_s or norm_s in _GENERIC_ENTITY_WORDS or norm_s.isdigit():
+                continue
+            if f" {norm_s} " in kv_blob_norm:
+                return True
+    return False
+
+
+def scan_all_conflicts_ranked(
+    sheets_db: Path | str | None,
+    *,
+    allowed_files: Sequence[str] | None = None,
+    max_conflicts: int = 10,
+    deadline_s: float = _DEADLINE_S,
+) -> list[tuple[Conflict, int]]:
+    """Scan all cross-file keyed entities for disagreements without requiring a named entity.
+
+    Returns ``(Conflict, entity_disagreement_count)`` sorted by how many fields disagree
+    for each entity (descending), then attribute priority (profile/manager attributes first),
+    then entity/attribute name deterministically.
+    """
+    if sheets_db is None:
+        return []
+    db_path = Path(sheets_db)
+    if not db_path.is_file():
+        return []
+    try:
+        tables = _load_tables(db_path)
+    except (sqlite3.Error, OSError, ValueError):
+        return []
+    if len(tables) < 2:
+        return []
+
+    allowed_set = {str(f) for f in (allowed_files or ()) if f}
+    row_tables = [t for t in tables if not _is_kv_table(t)]
+    kv_tables = [t for t in tables if _is_kv_table(t)]
+    if not row_tables:
+        return []
+
+    kv_entries_by_table = {tbl.table_name: _extract_kv_entries(tbl) for tbl in kv_tables}
+    kv_matchers_by_table = {
+        tname: _precompute_kv_matcher(entries) for tname, entries in kv_entries_by_table.items()
+    }
+    deadline = time.monotonic() + float(deadline_s)
+
+    grouped: dict[tuple[str, str], tuple[str, str, set[tuple[str, str, str]]]] = {}
+
+    def _pair_in_scope(rel_a: str, rel_b: str) -> bool:
+        if not allowed_set:
+            return True
+        if len(allowed_set) >= 2:
+            return rel_a in allowed_set and rel_b in allowed_set
+        return rel_a in allowed_set or rel_b in allowed_set
+
+    # 1. Row-table <-> KV-table scan (precomputed O(1) code + name lookup)
+    for tbl_a in row_tables:
+        link_cols_a = [
+            c
+            for c in tbl_a.columns
+            if c.sqltype == "TEXT"
+            and (c.is_name_col or bool(c.stems & frozenset({"code", "id", "sku"})))
+        ] or [c for c in tbl_a.columns if c.sqltype == "TEXT"]
+        for tbl_kv in kv_tables:
+            if time.monotonic() > deadline:
+                break
+            if tbl_kv.rel_key == tbl_a.rel_key or not _pair_in_scope(tbl_a.rel_key, tbl_kv.rel_key):
+                continue
+            kv_entries = kv_entries_by_table[tbl_kv.table_name]
+            if not kv_entries:
+                continue
+            kv_codes, kv_blob_cf, kv_blob_norm = kv_matchers_by_table[tbl_kv.table_name]
+            for row_a in tbl_a.rows:
+                if not _row_links_to_kv_fast(
+                    tbl_a, row_a, kv_codes, kv_blob_cf, kv_blob_norm, link_cols_a
+                ):
+                    continue
+                entity_label = _pick_entity_label(tbl_a, row_a)
+                if not entity_label:
+                    continue
+                entity_key = _norm_name_cached(entity_label)
+                if not entity_key:
+                    continue
+                _scan_compare_row_to_kv(
+                    grouped,
+                    entity_key=entity_key,
+                    entity_label=entity_label,
+                    tbl_a=tbl_a,
+                    row_a=row_a,
+                    tbl_kv=tbl_kv,
+                    kv_entries=kv_entries,
+                )
+
+    # 2. Row-table <-> Row-table scan via hash-indexed key columns
+    n_row = len(row_tables)
+    for i in range(n_row):
+        if time.monotonic() > deadline:
+            break
+        tbl_a = row_tables[i]
+        for j in range(i + 1, n_row):
+            if time.monotonic() > deadline:
+                break
+            tbl_b = row_tables[j]
+            if tbl_a.rel_key == tbl_b.rel_key or not _pair_in_scope(tbl_a.rel_key, tbl_b.rel_key):
+                continue
+            link_pairs = _find_scan_link_pairs(tbl_a, tbl_b)
+            if not link_pairs:
+                continue
+            ca_link, cb_link = link_pairs[0]
+            b_index: dict[str, list[int]] = {}
+            for rb_idx, row_b in enumerate(tbl_b.rows):
+                kb = _norm_value(row_b[cb_link.index])
+                if kb and kb not in _GENERIC_ENTITY_WORDS:
+                    b_index.setdefault(kb, []).append(rb_idx)
+            if not b_index:
+                continue
+            for row_a in tbl_a.rows:
+                if time.monotonic() > deadline:
+                    break
+                ka = _norm_value(row_a[ca_link.index])
+                if not ka or ka not in b_index:
+                    continue
+                entity_label = _pick_entity_label(tbl_a, row_a) or str(row_a[ca_link.index]).strip()
+                entity_key = _norm_name(entity_label) or ka
+                for rb_idx in b_index[ka]:
+                    _scan_compare_row_pair(
+                        grouped,
+                        entity_key=entity_key,
+                        entity_label=entity_label,
+                        tbl_a=tbl_a,
+                        row_a=row_a,
+                        tbl_b=tbl_b,
+                        row_b=tbl_b.rows[rb_idx],
+                        skip_col_a=ca_link.index,
+                        skip_col_b=cb_link.index,
+                    )
+
+    per_entity_counts: dict[str, int] = {}
+    valid_items: list[tuple[str, Conflict]] = []
+    for (entity_key, _attr_key), (entity_label, attr_label, entries) in grouped.items():
+        distinct_vals = {_norm_value(val) for _, _, val in entries}
+        if len(distinct_vals) < 2:
+            continue
+        sorted_entries = tuple(sorted(entries, key=lambda item: (item[0], item[1], item[2])))
+        per_entity_counts[entity_key] = per_entity_counts.get(entity_key, 0) + 1
+        valid_items.append(
+            (
+                entity_key,
+                Conflict(
+                    entity=entity_label,
+                    attribute=attr_label,
+                    values=sorted_entries,
+                ),
+            )
+        )
+
+    ranked = [(c, per_entity_counts[ekey]) for ekey, c in valid_items]
+    ranked.sort(
+        key=lambda item: (
+            -item[1],
+            _attr_scan_priority(item[0].attribute),
+            item[0].entity.casefold(),
+            item[0].attribute.casefold(),
+            item[0].values,
+        )
+    )
+    return ranked[: max(1, int(max_conflicts))]
+
+
+def scan_all_conflicts(
+    sheets_db: Path | str | None,
+    *,
+    allowed_files: Sequence[str] | None = None,
+    max_conflicts: int = 10,
+    deadline_s: float = _DEADLINE_S,
+) -> list[Conflict]:
+    """Scan all cross-file keyed entities and return ranked ``Conflict`` objects."""
+    return [
+        c
+        for c, _ in scan_all_conflicts_ranked(
+            sheets_db,
+            allowed_files=allowed_files,
+            max_conflicts=max_conflicts,
+            deadline_s=deadline_s,
+        )
+    ]
+
+
 def _spoken_file_stem(file_name: str) -> str:
     stem = Path(file_name).stem.replace("_", " ")
     return " ".join(stem.split())
