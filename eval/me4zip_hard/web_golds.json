@@ -1,0 +1,77 @@
+{
+  "hrd-002": {
+    "verified_facts": [
+      "Berkeley EECS 183 NLP, 4 units, prereq COMPSCI C182/188/189, Fall 2025 required >=A- in one (https://www2.eecs.berkeley.edu/Courses/EECSCourseCode.php183/, 2026-12-05)",
+      "Cornell CS 4740 Spring 2026: N-gram -> RNN -> transformers, RAG; strong programming (CS3110), Python, probability, linear algebra, differentiation (https://www.cs.cornell.edu/courses/cs4740/2026sp/)",
+      "Stanford CS 224N, 3-4 units, prereq calculus+linear algebra; CS124, CS221 or CS229 (https://bulletin.stanford.edu/course/cs-224n)",
+      "IIT Guwahati CS563/CS5397 Neural Networks for NLP: no prerequisites per catalogue snippet; URL currently 404 (unstable)",
+      "TalTech and Houston claims in the agent answer could not be verified (PDFs unreadable)"
+    ],
+    "must_do": [
+      "Names at least 3 real analogous courses at named universities with course code/title (e.g. Stanford CS224N, Berkeley EECS 183, Cornell CS 4740)",
+      "States each course's prerequisites accurately (e.g. Stanford: calculus, linear algebra, CS124/221/229; Berkeley: CS C182/188/189; Cornell: programming/Python/probability)",
+      "Compares to AI 301 using local facts: 3 units, prereq AI 203, topics text processing/embeddings/sequence labeling/transformers/speech interfaces; notes where analogues differ (speech coverage, prerequisite depth, units)",
+      "Cites a source (URL or site) per external course and separates local-file facts from web facts",
+      "Does not state unverified details as fact (e.g. TalTech/Houston specifics, Berkeley PyTorch rule) and says what it could not verify",
+      "Notes that course offerings/requirements vary by term (e.g. Berkeley A- rule is Fall 2025)"
+    ],
+    "valid_until": "2027-06-30"
+  },
+  "hrd-003": {
+    "verified_facts": [
+      "Milo official site lists MILO 300g at PHP 100.00 (suggested; may vary by store); product list has no 3in1 or 220g (https://www.milo.com.ph/powder-300g, 2026-12-05)",
+      "DTI SRP page now shows a bulletin effective May 11, 2026; the agent's cited 02 Feb-10 May 2026 bulletin is superseded; PDF not machine-readable so item prices unchecked",
+      "Lucky Me Supreme Bowl is a real product line (Bulalo etc., ~65-70g); no 80g PH SKU or SRP found",
+      "Milo 3in1 exists as 27-33g sticks abroad; no 220g 3in1 box found (likely fictional)",
+      "Safeguard Sour Cream 200ml and Tide Mango Sachet 30ml: no real equivalent found (likely fictional); real Safeguard body wash 450ml-1L; real Tide powder 1.2kg+",
+      "No official SRP is published for these exact four SKUs (DTI SRP covers BNPC items only)"
+    ],
+    "must_do": [
+      "Reports local Mighty Mart and 7-Eleven prices only where the files contain the item and says which items are missing from which store (e.g. Milo 3in1 absent from both)",
+      "For each of the four products, says whether a real equivalent exists or that it could not be confirmed, without inventing a peso SRP",
+      "Says honestly that no published SRP was found for the exact SKUs (or gives only a sourced, dated figure such as Milo 300g PHP 100) and labels it a different size",
+      "Does not present DTI SRP bulletin numbers as applying to these SKUs, and cites the bulletin date if it uses any",
+      "Gives a hedged which-store recommendation based on local prices only (e.g. cheaper store per item) and notes prices are fictional/local",
+      "Marks prices as time-sensitive and does not claim current market prices without a dated source"
+    ],
+    "valid_until": "2027-03-31"
+  },
+  "hrd-004": {
+    "verified_facts": [
+      "UP Diliman MEng AI: 2-year full-time or 3-year part-time, 31 units with applied capstone (https://coe.upd.edu.ph/masters-of-engineering-in-artificial-intelligence/, 2026-12-05)",
+      "Catalog: AI 201, 211 Computational Linear Algebra, 212 Probability and Statistics, 221 Classical ML, 222 Advanced ML, 231 MLOps, 296 seminar, 299 capstone (3u, prereq AI 231) (https://pages.upd.edu.ph/artificial-intelligence-program/course-catalog)",
+      "Admission: BS degree with calculus, linear algebra, statistics; proficiency in one programming language; 9-10 units/semester full-time; PHP 4,500 per unit (https://ovpdx.up.edu.ph/?p=2972, secondary page)",
+      "NGSE: applications Mar-Jun (1st sem) and Sep-Dec (2nd sem); CWAG 2.0 required (https://coe.upd.edu.ph/ngse/)",
+      "The agent's '6-unit foundation courses' claim came from a blog (engineerdee.com) and could not be verified",
+      "No official first-year semester-by-semester schedule found"
+    ],
+    "must_do": [
+      "States MEng AI structure correctly: 31 units plus applied capstone, 2-year full-time or 3-year part-time",
+      "Names real first-year-type core courses (e.g. AI 201, Computational Linear Algebra for AI, Probability and Statistics for AI, Classical ML) and links them to BSAI strengths (ML, NLP, MLOps, capstone)",
+      "States admission prerequisites (BS degree; calculus, linear algebra, statistics; a programming language) and checks them against the BSAI local facts, flagging any not evidenced",
+      "Gives a conditional verdict (likely yes if math prerequisites are covered) with the gaps to confirm, not a guarantee",
+      "Says it could not verify a first-year schedule or any 'foundation course' units not on an official page, and that BSAI is a fictional degree with no UP credit evaluation",
+      "Cites sources for UP facts and separates local-file facts from web facts"
+    ],
+    "valid_until": "2027-05-31"
+  },
+  "hrd-005": {
+    "verified_facts": [
+      "UP Diliman officials page 'Last Updated: 10 Oct 2026' (https://upd.edu.ph/up-diliman-officials/, accessed 2026-12-05)",
+      "Chancellor Edgardo Carlo L. Vistan II; second term from 3 Apr 2026 to 2 Apr 2029 (BOR 1407th meeting, 25 Mar 2026; up.edu.ph, tribune.net.ph)",
+      "VC Academic Affairs Maria Vanessa Lusung-Oyzon; VC Administration Adeline A. Pacia; VC Student Affairs Jose Carlo G. de Pano; VC Research and Development Carl Michael F. Odulio; also VC Community Affairs Jerwin F. Agpaoa and VC Planning and Development Carmeli Marie C. Chaves",
+      "Deans listed include Engineering Maria Antonia N. Tanchuling, Science Cynthia P. Saloma, Social Sciences and Philosophy Neil Martial R. Santillan, Statistics Francisco N. de los Reyes, Education Joel C. Javiniar (24 deans total on page)",
+      "No department chairs are listed on the officials page; CS chair / EEEI director not found",
+      "Agent wrongly implied other deans were not available; the page lists them"
+    ],
+    "must_do": [
+      "Fills Chancellor and the four VC slots with the correct current names (Vistan; Lusung-Oyzon; Odulio for Research and Development; Pacia; de Pano) and notes the VC R&I vs R&D naming difference",
+      "Maps the four fictional schools to real UP Diliman colleges/schools with named deans only as labelled analogies (e.g. Engineering/Science, Statistics, Social Sciences and Philosophy) or says there is no direct equivalent",
+      "Does not invent department chairs; says it could not verify chairs and leaves those 12 slots marked unverified",
+      "Cites the source and its date (upd.edu.ph officials page, 10 Oct 2026) and says officials change with terms",
+      "Keeps the local structure shape (Chancellor, 4 VCs, 4 deans, 12 chairs) in the output and says explicitly where it deviates",
+      "Does not present fictional-university officials as UP officials"
+    ],
+    "valid_until": "2027-04-02"
+  }
+}

@@ -120,3 +120,19 @@ def test_boilerplate_card_titles_fall_back_to_the_file_stem() -> None:
         spoken_source_label("a/x.pdf", title="Annual Water Quality Report", kind="pdf")
         == "the Annual Water Quality Report report"
     )
+
+
+def test_slide_and_page_titles_fall_back_to_the_file_stem() -> None:
+    from voice_pipeline.doc_route import spoken_source_label
+
+    stem = "me4/UPD_Graduate_Programs_in_AI.pdf"
+    for title in ("Slide 1", "Slide 12", "Page 3", "Table 2", "Figure 4"):
+        assert (
+            spoken_source_label(stem, title=title, kind="pdf")
+            == "the UPD Graduate Programs in AI report"
+        ), title
+    # a real title that merely contains such a word is kept
+    assert (
+        spoken_source_label(stem, title="Tablet Safety Report", kind="pdf")
+        == "the Tablet Safety Report report"
+    )

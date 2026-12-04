@@ -53,6 +53,13 @@ HARD_MODE_BUDGET_S: float = _parse_budget(os.environ.get("HARD_MODE_BUDGET_S"))
 HARD_MODE_WEB_MAX_CALLS: int = _parse_web_max_calls(os.environ.get("HARD_MODE_WEB_MAX_CALLS"))
 
 
+def hard_mode_enabled() -> bool:
+    """Owner rule 2026-12-05: every DeepSeek turn runs with the RECAP notebook (tickets 420/433).
+    Until the RECAP is shipped, "use DeepSeek" stays OFF: ``DOC_HARD_MODE`` must be truthy
+    (``1/true/on/yes``) to switch it on; the spoken cue is still stripped from the question."""
+    return os.environ.get("DOC_HARD_MODE", "").strip().lower() in {"1", "true", "on", "yes"}
+
+
 def hard_mode_model() -> str:
     """Active hard-mode OpenRouter model (env ``HARD_MODE_MODEL`` or module constant)."""
     env = os.environ.get("HARD_MODE_MODEL", "").strip()

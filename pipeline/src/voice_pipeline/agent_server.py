@@ -909,7 +909,11 @@ class AgentServer:
         said, hard = hard_mode.detect_hard_mode(said)
         use_hard = False
         if hard:
-            if provider_failover.read_openrouter_key():
+            if not hard_mode.hard_mode_enabled():
+                _logger.warning(
+                    "hard-mode cue detected but DOC_HARD_MODE is off; default docs path"
+                )
+            elif provider_failover.read_openrouter_key():
                 use_hard = True
             else:
                 _logger.warning(

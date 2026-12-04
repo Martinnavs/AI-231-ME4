@@ -358,7 +358,7 @@ _SPOKEN_TITLE_MAX_WORDS = 12
 #: a boilerplate first line ("Effective AY 2027-2028", "Page 3", "Total 20 units") is not a name
 _SPOKEN_BOILERPLATE = re.compile(
     r"^(?:effective|as of|revised|last updated|updated|version|rev\.?|page|date|draft"
-    r"|confidential)\b|\b\d+\s+units?\b",
+    r"|confidential|slide|sheet|table|figure)\s*\d*\b|\b\d+\s+units?\b",
     re.IGNORECASE,
 )
 #: an auto-generated table description is not a document name
