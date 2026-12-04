@@ -725,6 +725,7 @@ def l1b_guard(
     document: str,
     *,
     now: datetime | None = None,
+    truncated: bool = False,
 ) -> tuple[str | None, str]:
     """The ticket-281 (L1B) wrong-answer guards for an accepted answer. Returns
     ``(veto, corrected_answer)``: ``veto`` is None when the answer is grounded (the
@@ -736,6 +737,14 @@ def l1b_guard(
     #    content tokens in the loaded document.
     if not quote or quote_overlap(quote, document) < QUOTE_OVERLAP_MIN:
         return "quote_grounding", answer
+    # 1b. (ticket 403, DOC_TRUNC_GUARD) count/total/sum/average over a partial view
+    #     must not return a bare number so the cascade can run instead.
+    if (
+        doc_trunc_guard_enabled()
+        and (truncated or _PARTIAL_VIEW_MARKER in document)
+        and _is_truncated_count_question(question)
+    ):
+        return "truncated_partial_view", answer
     # 2. whole-doc rare-acronym presence: the asked entity must be in the document
     #    (catches wrong-file entity swaps; 'Bestbuy'/'FY2021'-style names pass).
     for ac in rare_acronyms(question):
@@ -828,6 +837,51 @@ def doc_bridge_hop_enabled() -> bool:
     run only when ``DOC_LOOP`` is on), so the flag is read together with it -
     ``DOC_BRIDGE_HOP`` alone changes nothing (byte-identical)."""
     return _env_flag("DOC_BRIDGE_HOP") and doc_loop_enabled()
+
+
+def doc_trunc_guard_enabled() -> bool:
+    """Truncation guard for count/aggregate answers on partial views (ticket 403):
+    env ``DOC_TRUNC_GUARD``, default OFF. Flag off = current behaviour byte-identical."""
+    return _env_flag("DOC_TRUNC_GUARD")
+
+
+_PARTIAL_VIEW_MARKER = "[PARTIAL VIEW:"
+_TRUNC_AGG_CUE_RE = re.compile(
+    r"\b(?:average|mean|sum|total|combined|altogether|in\s+total|count\s+of|total\s+number"
+    r"|how\s+often)\b",
+    re.IGNORECASE,
+)
+_TRUNC_NUMBER_OF_RE = re.compile(r"\bnumber\s+of\b", re.IGNORECASE)
+_TRUNC_ID_NUM_PREFIX_RE = re.compile(
+    r"\b(?:phone|telephone|fax|serial|model|part|item|order|invoice|ticket|account"
+    r"|tracking|reference|room|badge|lot|batch|case|file|page|line|row|id|pin|zip"
+    r"|postal|code|tax|vat|policy|contract|permit|license|chassis|vin|ssn|isbn|sku)"
+    r"\s+number\s+of\b",
+    re.IGNORECASE,
+)
+_TRUNC_HOW_MANY_RE = re.compile(r"\bhow\s+many\b", re.IGNORECASE)
+_TRUNC_SINGLE_ROW_RE = re.compile(
+    r"(?i:\b(?:this|that)\s+(?:item|product|part|sku|row|entry|record|order|ticket"
+    r"|invoice|unit|model|device|machine|turbine|pump|cabin|room|suite|van|truck"
+    r"|manual|form|bar|bottle|box|package|shipment)\b)"
+    r"|(?i:\b(?:item|sku|part|unit|model|room|turbine|pump|order|ticket|invoice)\s+)"
+    r"(?:#?\d+|[A-Z]\b|[A-Za-z0-9-]*\d[A-Za-z0-9-]*\b)"
+    r"|#\d+\b"
+    r"|\b[A-Z]{2,}-\d+\b"
+)
+
+
+def _is_truncated_count_question(question: str) -> bool:
+    """True when ``question`` asks for a count/total/sum/average over a dataset
+    rather than a single-row lookup (ticket 403)."""
+    q = str(question or "")
+    if _TRUNC_AGG_CUE_RE.search(q) is not None:
+        return True
+    if _TRUNC_NUMBER_OF_RE.search(q) is not None and _TRUNC_ID_NUM_PREFIX_RE.search(q) is None:
+        return True
+    if _TRUNC_HOW_MANY_RE.search(q) is not None:
+        return _TRUNC_SINGLE_ROW_RE.search(q) is None
+    return False
 
 
 #: The connectors that separate the things a question names (word-boundary,
@@ -1151,6 +1205,12 @@ def multifile_guard(
             return "quote_file_not_loaded", answer
         if not quote or _fold(quote) not in _fold(text):
             return "quote_not_verbatim", answer
+    if (
+        doc_trunc_guard_enabled()
+        and any(_PARTIAL_VIEW_MARKER in text for text in files_text.values())
+        and _is_truncated_count_question(question)
+    ):
+        return "truncated_partial_view", answer
     for ac in rare_acronyms(question):
         combined = "".join(files_text.values())
         if not acronym_present(ac, re.sub(r"\s+", "", combined).lower()):
@@ -1955,7 +2015,10 @@ async def read_documents(
     # fire "compute" (only when the reader reply actually carries a calc)
     if calc_expr is not None:
         await _emit_progress(progress, "compute", {})
-    veto, answer = l1b_guard(question, answer, quote, calc_expr, document, now=now)
+    is_truncated = any(bool(p.get("truncated")) for p in passages)
+    veto, answer = l1b_guard(
+        question, answer, quote, calc_expr, document, now=now, truncated=is_truncated
+    )
     if veto is not None:
         return DocResult(
             "none",

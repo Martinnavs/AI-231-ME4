@@ -23,3 +23,6 @@
 
 ## Non-Goals
 - No SQL tool (ticket 390b), no catalog picker (392), no change to the answer prompts, no new dependency, no web routing, no tuning on `eval/me4zip_sealed*`. No commits.
+
+## Execution Log
+- 2026-12-04: Implemented count/comparison intent routing behind `DOC_INTENT_COUNTS` (default OFF) in `pipeline/src/voice_pipeline/intent_parser.py`, truncation metadata + `[PARTIAL VIEW: ...]` prefix inside `DbIndex._windowed_file` behind `DOC_TRUNC_GUARD` (default OFF) in `src/voice_agent/rag/dbindex.py`, and the truncation guard (`truncated_partial_view` veto on count/total/sum/average queries over truncated views) in `pipeline/src/voice_pipeline/doc_reader.py`. Added offline test suites `pipeline/tests/test_intent_counts_403.py` (18 count/comparison cases, 12 single-fact cases + temporal-unit guard, flag-off identity, `doc_loop.loop_eligible`, and `doc_reader` truncation guard checks) and `tests/test_dbindex_trunc_guard_403.py` (page-less truncated window metadata/prefix, small-file byte-identity, flag-off identity, and `read_documents` integration). Verified line lengths <= 100 and diff scope via read-only `git diff` / `grep`; per Acceptance Criterion 4, did not run python, pytest, or ruff (left for the orchestrator).
