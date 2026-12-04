@@ -2830,6 +2830,7 @@ def _make_default_ask_fn(
     multifile: bool = False,
     doc_loop: bool = False,
     doc_bridge: bool = False,
+    web: Callable[[str], Awaitable[str | None]] | None = None,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
     """Build real-lane or transport-backed ask_fn(row) -> result dict.
 
@@ -2986,6 +2987,7 @@ def _make_default_ask_fn(
                 question,
                 context=context_fn,
                 request=doc_request,
+                web=web,
                 file_names=file_names,
                 card=lambda k: cards.get(str(k)),
                 now=now_dt,
@@ -3074,6 +3076,7 @@ def run_questions_stage(
     gemini_inner_request: Any | None = None,
     limit: int | None = None,
     strata: Sequence[str] | None = None,
+    web: Callable[[str], Awaitable[str | None]] | None = None,
 ) -> dict[str, Any]:
     """Run Stage questions: filter tier/exclusions, answer, score, safety & baseline gate.
 
@@ -3229,6 +3232,7 @@ def run_questions_stage(
                 multifile=multifile,
                 doc_loop=doc_loop,
                 doc_bridge=doc_bridge,
+                web=web,
             )
             index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:

@@ -845,6 +845,12 @@ def doc_trunc_guard_enabled() -> bool:
     return _env_flag("DOC_TRUNC_GUARD")
 
 
+def doc_docweb_enabled() -> bool:
+    """Unblock ``doc_plus_web`` local+web halves (ticket 407b): env ``DOC_DOCWEB``,
+    default OFF. Flag off = current behaviour byte-identical."""
+    return _env_flag("DOC_DOCWEB")
+
+
 _PARTIAL_VIEW_MARKER = "[PARTIAL VIEW:"
 _TRUNC_AGG_CUE_RE = re.compile(
     r"\b(?:average|mean|sum|total|combined|altogether|in\s+total|count\s+of|total\s+number"
@@ -1143,6 +1149,39 @@ READER_SCHEMA_MULTIFILE: dict[str, Any] = {
     },
     "required": ["status"],
 }
+
+
+def _multifile_docweb_system() -> str:
+    """Multi-file prompt variant when ``DOC_DOCWEB`` is ON and ``needs_web`` is True."""
+    return (
+        READER_SYSTEM_MULTIFILE.replace(
+            'never guess a missing value, and never reply "web": these are the user\'s '
+            "own files, there is no web part.",
+            "never guess a missing value; when the files state a local part and the rest "
+            'needs the web, reply status "web" with the local answer, verbatim quotes, and '
+            "web_question.",
+        ).replace(
+            'status: "answer" when the files state the full answer, "none" when any needed '
+            "fact is missing.",
+            'status: "answer" when the files state the full answer, "web" when the files '
+            'state a local part and the rest needs the web, "none" when the local part is '
+            "missing.",
+        )
+        + ' web_question: a self-contained question for the web part when status is "web" '
+        "(null otherwise)."
+    )
+
+
+def _multifile_docweb_schema() -> dict[str, Any]:
+    """Multi-file reply schema allowing ``status == "web"`` and ``web_question``."""
+    return {
+        **READER_SCHEMA_MULTIFILE,
+        "properties": {
+            **READER_SCHEMA_MULTIFILE["properties"],
+            "status": {"type": "string", "enum": ["answer", "none", "web"]},
+            "web_question": {"type": ["string", "null"]},
+        },
+    }
 
 
 def _parse_multifile_quotes(reply: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -1827,6 +1866,13 @@ async def read_documents(
     if sources:
         await _emit_progress(progress, "file", {"file": sources[0]})
 
+    docweb_on = doc_docweb_enabled()
+    needs_web = False
+    if docweb_on:
+        from voice_pipeline import intent_parser
+
+        needs_web = bool(intent_parser.parse_intent(question, list(file_names)).get("needs_web"))
+
     document = doc_text(passages)
     files_text = doc_text_by_file(passages) if multifile else {}
     if multifile and len(sources) > 1:
@@ -1836,13 +1882,24 @@ async def read_documents(
         await _emit_progress(progress, "second_file", {"file": sources[1]})
     content = reader_content(question, document, now)
     thinking = READER_THINKING_CALC if calc_cue(question) else READER_THINKING
-    system = READER_SYSTEM_MULTIFILE if multifile else READER_SYSTEM
+    if multifile:
+        system = (
+            _multifile_docweb_system() if (docweb_on and needs_web) else READER_SYSTEM_MULTIFILE
+        )
+    else:
+        system = READER_SYSTEM
     if doc_loop_enabled():
         # ticket 384: the clock-time calc functions exist in the safe-calc
         # grammar only with the DOC_LOOP flag - the prompt mentions them only
         # then too (flag off is byte-identical)
         system += READER_TIME_CALC_NOTE
-    schema: dict[str, Any] = READER_SCHEMA_MULTIFILE if multifile else READER_SCHEMA
+    schema: dict[str, Any]
+    if multifile:
+        schema = (
+            _multifile_docweb_schema() if (docweb_on and needs_web) else READER_SCHEMA_MULTIFILE
+        )
+    else:
+        schema = READER_SCHEMA
     # ticket 320: subtract the time already spent on retrieval/context building, so the
     # model call gets what is LEFT of the budget - retrieval + model together fit inside
     # budget_s (before the fix the model call got the full budget on top of the retrieval
@@ -1898,6 +1955,43 @@ async def read_documents(
         # missing fact, or a stray "web" reply is an honest DocResult("none") - never
         # a guess, and the user's own data is never sent to the web
         await _emit_progress(progress, "verify", {})
+        if docweb_on and needs_web:
+            reply_status = reply.get("status")
+            verify_reply = {**reply, "status": "answer"} if reply_status == "web" else reply
+            local_res = finalize_multifile_answer(
+                verify_reply,
+                question,
+                files_text,
+                file_names=file_names,
+                card=card,
+                now=now,
+                sources=sources,
+                calls=calls,
+            )
+            if local_res.status != "accepted":
+                return local_res
+            web_q_mf = str(reply.get("web_question") or "").strip() or question
+            if web is None:
+                if reply_status == "web":
+                    return DocResult(
+                        "web",
+                        answer=local_res.answer,
+                        file=local_res.file,
+                        quotes=list(local_res.quotes),
+                        web_question=web_q_mf,
+                        calc=local_res.calc,
+                        sources=list(local_res.sources),
+                        calls=local_res.calls,
+                        source_year=local_res.source_year,
+                        date_min=local_res.date_min,
+                        date_max=local_res.date_max,
+                        quote_found=local_res.quote_found,
+                        quote_files=list(local_res.quote_files),
+                    )
+                return local_res
+            return await _attach_web_half(
+                local_res, web=web, web_q=web_q_mf, budget_s=budget_s, started=started
+            )
         return finalize_multifile_answer(
             reply,
             question,
@@ -1927,11 +2021,26 @@ async def read_documents(
         # already ran the web and does not look up twice. Without a web callable the
         # fall-through DocResult("web") stands for the caller's own web fallback/miss
         # path (the document part rides along for the logs).
-        if not web_q:
+        has_local_web_half = docweb_on and needs_web and bool(answer)
+        if not web_q and not has_local_web_half:
             return DocResult("none", sources=sources, calls=calls)
         if file_ and not _file_known(file_, file_names):
             return DocResult("none", sources=sources, calls=calls)
         if web is None:
+            if not web_q and has_local_web_half:
+                return _build_accepted_local_result(
+                    question=question,
+                    answer=answer,
+                    file_=file_,
+                    quote=quote,
+                    pages=pages,
+                    calc_expr=calc_expr,
+                    document=document,
+                    file_names=file_names,
+                    card=card,
+                    sources=sources,
+                    calls=calls,
+                )
             return DocResult(
                 "web",
                 answer=answer or None,
@@ -1945,38 +2054,38 @@ async def read_documents(
                 quote_found=_quote_found(quote, document),
                 quote_files=[file_] if file_ else [],
             )
-        # the same fields the accepted path resolves (the citation lead, the source's
-        # period label, the card's date range) - so the spoken combination and the
-        # sufficiency fields match the legacy lane's web branch
-        card_ = card(file_) if card is not None else None
-        # ticket 352: the SPOKEN citation lead - the document's human name, never
-        # a filename/extension/path
-        spoken = format_citation_spoken(
-            answer,
-            {"file": file_},
-            list(file_names),
-            title=card_field(card_, "title"),
-            kind=card_field(card_, "kind"),
+        local_res = _build_accepted_local_result(
+            question=question,
+            answer=answer,
+            file_=file_,
+            quote=quote,
+            pages=pages,
+            calc_expr=calc_expr,
+            document=document,
+            file_names=file_names,
+            card=card,
+            sources=sources,
+            calls=calls,
         )
-        year = source_year(
-            str((card_ or {}).get("date_max") or ""), file_, str((card_ or {}).get("title") or "")
-        )
-        card_min = (card_ or {}).get("date_min")
-        card_max = (card_ or {}).get("date_max")
-        date_min = str(card_min) if isinstance(card_min, str) and card_min else None
-        date_max = str(card_max) if isinstance(card_max, str) and card_max else None
-        if has_temporal_cue(question) and year:
-            head, _, tail = spoken.partition(": ")
-            spoken = f"{head} ({year}): {tail}"
+        if has_local_web_half:
+            return await _attach_web_half(
+                local_res,
+                web=web,
+                web_q=web_q or question,
+                budget_s=budget_s,
+                started=started,
+            )
         # ticket 405: the model call above may have consumed most of the budget, so the
         # `remaining` computed before it is stale - recompute it right before the web call
         # (one turn must not run ~2x budget_s); below 1.5 s the web call cannot fit, so
         # skip it and fall through to the honest hedge below
+        assert web_q is not None
         remaining = budget_s - (time.monotonic() - started)
         web_text = None
         if remaining >= 1.5:
             with contextlib.suppress(TimeoutError, Exception):
                 web_text = await asyncio.wait_for(web(web_q), timeout=remaining)
+        spoken = local_res.spoken or ""
         if web_text:
             spoken = f"{spoken}. {web_text}".strip() if answer.strip() else web_text
             return DocResult(
@@ -1990,11 +2099,11 @@ async def read_documents(
                 calc=calc_expr,
                 sources=sources,
                 calls=calls,
-                source_year=year,
-                date_min=date_min,
-                date_max=date_max,
+                source_year=local_res.source_year,
+                date_min=local_res.date_min,
+                date_max=local_res.date_max,
                 cited_pages=pages,
-                quote_found=_quote_found(quote, document),
+                quote_found=local_res.quote_found,
                 quote_files=[file_] if file_ else [],
             )
         # ticket 352: the doc part may be empty (the reader put everything on the
@@ -2010,11 +2119,11 @@ async def read_documents(
             calc=calc_expr,
             sources=sources,
             calls=calls,
-            source_year=year,
-            date_min=date_min,
-            date_max=date_max,
+            source_year=local_res.source_year,
+            date_min=local_res.date_min,
+            date_max=local_res.date_max,
             cited_pages=pages,
-            quote_found=_quote_found(quote, document),
+            quote_found=local_res.quote_found,
             quote_files=[file_] if file_ else [],
         )
 
@@ -2049,6 +2158,45 @@ async def read_documents(
             quote_files=[file_],
         )
 
+    local_res = _build_accepted_local_result(
+        question=question,
+        answer=answer,
+        file_=file_,
+        quote=quote,
+        pages=pages,
+        calc_expr=calc_expr,
+        document=document,
+        file_names=file_names,
+        card=card,
+        sources=sources,
+        calls=calls,
+    )
+    if docweb_on and needs_web and web is not None:
+        return await _attach_web_half(
+            local_res,
+            web=web,
+            web_q=web_q or question,
+            budget_s=budget_s,
+            started=started,
+        )
+    return local_res
+
+
+def _build_accepted_local_result(
+    *,
+    question: str,
+    answer: str,
+    file_: str,
+    quote: str | None,
+    pages: list[int],
+    calc_expr: str | None,
+    document: str,
+    file_names: Sequence[str],
+    card: Callable[[str], Mapping[str, Any] | None] | None,
+    sources: list[str],
+    calls: int,
+) -> DocResult:
+    """Build the single-pass accepted ``DocResult`` with spoken citation and card metadata."""
     card_ = card(file_) if card is not None else None
     # ticket 352: the SPOKEN citation lead - the document's human name, never a
     # filename/extension/path
@@ -2071,7 +2219,6 @@ async def read_documents(
     if has_temporal_cue(question) and year:
         head, _, tail = spoken.partition(": ")
         spoken = f"{head} ({year}): {tail}"
-
     return DocResult(
         "accepted",
         spoken=spoken,
@@ -2086,7 +2233,78 @@ async def read_documents(
         date_max=date_max,
         cited_pages=pages,
         quote_found=_quote_found(quote, document),
-        quote_files=[file_],
+        quote_files=[file_] if file_ else [],
+    )
+
+
+def _is_hedged_web(text: str | None) -> bool:
+    """True when a web reply expresses uncertainty rather than a confirmed fact."""
+    low = str(text or "").lower()
+    return "couldn't confirm" in low or "could not confirm" in low
+
+
+def _format_local_provenance(spoken: str) -> str:
+    """Format the local spoken answer with an explicit ``From your files, ...`` lead."""
+    text = str(spoken or "").strip()
+    if not text:
+        return ""
+    if text.lower().startswith("from your files"):
+        out = text
+    elif text.lower().startswith("as per your documents: "):
+        rest = text[len("as per your documents: ") :].strip()
+        out = f"From your files, {rest}"
+    elif text.startswith("As per "):
+        out = f"From your files, a{text[1:]}"
+    else:
+        out = f"From your files, {text}"
+    if out[-1] not in ".!?":
+        out += "."
+    return out
+
+
+async def _attach_web_half(
+    local_res: DocResult,
+    *,
+    web: Callable[[str], Awaitable[str | None]],
+    web_q: str,
+    budget_s: float,
+    started: float,
+) -> DocResult:
+    """Attempt the web half inside the true remaining budget, preserving ``local_res``."""
+    local_spoken = _format_local_provenance(local_res.spoken or local_res.answer or "")
+    remaining = budget_s - (time.monotonic() - started)
+    raw_web: str | None = None
+    if remaining >= 1.5:
+        with contextlib.suppress(TimeoutError, Exception):
+            raw_web = await asyncio.wait_for(web(web_q), timeout=remaining)
+    web_clean = str(raw_web).strip() if isinstance(raw_web, str) else ""
+    if web_clean and not _is_hedged_web(web_clean):
+        web_spoken = (
+            web_clean if web_clean.lower().startswith("on the web") else f"On the web, {web_clean}"
+        )
+        spoken = f"{local_spoken} {web_spoken}".strip() if local_spoken else web_spoken
+        confirmed_web: str | None = web_clean
+    else:
+        hedge = "I couldn't confirm the rest on the web."
+        spoken = f"{local_spoken} {hedge}".strip() if local_spoken else hedge
+        confirmed_web = None
+    return DocResult(
+        "accepted",
+        spoken=spoken,
+        answer=local_res.answer,
+        file=local_res.file,
+        quotes=list(local_res.quotes),
+        web_question=web_q,
+        web_text=confirmed_web,
+        calc=local_res.calc,
+        sources=list(local_res.sources),
+        calls=local_res.calls,
+        source_year=local_res.source_year,
+        date_min=local_res.date_min,
+        date_max=local_res.date_max,
+        cited_pages=list(local_res.cited_pages),
+        quote_found=local_res.quote_found,
+        quote_files=list(local_res.quote_files),
     )
 
 
