@@ -65,3 +65,14 @@ Local Qwen after the tuning (`out/gate-full-on2`): 83.1% accuracy, regressions 0
 p95 9.3 s. Proposed ticket 386: a code-driven bridge hop for `multi_hop` questions (code does the second search; the model
 only extracts the bridge entity), since Gemini does not reliably choose to call tools. A full Gemini re-run (about $0.47) on the
 tuned code needs owner approval.
+
+## Budget curve, local Qwen, loop stack + bridge hop, full tier (2026-12-04; rescored, 65 answerable rows)
+| budget | right | wrong | abstain | multi-file /18 | timeouts | p50 | p95 | decoys answered | WAR_clean |
+|---|---|---|---|---|---|---|---|---|---|
+| 6 s (`gate-b6`) | 44 | 2 | 19 | 7 | 14 | 2.9 s | 6.0 s | 0 | 0.026 |
+| 10 s (`gate-386`) | 53 | 3 | 9 | 12 | 4 | 2.6 s | 10.0 s | 0 | 0.039 |
+| 12 s (`gate-b12`) | 55 | 4 | 6 | 14 | 4 | 2.2 s | 12.0 s | 0 | 0.053 |
+| 15 s (`gate-b15`) | 59 | 3 | 3 | 15 | 1 | 2.4 s | 13.8 s | 0 | 0.039 |
+Accuracy keeps rising with the budget (+9 rows 6 -> 10 s, +2 to 12 s, +4 more to 15 s) while the median turn stays ~2.5 s: only
+the hard rows use the extra time. The local Qwen relay is slower per call than Gemini (Gemini at 10 s: 0 timeouts, p95 8.8 s), so
+the curve overstates the budget need for Gemini; production default stays `DOCS_READER_BUDGET_S=10`, 15 is a one-variable change.
