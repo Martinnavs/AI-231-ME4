@@ -205,3 +205,12 @@ not valid. Re-run at a 60 s budget (head 47df752, `out/gate-384c`) against the e
 - p95 26 s at a 60 s budget on the slow endpoint (loop-entered rows 10-33 s). The 10 s p95 criterion is NOT yet verified:
   re-run `CI_GATE_BUDGET_S=10` when the endpoint is back to p50 ~2 s.
 Flags off is byte-identical (tests). gld-048 stays a documented negative (needs file cards).
+
+## 10 s re-check on the merged head (2026-12-04, endpoint recovered, p50 2.5 s)
+
+`out/gate-b10-final` (loop on, `DOC_MULTIFILE=1,DOC_LOOP=1`, budget 10 s) vs `out/gate-b10-loop3` (52 right): 56 right, p95 9.26 s
+(<= 10 s), decoys 0/10, `WAR_clean` 0.0735, hygiene 0. One baseline-right row did not hold: gld-053 (user_style) timed out at
+10.0 s. Three repeats of the user_style stratum at 10 s (`out/gate-flaky-1..3`): gld-053 right twice (loop `verified`, 4.3 and
+4.8 s) and an honest abstain once (loop `wall_clock`, 9.3 s); never a wrong answer. Step 0 of this row abstains in some runs
+(Qwen latency/answer variance on a long arXiv PDF) and the loop then decides: flaky at the budget boundary, not a regression of
+the code. Recorded as a known flaky row; the strict "0 regressions" rule is met on every non-flaky row.
