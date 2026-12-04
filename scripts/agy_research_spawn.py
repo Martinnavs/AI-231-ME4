@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -120,6 +121,21 @@ def main(argv: list[str] | None = None) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
 
     brief = args.brief.read_text()
+    # a repo-relative path in the brief that is a SYMLINK to somewhere outside the repo (here:
+    # `out` -> the w250 worktree's out/) needs its REAL target in the read rules, or the first
+    # read through it is denied and the run ends (the 395 run died exactly like this)
+    auto_reads: list[Path] = []
+    for tok in sorted(set(re.findall(r"(?<![\w./-])((?:[\w.-]+/)+[\w.-]*)", brief))):
+        cand = repo / tok.rstrip("/")
+        try:
+            real = cand.resolve()
+            real.relative_to(repo)
+        except ValueError:
+            if cand.exists() and real not in auto_reads:
+                auto_reads.append(real)
+        except OSError:
+            continue
+    args.read = [*args.read, *auto_reads]
     if "TOOLING NOTE" not in brief:
         args.brief.write_text(brief.rstrip() + "\n" + TOOLING_NOTE)
     settings = build_settings(repo, list(args.read), [out, result])
