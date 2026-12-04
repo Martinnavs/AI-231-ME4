@@ -125,16 +125,17 @@ def main(argv: list[str] | None = None) -> int:
     # `out` -> the w250 worktree's out/) needs its REAL target in the read rules, or the first
     # read through it is denied and the run ends (the 395 run died exactly like this)
     auto_reads: list[Path] = []
+    # grant the WHOLE real target of the symlinked component (the agent follows `out/...` to
+    # sibling paths such as out/gate-*/, not only the one the brief names)
     for tok in sorted(set(re.findall(r"(?<![\w./-])((?:[\w.-]+/)+[\w.-]*)", brief))):
-        cand = repo / tok.rstrip("/")
-        try:
-            real = cand.resolve()
-            real.relative_to(repo)
-        except ValueError:
-            if cand.exists() and real not in auto_reads:
-                auto_reads.append(real)
-        except OSError:
-            continue
+        cur = repo
+        for part in Path(tok.rstrip("/")).parts:
+            cur = cur / part
+            if cur.is_symlink():
+                real = cur.resolve()
+                if real.exists() and not real.is_relative_to(repo) and real not in auto_reads:
+                    auto_reads.append(real)
+                break
     args.read = [*args.read, *auto_reads]
     if "TOOLING NOTE" not in brief:
         args.brief.write_text(brief.rstrip() + "\n" + TOOLING_NOTE)
