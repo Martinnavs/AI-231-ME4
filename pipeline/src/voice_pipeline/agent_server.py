@@ -43,6 +43,7 @@ from voice_pipeline import (
     doc_loop,
     doc_route,
     fast_path,
+    hard_mode,
     net,
     provider_failover,
     question,
@@ -898,7 +899,16 @@ class AgentServer:
         ``self._doc_narration`` for the turn's row. Flag off (or the legacy lane): the
         call below is unchanged - no Narrator, no progress hook, no narration fields.
         """
-        key = norm(said)
+        said, hard = hard_mode.detect_hard_mode(said)
+        use_hard = False
+        if hard:
+            if provider_failover.read_openrouter_key():
+                use_hard = True
+            else:
+                _logger.warning(
+                    "hard-mode cue detected without an OpenRouter key; using default docs path"
+                )
+        key = f"hard:{norm(said)}" if use_hard else norm(said)
         self._doc_narration = None
         if key in self._doc_cache:
             return self._doc_cache[key]
@@ -932,8 +942,20 @@ class AgentServer:
                 return True
             return any(r.get("rel_key") == rel_key for r in rows)
 
-        assert self.doc_json_request is not None
-        doc_request = self.doc_json_request  # narrowed for the closures below
+        if use_hard:
+            doc_request: JsonRequest = hard_mode.make_hard_json_request()
+            doc_web: Callable[[str], Awaitable[str | None]] = hard_mode.make_hard_web(
+                now.strftime("%Y-%m-%d")
+            )
+            budget_s = hard_mode.hard_mode_budget_s()
+            if on_say is not None:
+                with contextlib.suppress(Exception):
+                    await on_say("Thinking this through with DeepSeek.")
+        else:
+            assert self.doc_json_request is not None
+            doc_request = self.doc_json_request  # narrowed for the closures below
+            doc_web = _web
+            budget_s = DOCS_READER_BUDGET_S
         if DOC_LANE == "wholedoc":
             # ticket 280 (wholedoc T3): the whole-file single-call reader. Its context is
             # the doc_context MCP tool (DbIndex.doc_context: whole files with page markers,
@@ -1053,11 +1075,11 @@ class AgentServer:
                     said,
                     context=_doc_ctx,
                     request=doc_request,
-                    web=_web,
+                    web=doc_web,
                     file_names=doc_route.cached_files(self),
                     card=self.file_card,
                     now=now,
-                    budget_s=DOCS_READER_BUDGET_S,
+                    budget_s=budget_s,
                     multifile=mf,
                     **_sheets_db_kw,
                     **step0_extra,
@@ -1065,6 +1087,7 @@ class AgentServer:
                 # ticket 366: the bounded loop as a CASCADE behind step 0 (the
                 # stop conditions and verified-quote guards live in doc_loop)
                 if doc_loop_enabled():
+                    cascade_extra: dict[str, Any] = {"web": doc_web} if use_hard else {}
                     res, _ = await doc_loop.cascade(
                         said,
                         res,
@@ -1075,11 +1098,12 @@ class AgentServer:
                         file_names=doc_route.cached_files(self),
                         card=self.file_card,
                         now=now,
-                        budget_s=DOCS_READER_BUDGET_S,
+                        budget_s=budget_s,
                         elapsed_s=time.monotonic() - work_started,
                         progress=progress_hook,
                         sql=_loop_sql,
                         sheet_cards=_sheet_cards,
+                        **cascade_extra,
                     )
                 return res
 
@@ -1109,11 +1133,11 @@ class AgentServer:
             result = await ask_documents(
                 said,
                 context=_ctx,
-                request=self.doc_json_request,
-                web=_web,
+                request=doc_request,
+                web=doc_web,
                 catalog=_catalog,
                 file_names=doc_route.cached_files(self),
-                budget_s=DOCS_READER_BUDGET_S,
+                budget_s=budget_s,
                 file_has=_file_has,
                 card=self.file_card,
                 now=now,

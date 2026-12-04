@@ -90,3 +90,33 @@ async def test_flag_on_gives_up_after_two_bad_replies(monkeypatch: pytest.Monkey
     res = await _go(req)
     assert res.status == "error"
     assert req.calls["n"] == 2
+
+
+def test_spreadsheet_citation_year_ignores_future_cell_dates() -> None:
+    from voice_pipeline.doc_reader import _label_year
+
+    sheet = {"kind": "xlsx", "title": "Store Inventory", "date_max": "2028-01-11"}
+    assert _label_year(sheet, "me4/Store_Inventory.xlsx") is None
+    named = {"kind": "xlsx", "title": "Store Inventory 2026", "date_max": "2028-01-11"}
+    assert _label_year(named, "me4/Store_Inventory.xlsx") == "2026"
+    doc = {"kind": "pdf", "title": "Annual report", "date_max": "2025-06-30"}
+    assert _label_year(doc, "me4/report.pdf") == "2025"
+
+
+def test_boilerplate_card_titles_fall_back_to_the_file_stem() -> None:
+    from voice_pipeline.doc_route import spoken_source_label
+
+    stem = "me4/BS_Applied_Intelligence_Curriculum.pdf"
+    assert (
+        spoken_source_label(stem, title="Effective AY 2027-2028", kind="pdf")
+        == "the BS Applied Intelligence Curriculum report"
+    )
+    flow = "me4/Course_Flowchart.pdf"
+    assert (
+        spoken_source_label(flow, title="FIRST YEAR - FIRST SEMESTER 20 UNITS", kind="pdf")
+        == "the Course Flowchart report"
+    )
+    assert (
+        spoken_source_label("a/x.pdf", title="Annual Water Quality Report", kind="pdf")
+        == "the Annual Water Quality Report report"
+    )

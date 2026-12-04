@@ -274,10 +274,12 @@ class OpenRouterError(RuntimeError):
         self.status = status
 
 
-def _response_format(schema: dict[str, Any] | None) -> dict[str, Any]:
+def _response_format(
+    schema: dict[str, Any] | None, *, model: str = OPENROUTER_MODEL
+) -> dict[str, Any]:
     """OpenRouter's response format: json_schema when the model enforces schemas,
     json_object otherwise (the tolerant loads_first copes when it does not)."""
-    if schema is not None and OPENROUTER_MODEL in JSON_SCHEMA_MODELS:
+    if schema is not None and model in JSON_SCHEMA_MODELS:
         return {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
     return {"type": "json_object"}
 
@@ -307,14 +309,16 @@ async def openrouter_call(
     content: str,
     *,
     key: str | None = None,
+    model: str | None = None,
     schema: dict[str, Any] | None = None,
     thinking: str | None = None,
     max_output_tokens: int | None = None,
     json_reply: bool = True,
     timeout_s: float = OR_TIMEOUT_S,
     client: httpx.AsyncClient | None = None,
+    spend_tag: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """One OpenRouter chat-completions call with the failover model. Returns (reply text,
+    """One OpenRouter chat-completions call with the given or failover model. Returns (reply text,
     usage dict). Raises OpenRouterError when the key is missing, the provider refuses, or
     the transport fails. The key is read lazily and never logged; the prompt goes out exactly
     as the lane built it (same system and user content, no rewording)."""
@@ -323,9 +327,10 @@ async def openrouter_call(
         raise OpenRouterError(
             f"no OpenRouter key in {OPENROUTER_KEY_FILE} (the failover is unavailable)"
         )
+    target_model = model or OPENROUTER_MODEL
     effort = reasoning_effort(thinking)
     payload: dict[str, Any] = {
-        "model": OPENROUTER_MODEL,
+        "model": target_model,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": content},
@@ -337,7 +342,7 @@ async def openrouter_call(
     if effort is not None:
         payload["reasoning"] = {"effort": effort}
     if json_reply:
-        payload["response_format"] = _response_format(schema)
+        payload["response_format"] = _response_format(schema, model=target_model)
     http = client if client is not None else _shared_client()
     try:
         response = await http.post(
@@ -358,7 +363,7 @@ async def openrouter_call(
             (detail or {}).get("message")
             or (data.get("message") if isinstance(data, dict) else "")
             or response.text
-        )[:200]
+        )[:200].replace(or_key, "***")
         raise OpenRouterError(
             f"openrouter {response.status_code}: {message}", status=response.status_code
         )
@@ -366,8 +371,12 @@ async def openrouter_call(
     message_ = (choices or [{}])[0].get("message") if choices else None
     text = message_.get("content") if isinstance(message_, dict) else None
     if not isinstance(text, str):
-        raise OpenRouterError(f"openrouter returned no message content: {str(data)[:200]}")
-    return text, dict(data.get("usage") or {}) if isinstance(data, dict) else {}
+        preview = str(data)[:200].replace(or_key, "***")
+        raise OpenRouterError(f"openrouter returned no message content: {preview}")
+    usage = dict(data.get("usage") or {}) if isinstance(data, dict) else {}
+    if spend_tag is not None:
+        _record_spend(usage, spend_tag, model=target_model)
+    return text, usage
 
 
 # --- the spend ledger (optional, never required) -------------------------------------------
@@ -387,7 +396,7 @@ def _ledger_path() -> Path | None:
     return default if default.exists() else None
 
 
-def _record_spend(usage: dict[str, Any], tag: str) -> None:
+def _record_spend(usage: dict[str, Any], tag: str, *, model: str = OPENROUTER_MODEL) -> None:
     """Append ONE OpenRouter call to the spend ledger (append-only, never fails the turn)."""
     path = _ledger_path()
     if path is None:
@@ -404,7 +413,7 @@ def _record_spend(usage: dict[str, Any], tag: str) -> None:
         datetime.now(UTC).isoformat(timespec="seconds"),
         tag,
         "openrouter",
-        OPENROUTER_MODEL,
+        model,
         str(prompt),
         str(completion),
         f"{est_usd:.6f}",
