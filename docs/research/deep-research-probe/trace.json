@@ -1,0 +1,50 @@
+{
+  "question": "I'm advising a small program that wants to pilot a digital-health service for under-five care in one country first. Using the country data I have on hand (population, GDP, life expectancy, under-five mortality, internet use, adult literacy, CO2 per person) compare Kenya, Pakistan, India and Brazil for 2022, and add what current web sources say about each country's recent child-immunization coverage and any recent national digital-health programme or policy. Then give me a report with a ranked recommendation of where to pilot first, the trade-offs, the main risks, and what I should verify next.",
+  "today": "Friday, December 4, 2026",
+  "calls": [
+    {
+      "name": "plan",
+      "tokens_in": 283,
+      "tokens_out": 371,
+      "seconds": 1.99
+    },
+    {
+      "name": "web-1",
+      "tokens_in": 268,
+      "tokens_out": 67,
+      "seconds": 3.24
+    },
+    {
+      "name": "web-2",
+      "tokens_in": 282,
+      "tokens_out": 70,
+      "seconds": 3.45
+    },
+    {
+      "name": "web-3",
+      "tokens_in": 293,
+      "tokens_out": 73,
+      "seconds": 3.6
+    },
+    {
+      "name": "web-4",
+      "tokens_in": 289,
+      "tokens_out": 72,
+      "seconds": 3.05
+    },
+    {
+      "name": "web-5",
+      "tokens_in": 292,
+      "tokens_out": 73,
+      "seconds": 2.77
+    },
+    {
+      "name": "report",
+      "tokens_in": 37822,
+      "tokens_out": 1287,
+      "seconds": 5.29
+    }
+  ],
+  "spend_usd": 2.4861,
+  "total_seconds": 23.4
+}
