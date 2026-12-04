@@ -21,7 +21,12 @@ import pytest
 
 from voice_pipeline import doc_reader
 from voice_pipeline.ask_documents import DocResult
-from voice_pipeline.doc_reader import READER_MAX_OUTPUT_TOKENS, calc_cue, read_documents
+from voice_pipeline.doc_reader import (
+    READER_MAX_OUTPUT_TOKENS,
+    READER_MAX_OUTPUT_TOKENS_CALC,
+    calc_cue,
+    read_documents,
+)
 
 # the fixed Manila clock the other suites use (ticket 268), never the system zone
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=ZoneInfo("Asia/Manila"))
@@ -653,7 +658,9 @@ async def test_calc_cue_selects_medium_thinking() -> None:
     )
     call = req.calls[0]
     assert call["thinking"] == "MEDIUM"
-    assert call["max_output_tokens"] == READER_MAX_OUTPUT_TOKENS == 1500
+    # a calc question (MEDIUM thinking) gets the larger cap: reasoning tokens count against it
+    assert call["max_output_tokens"] == READER_MAX_OUTPUT_TOKENS_CALC == 6000
+    assert READER_MAX_OUTPUT_TOKENS == 1500
 
 
 @pytest.mark.asyncio
