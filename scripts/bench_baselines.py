@@ -907,6 +907,7 @@ async def run_lane(
     # is the frozen baseline - both REFUSE. The dev set is FREE ONLY (the local
     # Qwen relay); the paid backends run after the owner's permission.
     from voice_pipeline.doc_reader import (
+        doc_bridge_hop_enabled,
         doc_loop_enabled,
         doc_multifile_enabled,
         doc_tool_loop_enabled,
@@ -915,6 +916,11 @@ async def run_lane(
     mf_raw = doc_multifile_enabled()
     loop_raw = doc_tool_loop_enabled()
     doc_loop_raw = doc_loop_enabled()
+    # ticket 386: the bridge hop INSIDE the DOC_LOOP cascade - its env gate
+    # already requires DOC_LOOP to be on (DOC_BRIDGE_HOP alone is a no-op),
+    # so the lane/set exclusions above cover it; the flag rides on the rows
+    # so the run file is self-describing.
+    bridge_raw = doc_bridge_hop_enabled()
     if (mf_raw or loop_raw or doc_loop_raw) and lane != "wholedoc":
         raise RuntimeError(
             "the multi-file arms run the wholedoc lane (the legacy lane is the "
@@ -939,6 +945,7 @@ async def run_lane(
     mf_flag = mf_raw
     loop_flag = loop_raw
     doc_loop_flag = doc_loop_raw
+    bridge_flag = bridge_raw
     if set_name == SET_REP40:
         jsonl = verify_sealed(SET_REP40)
         rows = rep40_rows(jsonl)
@@ -991,6 +998,7 @@ async def run_lane(
                 "DOC_MULTIFILE": mf_flag,
                 "DOC_TOOL_LOOP": loop_flag,
                 "DOC_LOOP": doc_loop_flag,
+                "DOC_BRIDGE_HOP": bridge_flag,
                 "arm": arm,
             }
     # the legacy lane IS the production-faithful wiring (catalog + file_has +

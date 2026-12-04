@@ -439,6 +439,17 @@ def quote_overlap(quote: str, document: str) -> float:
     return sum(1 for t in toks if t in doc_tokens) / len(toks)
 
 
+def quote_verbatim(quote: str, text: str) -> bool:
+    """The HARD verbatim quote check (the per-file check ``multifile_guard``
+    runs on every answer quote): the quote is a substring of the text after
+    the whitespace/case fold. ``quote_overlap`` is the SOFT token-overlap
+    check (it passes ellipses); this one does not (the ticket 386 bridge
+    verifies its ``bridge_quote`` with it)."""
+    if not quote:
+        return False
+    return _fold(quote) in _fold(text)
+
+
 def rare_acronyms(question: str) -> list[str]:
     """The question's strict uppercase acronyms/codes, stop-listed (FY2021 -> FY is
     skipped; LIWC, HAQ, AR03, AMCOR are kept). Order of first occurrence, unique."""
@@ -808,6 +819,15 @@ def doc_loop_force() -> bool:
     measured on single-file strata. It NEVER bypasses step 0: a question the
     single pass answers still returns at step 0, unchanged."""
     return _env_flag("DOC_LOOP_FORCE")
+
+
+def doc_bridge_hop_enabled() -> bool:
+    """The code-driven bridge hop for ``multi_hop`` questions (ticket 386): env
+    ``DOC_BRIDGE_HOP``, default OFF. It only has an effect when ``DOC_LOOP`` is
+    ON: the bridge is a stage INSIDE the ticket 366 cascade (which the callers
+    run only when ``DOC_LOOP`` is on), so the flag is read together with it -
+    ``DOC_BRIDGE_HOP`` alone changes nothing (byte-identical)."""
+    return _env_flag("DOC_BRIDGE_HOP") and doc_loop_enabled()
 
 
 #: The connectors that separate the things a question names (word-boundary,
