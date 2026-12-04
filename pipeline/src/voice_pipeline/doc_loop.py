@@ -36,9 +36,15 @@ result (the honest miss), never a guess - decoys stay refused.
 Stop (code-enforced, any of):
 
 * a verified-quote answer exists (``stop_reason="verified"``);
-* a step adds no new file or segment - de-duplicated by the ``(file, segment)``
-  set the loop has in hand (a malformed model reply counts as a no-progress
-  step) (``"no_new_segment"``);
+* two CONSECUTIVE steps add no new file or segment - de-duplicated by the
+  ``(file, segment)`` set the loop has in hand, with one content-aware
+  exception (ticket 384): a page-less file's window id does not change with the
+  query, so a re-read of a known file still counts as a NEW segment when it
+  brings text the loop does not already have (a different window of the same
+  file); a malformed model reply is an immediate no-progress stop. A single
+  no-progress step (ticket 384) gets one transcript nudge and one more call -
+  the model may answer from the context it already has; two in a row still
+  stop) (``"no_new_segment"``);
 * the step budget: at most three model-PROPOSAL steps + one ANSWER step
   (``"step_budget"``);
 * the wall-clock budget: the caller's ``budget_s`` minus everything elapsed
@@ -46,7 +52,8 @@ Stop (code-enforced, any of):
   :data:`LOOP_MIN_REMAINING_S` (1.5 s) is left (``"wall_clock"``).
 
 ``stop_reason="unverified_answer"`` marks an answer step whose reply failed the
-verified-quote guards (the step-0 miss stands); ``"not_eligible"`` and
+verified-quote guards - after ONE retry with a verbatim-quote nudge (ticket
+384; a second unverified answer still stops, the step-0 miss stands); ``"not_eligible"`` and
 ``"wall_clock"`` mark a refused entry (step 0 stands, no loop call made);
 ``"error"`` marks a relay failure mid-loop (the step-0 result stands, so the
 loop can never turn a right answer into an error row). The narration
@@ -130,7 +137,12 @@ LOOP_ANSWER_CONTRACT = (
     "days_between('start date', 'end date') and years_between('a', 'b') - use them "
     "for date differences, never plain-number arithmetic over the years; dates may "
     "be written '26 February 1962', 'March 13, 1948', '2 May 2025', '1944' or "
-    "'2026-11-28', and every date you use must appear in one of your quotes. When "
+    "'2026-11-28', and every date you use must appear in one of your quotes. calc "
+    "also has two clock-time functions for clock times written HH:MM (or HH:MM:SS): "
+    "hours_between('start time', 'end time') and minutes_between('start time', "
+    "'end time') - use them for a difference of two times, never plain-number "
+    "arithmetic over the numbers in the times, and every time you use must appear "
+    "in one of your quotes (ticket 384). When "
     "the question compares two named things (older/younger, larger/smaller, "
     "earlier/later, more/fewer, higher/lower, born first) and the files state both "
     "values: do NOT pick the winner yourself - add a 'comparison' object: {\"kind\": "
@@ -384,6 +396,14 @@ async def _run_loop(
     calcs_done: set[str] = set()
     calls = int(step0.calls)
     total_calls = LOOP_MAX_PROPOSAL_STEPS + 1  # proposals + the answer step
+    # ticket 384 (one-shot retries, still within the 4-call budget): a single
+    # no-progress tool step no longer ends the loop - the model gets one nudge
+    # and one more call (two CONSECUTIVE no-progress steps still stop); an
+    # unverified answer gets one retry (the model may have had the facts in
+    # hand but a non-verbatim quote). The verified-quote guards apply to the
+    # retry exactly as before - a second unverified answer is still a stop.
+    no_progress_streak = 0
+    answer_retries = 0
 
     transcript = _loop_content(question, now, doc_seed=doc_text(seed) if seed else "")
 
@@ -440,6 +460,19 @@ async def _run_loop(
                     stop_reason="verified",
                     loop_s=time.monotonic() - started,
                 )
+            # ticket 384: an unverified answer gets ONE retry - the model may
+            # have had the facts in hand but a non-verbatim quote. The guard
+            # still vetoes a second unverified answer (and any answer on the
+            # last call).
+            if answer_retries < 1 and call_no < total_calls:
+                answer_retries += 1
+                transcript += (
+                    "\n\nYour last answer could not be verified against the text you "
+                    "have read: every quote must be an EXACT verbatim substring of a "
+                    "file you have read - no paraphrase, no ellipses, no reordering. "
+                    "Answer again with verbatim quotes, or reply status \"none\".\n"
+                )
+                continue
             return _stop("unverified_answer", call_no)
         if call_no >= total_calls:
             # the model wants a tool on the last allowed model call: a stop,
@@ -455,7 +488,19 @@ async def _run_loop(
             found = list(dict.fromkeys(found))[:LOOP_SEARCH_MAX_FILES]
             new_files = [f for f in found if f not in files_seen]
             if not new_files:
-                return _stop("no_new_segment", call_no)
+                # ticket 384: one no-progress step gets a nudge; two consecutive
+                # still stop (the stop reasons are unchanged)
+                if no_progress_streak >= 1:
+                    return _stop("no_new_segment", call_no)
+                no_progress_streak += 1
+                transcript += _tool_block(
+                    "search_files",
+                    "no new files found"
+                    + (f" ({', '.join(found)} - already in your context)" if found else "")
+                    + "; that search added nothing you do not already have",
+                )
+                continue
+            no_progress_streak = 0
             files_seen.update(new_files)
             lines = [f"{f}: {_card_line(f, card)}" for f in found]
             transcript += _tool_block("search_files", "\n".join(lines))
@@ -464,17 +509,42 @@ async def _run_loop(
             query = str(tool["args"].get("query") or "").strip()
             rel = resolve_file_name(file_, file_names)
             if rel is None:
+                if no_progress_streak >= 1:
+                    return _stop("no_new_segment", call_no)
+                no_progress_streak += 1
                 transcript += _tool_block("read_segments", f"file not found: {file_}")
-                return _stop("no_new_segment", call_no)
+                continue
             try:
                 segs = [p for p in (await read_segments(file_, query)) if isinstance(p, Mapping)]
             except Exception:
                 segs = []
-            new_segs = [
-                p for p in segs if (str(p.get("source") or ""), str(p.get("id") or "")) not in seen
-            ]
+            new_segs = []
+            for p in segs:
+                key = (str(p.get("source") or ""), str(p.get("id") or ""))
+                if key in seen:
+                    # a page-less file's window carries a per-file id that does not
+                    # change with the query (ticket 384): a re-read of a known file
+                    # is progress only when it brings text the loop does not already
+                    # have - a different window of the same file (the second table's
+                    # row). Identical text is still a no-progress re-read.
+                    text = str(p.get("text") or "")
+                    if text and text not in files_text.get(key[0], ""):
+                        new_segs.append(p)
+                    continue
+                new_segs.append(p)
             if not new_segs:
-                return _stop("no_new_segment", call_no)
+                # ticket 384: one no-progress step gets a nudge; two consecutive
+                # still stop
+                if no_progress_streak >= 1:
+                    return _stop("no_new_segment", call_no)
+                no_progress_streak += 1
+                transcript += _tool_block(
+                    "read_segments",
+                    "no new segments: that file's window is already in your context "
+                    "(a re-read of it adds nothing)",
+                )
+                continue
+            no_progress_streak = 0
             for p in segs:
                 seen.add((str(p.get("source") or ""), str(p.get("id") or "")))
             by_file = doc_text_by_file(new_segs)
@@ -494,7 +564,18 @@ async def _run_loop(
         else:  # calc
             expr = str(tool["args"].get("expr") or "").strip()
             if not expr or expr in calcs_done:
-                return _stop("no_new_segment", call_no)
+                # ticket 384: one no-progress step gets a nudge; two consecutive
+                # still stop
+                if no_progress_streak >= 1:
+                    return _stop("no_new_segment", call_no)
+                no_progress_streak += 1
+                transcript += _tool_block(
+                    "calc",
+                    "calc already done (or an empty expression) - it changes "
+                    "nothing",
+                )
+                continue
+            no_progress_streak = 0
             calcs_done.add(expr)
             await _emit_progress(progress, "compute", {})
             value = safe_calc(expr)

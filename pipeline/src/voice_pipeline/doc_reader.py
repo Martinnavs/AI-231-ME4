@@ -107,6 +107,18 @@ READER_SCHEMA: dict[str, Any] = {
     "required": ["status"],
 }
 
+#: The clock-time calc extension of the reader prompts (ticket 384): appended to
+#: the system prompt ONLY when the ``DOC_LOOP`` flag is on - the safe-calc
+#: grammar has the same two functions only then too, so flag off is
+#: byte-identical (prompt and grammar agree on when the functions exist).
+READER_TIME_CALC_NOTE = (
+    " calc also has two clock-time functions for clock times written HH:MM (or "
+    "HH:MM:SS): hours_between('start time', 'end time') and "
+    "minutes_between('start time', 'end time') - use them for a difference of "
+    "two times, never plain-number arithmetic over the numbers in the times, and "
+    "every time you use must appear in one of your quotes."
+)
+
 # The reader's one model call: LOW thinking by default, MEDIUM when the question
 # carries a calculation cue (the closed list from the ticket 280 design), and a
 # bounded output (the JSON reply is small; the thinking is where the tokens go).
@@ -359,6 +371,47 @@ def _calc_years_between(a: Any, b: Any) -> int:
     return d2.year - d1.year
 
 
+#: The calc's clock-time functions (ticket 384): each takes exactly two constant
+#: HH:MM (or HH:MM:SS) time strings and returns the difference - in minutes
+#: (``minutes_between``) or hours (``hours_between``, fractional). The grammar
+#: admits them only when the ``DOC_LOOP`` flag is on (the reader prompts mention
+#: them only then too, so flag off is byte-identical): they give the model a
+#: sanctioned way to express a difference of two clock times instead of plain
+#: arithmetic over the numbers in the times (whose decimal-hour operands the
+#: operand-presence guards cannot ground - ticket 384, gld-072).
+_CALC_TIME_FUNCS = ("hours_between", "minutes_between")
+_CLOCK_TIME_RE = re.compile(r"^\s*(\d{1,2}):([0-5]?\d)(?::([0-5]?\d))?\s*$")
+
+
+def _calc_time_arg(value: Any) -> tuple[int, int, int] | None:
+    """One clock-time argument: an HH:MM or HH:MM:SS string -> ``(h, m, s)``.
+    None when it is neither (the grammar check and the guard share this)."""
+    if not isinstance(value, str):
+        return None
+    m = _CLOCK_TIME_RE.match(value)
+    if not m:
+        return None
+    h, mi, sec = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+    if h > 23:
+        return None
+    return (h, mi, sec)
+
+
+def _calc_time_diff_seconds(a: Any, b: Any) -> float:
+    t1, t2 = _calc_time_arg(a), _calc_time_arg(b)
+    if t1 is None or t2 is None:
+        raise ValueError("minutes_between: not a clock time")
+    return (t2[0] * 3600 + t2[1] * 60 + t2[2]) - (t1[0] * 3600 + t1[1] * 60 + t1[2])
+
+
+def _calc_minutes_between(a: Any, b: Any) -> float:
+    return _calc_time_diff_seconds(a, b) / 60.0
+
+
+def _calc_hours_between(a: Any, b: Any) -> float:
+    return _calc_time_diff_seconds(a, b) / 3600.0
+
+
 _NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _DECIMAL_PLACES_RE = re.compile(r"(\d+)\s*(?:decimal|significant)\s*places?", re.IGNORECASE)
 
@@ -402,31 +455,42 @@ def acronym_present(acronym: str, document_no_spaces: str) -> bool:
     return acronym.lower() in document_no_spaces
 
 
-def _calc_expr_ok(node: ast.AST) -> bool:
+def _calc_expr_ok(node: ast.AST, time_funcs: tuple[str, ...] = ()) -> bool:
     """The calc grammar check (ticket 367, stage 3): arithmetic (+ - * /, unary,
     parentheses) over numeric constants, plus the two date functions called with
-    exactly two constant arguments (date strings or bare 4-digit years). Nothing
-    else evaluates."""
+    exactly two constant arguments (date strings or bare 4-digit years). When
+    ``time_funcs`` is non-empty (the ``DOC_LOOP`` flag is on, ticket 384), the
+    clock-time functions are admitted too - each called with exactly two string
+    constant arguments (HH:MM / HH:MM:SS). Nothing else evaluates."""
     if isinstance(node, ast.Expression):
-        return _calc_expr_ok(node.body)
+        return _calc_expr_ok(node.body, time_funcs)
     if isinstance(node, ast.Call):
         if not (
             isinstance(node.func, ast.Name)
-            and node.func.id in _CALC_DATE_FUNCS
             and len(node.args) == 2
             and not node.keywords
         ):
             return False
-        return all(_calc_arg_ok(a) for a in node.args)
+        if node.func.id in _CALC_DATE_FUNCS:
+            return all(_calc_arg_ok(a) for a in node.args)
+        if node.func.id in time_funcs:
+            return all(_calc_arg_is_time_str(a) for a in node.args)
+        return False
     if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
-        return _calc_expr_ok(node.left) and _calc_expr_ok(node.right)
+        return _calc_expr_ok(node.left, time_funcs) and _calc_expr_ok(node.right, time_funcs)
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
-        return _calc_expr_ok(node.operand)
+        return _calc_expr_ok(node.operand, time_funcs)
     return (
         isinstance(node, ast.Constant)
         and isinstance(node.value, (int, float))
         and not isinstance(node.value, bool)
     )
+
+
+def _calc_arg_is_time_str(node: ast.AST) -> bool:
+    """A clock-time function argument: a string constant (the time), nothing
+    else - bare numbers are not times."""
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
 def _calc_arg_ok(node: ast.AST) -> bool:
@@ -442,20 +506,32 @@ def safe_calc(expr: str) -> float | None:
     """Evaluate ``expr`` as a ``+ - * / ( )`` expression over numeric constants, via
     Python ast with no builtins, plus the ticket-367 date functions
     ``days_between(a, b)`` (signed day difference) and ``years_between(a, b)``
-    (year difference) over date strings / 4-digit years. None when the expression
-    is outside that grammar or does not evaluate (division by zero, an unparsable
-    date included)."""
+    (year difference) over date strings / 4-digit years, and - when the
+    ``DOC_LOOP`` flag is on (ticket 384) - the clock-time functions
+    ``hours_between(a, b)`` / ``minutes_between(a, b)`` over HH:MM(:SS) time
+    strings. None when the expression is outside that grammar or does not
+    evaluate (division by zero, an unparsable date or time included)."""
+    # the clock-time functions exist in the grammar only with the DOC_LOOP flag
+    # (the prompts mention them only then too) - flag off is the pre-384 grammar
+    time_funcs: tuple[str, ...] = _CALC_TIME_FUNCS if doc_loop_enabled() else ()
     try:
         tree = ast.parse(expr, mode="eval")
     except (SyntaxError, ValueError, MemoryError, RecursionError):
         return None
-    if not _calc_expr_ok(tree):
+    if not _calc_expr_ok(tree, time_funcs):
         return None
+    env: dict[str, Any] = {
+        "days_between": _calc_days_between,
+        "years_between": _calc_years_between,
+    }
+    if time_funcs:
+        env["hours_between"] = _calc_hours_between
+        env["minutes_between"] = _calc_minutes_between
     try:
         value = eval(  # noqa: S307 - grammar-checked above, no builtins in scope
             compile(tree, "<calc>", "eval"),
             {"__builtins__": {}},
-            {"days_between": _calc_days_between, "years_between": _calc_years_between},
+            env,
         )
     except Exception:
         return None
@@ -502,6 +578,26 @@ def calc_date_args(expr: str) -> list[str]:
     return out
 
 
+def calc_time_args(expr: str) -> list[str]:
+    """The time strings a calc expression passes to its clock-time functions
+    (ticket 384; ast; [] when it does not parse)."""
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return []
+    out: list[str] = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in _CALC_TIME_FUNCS
+        ):
+            for a in node.args:
+                if isinstance(a, ast.Constant) and isinstance(a.value, str):
+                    out.append(a.value)
+    return out
+
+
 def dates_in_quotes(date_strs: Sequence[str], quote_texts: Sequence[str]) -> bool:
     """Every date a calc expression uses must appear in the verified quotes
     (ticket 367, stage 3): each parses, its year and (when given) day digits occur
@@ -524,6 +620,28 @@ def dates_in_quotes(date_strs: Sequence[str], quote_texts: Sequence[str]) -> boo
         if str(d.day) not in digits:
             return False
         if _MONTH_NAMES_FULL[d.month - 1].lower() not in lower and str(d.month) not in digits:
+            return False
+    return True
+
+
+def times_in_quotes(time_strs: Sequence[str], quote_texts: Sequence[str]) -> bool:
+    """Every clock time a calc expression uses must appear in the verified quotes
+    (ticket 384, mirroring :func:`dates_in_quotes`): each parses as HH:MM(:SS), and
+    the time - normalized across its usual written forms ('5:15' matches '05:15') -
+    occurs in the quotes' text. A time invented by the model fails here, not at
+    eval time. Empty ``time_strs`` is True."""
+    if not time_strs:
+        return True
+    joined = " ".join(str(t) for t in quote_texts)
+    for s in time_strs:
+        parsed = _calc_time_arg(s)
+        if parsed is None:
+            return False
+        h, mi, sec = parsed
+        variants = {f"{h:02d}:{mi:02d}", f"{h}:{mi:02d}", f"{h}:{mi}"}
+        if sec:
+            variants.update({f"{h:02d}:{mi:02d}:{sec:02d}", f"{h}:{mi:02d}:{sec:02d}"})
+        if not any(v in joined for v in variants):
             return False
     return True
 
@@ -629,6 +747,11 @@ def l1b_guard(
         #     appears in the document (the date's year, and day + month when given).
         if not dates_in_quotes(calc_date_args(calc_expr), [document]):
             return "date_operand_absent", answer
+        # 3c. (ticket 384) every clock time the calc passes to a time function
+        #     appears in the document (a time invented by the model fails here,
+        #     not at eval time)
+        if not times_in_quotes(calc_time_args(calc_expr), [document]):
+            return "time_operand_absent", answer
         answer = _correct_calc_number(question, answer, value)
     return None, answer
 
@@ -753,6 +876,102 @@ def multifile_segments(question: str) -> list[str]:
                 segs.append(seg)
     cue = len(segs) >= 2 or _MULTIFILE_CUE_RE.search(q) is not None
     return segs[:MULTIFILE_MAX_SEGMENTS] if cue else []
+
+
+#: A magnitude cue in front of a "than" comparison (ticket 384, the version
+#: comparison): "how much MORE ... than".
+_VERSION_THAN_CUE_RE = re.compile(
+    r"\b(?:more|less|higher|lower|greater|smaller|faster|slower|earlier|later|bigger"
+    r"|larger|taller|older|newer|cheaper)\b[^.?!]*?\bthan\b",
+    re.IGNORECASE,
+)
+#: A definite pronominal noun phrase ("the old one", "the revised ones"): the
+#: anaphoric side of a version comparison - the side that cannot be retrieved
+#: on its own.
+_VERSION_PRON_NP_RE = re.compile(
+    r"\b(?:the|a|an|its|their|her|his|that|this|my|your)\s+[\w'-]+(?:\s+[\w'-]+)*?\s+(?:one|ones)\b",
+    re.IGNORECASE,
+)
+#: A definite noun phrase of 2+ content words ("the revised travel policy") -
+#: the anchor that names the thing's type. Greedy over the whole noun phrase
+#: (a version anchor is a short phrase: policy, schedule, plan, fee schedule).
+_DET_NP_FULL_RE = re.compile(
+    r"\b(?:the|a|an|its|their|her|his|my|your|that|this|these|those)\s+[\w'-]+(?:\s+[\w'-]+)+",
+    re.IGNORECASE,
+)
+#: Determiners: the words an anchor noun phrase starts with (everything after
+#: them is a candidate anchor word).
+_DET_WORDS = frozenset(
+    {"the", "a", "an", "its", "their", "her", "his", "my", "your", "that", "this", "these", "those"}
+)
+
+
+def version_comparison(question: str) -> bool:
+    """Ticket 384: a version comparison - a magnitude cue in front of "than"
+    ("how much more ... under the revised travel policy than under the old one")
+    with EXACTLY ONE side a definite pronominal noun phrase ("the old one") and
+    the other side a definite noun phrase of 2+ content words ("the revised
+    travel policy"): the question compares two editions of the same document,
+    and the bare pronominal side is unretrievable on its own. The intent parser
+    routes such questions as ``comparison``; the arm-A context builder uses
+    :func:`comparison_segments` for their segments. Deterministic, rules only."""
+    q = str(question or "").strip()
+    if not q or _VERSION_THAN_CUE_RE.search(q) is None:
+        return False
+    low = q.lower()
+    i = low.find(" than ")
+    if i < 0:
+        i = low.find(" than")
+        if i < 0:
+            return False
+        parts = [q[:i], q[i + 5 :]]
+    else:
+        parts = [q[:i], q[i + 6 :]]
+    left, right = parts
+    pr_l = _VERSION_PRON_NP_RE.search(left) is not None
+    pr_r = _VERSION_PRON_NP_RE.search(right) is not None
+    if pr_l == pr_r:
+        return False  # both or neither side pronominal: not a version pair
+    return _DET_NP_FULL_RE.search(right if pr_l else left) is not None
+
+
+def comparison_segments(question: str) -> list[str]:
+    """The version-comparison segments (ticket 384): the two sides of the first
+    " than ", kept WHOLE (no within-side connector/comma split - that would
+    fragment the anchor), and the segment carrying the pronominal side inherits
+    the anchor noun from the other side's definite noun phrase ("under the old
+    one" -> "under the old travel policy"), so the anaphoric side of the
+    comparison ranks its own document. [] for a question that is not a version
+    comparison - the caller keeps the plain :func:`multifile_segments` result."""
+    q = str(question or "").strip()
+    if not q or not version_comparison(q):
+        return []
+    low = q.lower()
+    i = low.find(" than ")
+    if i >= 0:
+        left, right = q[:i], q[i + 6 :]
+    else:
+        i = low.find(" than")
+        left, right = (q[:i], q[i + 5 :]) if i >= 0 else (q, "")
+    pr_l = _VERSION_PRON_NP_RE.search(left) is not None
+    anchor_text = right if pr_l else left
+    anchor: list[str] = []
+    matches = list(_DET_NP_FULL_RE.finditer(anchor_text))
+    if matches:
+        words = [
+            w for w in re.findall(r"[\w'-]+", matches[-1].group(0)) if w.lower() not in _DET_WORDS
+        ]
+        anchor = words[-2:]
+    segs: list[str] = []
+    for side in (left, right):
+        seg = side.strip(" \t\n\r;:?!()-[]\"'")
+        pm = _VERSION_PRON_NP_RE.search(seg)
+        if pm is not None and anchor:
+            pron = pm.group(0).split()[-1]
+            seg = (seg[: pm.end() - len(pron)] + " ".join(anchor)).rstrip()
+        if len(seg) >= 3 and _CONTENT_WORD_RE.search(seg) and seg not in segs:
+            segs.append(seg)
+    return segs[:MULTIFILE_MAX_SEGMENTS]
 
 
 READER_SYSTEM_MULTIFILE = (
@@ -933,6 +1152,10 @@ def multifile_guard(
         # given) - a date invented by the model fails here, not at eval time
         if not dates_in_quotes(calc_date_args(calc_expr), [q for _, q in quotes]):
             return "date_operand_absent", answer
+        # ticket 384: every clock time the calc passes to a time function must
+        # appear in the verified quotes (a time invented by the model fails here)
+        if not times_in_quotes(calc_time_args(calc_expr), [q for _, q in quotes]):
+            return "time_operand_absent", answer
         answer = _correct_calc_number(question, answer, value)
     return None, answer
 
@@ -1112,11 +1335,16 @@ _TEMPORAL_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 
-#: A ratio/amount question ("How many times bigger...", "how many more...") asks
-#: for a QUANTITY the ticket-281 calc computes from verified operands - the reader
-#: need not carry a comparison object, and a missing/broken one is a passthrough
-#: (the calc-verified answer stands), not a refusal (ticket 367, stage 4).
-_RATIO_CUE_RE = re.compile(r"\bhow many (?:times|more|fewer)\b", re.IGNORECASE)
+#: A ratio/amount question ("How many times bigger...", "how many more...",
+#: "how much more...") asks for a QUANTITY the ticket-281 calc computes from
+#: verified operands - the reader need not carry a comparison object, and a
+#: missing/broken one is a passthrough (the calc-verified answer stands), not a
+#: refusal (ticket 367, stage 4; the "how much more/less/fewer" amount class
+#: added by ticket 384 - the same quantity-over-verified-operands shape, and on
+#: the golden set it fires only for rows the comparison gate routes multi-file).
+_RATIO_CUE_RE = re.compile(
+    r"\bhow (?:many (?:times|more|fewer)|much (?:more|less|fewer))\b", re.IGNORECASE
+)
 
 
 def _parse_multifile_comparison(reply: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1528,6 +1756,11 @@ async def read_documents(
     content = reader_content(question, document, now)
     thinking = READER_THINKING_CALC if calc_cue(question) else READER_THINKING
     system = READER_SYSTEM_MULTIFILE if multifile else READER_SYSTEM
+    if doc_loop_enabled():
+        # ticket 384: the clock-time calc functions exist in the safe-calc
+        # grammar only with the DOC_LOOP flag - the prompt mentions them only
+        # then too (flag off is byte-identical)
+        system += READER_TIME_CALC_NOTE
     schema: dict[str, Any] = READER_SCHEMA_MULTIFILE if multifile else READER_SCHEMA
     # ticket 320: subtract the time already spent on retrieval/context building, so the
     # model call gets what is LEFT of the budget - retrieval + model together fit inside
@@ -1887,7 +2120,13 @@ def parse_tool_reply(obj: Any, names: tuple[str, ...] = TOOL_NAMES) -> dict[str,
     mapping of string arguments); None when the reply is the final answer (or the
     ``"tool"`` field is malformed - the loop then reads the reply as the final
     answer, where a stray ``"tool"`` field simply means the required fields are
-    missing: a miss)."""
+    missing: a miss).
+
+    The ``"args"`` wrapper may be omitted (ticket 384): the model occasionally
+    puts the arguments beside ``"name"`` (a flat ``{"name", "file", "query"}``).
+    That is still a tool call, not a final answer, so the remaining keys (minus
+    ``"name"``) are read as the arguments. A present-but-malformed ``"args"`` or an
+    empty flat form is still a malformed call (None)."""
     if not isinstance(obj, dict):
         return None
     tool = obj.get("tool")
@@ -1897,6 +2136,12 @@ def parse_tool_reply(obj: Any, names: tuple[str, ...] = TOOL_NAMES) -> dict[str,
     if name not in names:
         return None
     args = tool.get("args")
+    if args is None:
+        # flat form (ticket 384): no "args" wrapper - the arguments sit beside
+        # "name"; a flat form with no arguments is malformed
+        args = {k: v for k, v in tool.items() if k != "name"}
+        if not args:
+            return None
     if not isinstance(args, dict):
         return None
     return {"name": name, "args": {str(k): str(v) for k, v in args.items()}}
