@@ -1198,6 +1198,7 @@ async def _run_loop(
                 continue
             try:
                 cleaned_sql = validate_readonly_sql(query_str)
+                _require_table_read(cleaned_sql)
                 result_text = await sql(cleaned_sql)
             except Exception as exc:
                 if sql_error_retries < 1:
@@ -1531,6 +1532,13 @@ def _tokenize_sql_fallback(sql: str) -> list[tuple[str, str]]:
         tokens.append(("other", ch))
         i += 1
     return tokens
+
+
+def _require_table_read(sql: str) -> None:
+    """Raise when ``sql`` never reads a table (sheet_sql.require_table_read, when importable)."""
+    mod = _import_sheet_sql()
+    if mod is not None:
+        mod.require_table_read(sql)
 
 
 def validate_readonly_sql(sql: str) -> str:

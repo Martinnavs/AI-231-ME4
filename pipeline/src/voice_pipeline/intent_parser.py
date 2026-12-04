@@ -490,6 +490,14 @@ def doc_intent_counts_enabled() -> bool:
     return os.environ.get("DOC_INTENT_COUNTS", "").strip().lower() in _FLAG_ON
 
 
+def doc_intent_compare_enabled() -> bool:
+    """Two-entity comparative routing flag: env ``DOC_INTENT_COMPARE``, default OFF. The
+    comparative half of ``DOC_INTENT_COUNTS`` on its own (the count half forced the loop and
+    measured worse: Qwen sealed 9/21 vs 14/21), so a comparison ("which store has more ...",
+    "is X cheaper at A or B") reaches the multi-file loop without forcing every count."""
+    return os.environ.get("DOC_INTENT_COMPARE", "").strip().lower() in _FLAG_ON
+
+
 def doc_docweb_enabled() -> bool:
     """Wider ``needs_web`` detection flag (ticket 412): env ``DOC_DOCWEB``,
     default OFF. Flag off keeps parser behaviour byte-identical."""
@@ -964,7 +972,7 @@ def parse_intent(
     if version_comparison(q):
         return route("comparison", "version comparison (more/less than; 'the X one' + anchor noun)")
     # R1c (ticket 403, behind DOC_INTENT_COUNTS): two-entity comparatives
-    if doc_intent_counts_enabled() and _two_entity_comparative(q):
+    if (doc_intent_counts_enabled() or doc_intent_compare_enabled()) and _two_entity_comparative(q):
         return route("comparison", "two-entity comparative (DOC_INTENT_COUNTS)")
 
     # --- single-file kinds ----------------------------------------------------

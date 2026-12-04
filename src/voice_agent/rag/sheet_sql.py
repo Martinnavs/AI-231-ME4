@@ -1326,6 +1326,24 @@ def validate_readonly_sql(sql: str) -> str:
     return stripped
 
 
+def require_table_read(sql: str) -> None:
+    """Reject a query that never reads a table (a ``SELECT`` of literals is not a computation).
+
+    Qwen sealed run, sl-014: asked which store has more stock value, the model answered the
+    tool call ``SELECT '7-Eleven' AS store, 2727742.23 AS total ... UNION ALL SELECT 'Mighty Mart',
+    3681388.25``, i.e. it copied figures from the schema cards into literals and the "result"
+    only echoed them. A query must contain a ``FROM`` clause over a table, otherwise the loop
+    sends the repair message back. Raises :class:`SqlValidationError`.
+    """
+    for kind, value in _tokenize_sql(sql):
+        if kind == "word" and value.upper() == "FROM":
+            return
+    raise SqlValidationError(
+        "the query must read from one of the spreadsheet tables (a SELECT of literal values "
+        "is not a computation): use FROM <table> with the table's columns"
+    )
+
+
 def open_readonly_connection(db_path: Path | str) -> sqlite3.Connection:
     """Open ``db_path`` read-only with ``mode=ro`` and ``PRAGMA query_only = ON``."""
     p = Path(db_path)
