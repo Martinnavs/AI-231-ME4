@@ -1,0 +1,180 @@
+=== PAGE 1
+UNIVERSITY OF APPLIED INTELLIGENCE BS Applied Intelligence - Sample Curriculum (Hypothetical)
+Hypothetical sample curriculum for illustration only. The university, all course codes, titles and requirements are fictional. Page 1
+UNIVERSITY OF APPLIED INTELLIGENCE
+College of Computing and Intelligent Systems
+Bachelor of Science in Applied Intelligence (BSAI)
+Sample Curriculum - Effective Academic Year 2027-2028
+Degree Awarded Bachelor of Science in Applied Intelligence (BSAI)
+Normal Duration Four (4) years, eight (8) semesters (no summer term)
+Total Units 152 units
+Total Courses 51 courses (23 major, 9 GE, 6 computing, 4 math, 4 PE, 2 capstone, 2 NSTP, 1 data science)
+Capstone CAP 301 + CAP 401: two-semester applied intelligence system project
+Internship AI 405: at least 240 supervised industry hours
+Effective AY 2027-2028
+Program Overview
+The BS Applied Intelligence program trains students to design, build, deploy and govern practical intelligent systems. It
+combines a rigorous foundation in mathematics, statistics and computing with hands-on work in machine learning, deep
+learning, natural language processing, computer vision, reinforcement learning and robotics, culminating in a two-semester
+capstone project and a supervised industry internship. Graduates are prepared for roles such as machine learning engineer,
+AI product engineer, data scientist and robotics software engineer, or for graduate study in AI and related fields.
+Program graduates will be able to: (1) apply linear algebra, probability, optimization and discrete mathematics to model
+intelligent behavior; (2) implement, train and evaluate learning systems; (3) engineer and manage data for AI; (4) deploy,
+monitor and operate AI systems in production; and (5) reason about the ethics, safety and societal impact of intelligent
+systems.
+Summary of Units by Course Category
+Course Category Prefix Courses Units % of Program
+Applied Intelligence Core AI 23 72 47.4
+General Education GE 9 27 17.8
+Computing & Systems CS 6 18 11.8
+Mathematics MT 4 12 7.9
+Physical Education PE 4 8 5.3
+National Service Training NT 2 6 3.9
+Capstone CAP 2 6 3.9
+Data Science DS 1 3 2.0
+TOTAL 51 152 100.0
+Course Coding System
+AI Applied Intelligence (major core, electives, internship, advanced topics)
+CS Computing and systems core
+MT Mathematics core
+DS Data science
+CAP Capstone (two-semester applied intelligence project)
+GE General education
+PE / NT Physical education and national service training (non-major requirements)
+Numbering First digit = year level; last two digits = sequence (e.g., AI 301 = 3rd-year major course). Units = credit units; 1 unit = 1 hour of lecture per week for a semester.
+Admission, Retention and Graduation Requirements
+
+=== PAGE 2
+UNIVERSITY OF APPLIED INTELLIGENCE BS Applied Intelligence - Sample Curriculum (Hypothetical)
+Hypothetical sample curriculum for illustration only. The university, all course codes, titles and requirements are fictional. Page 2
+Admission: high school diploma or equivalent and a passing score in the university entrance assessment. Retention: a
+semester GWA of at least 2.25 in major (AI/CS/MT) courses; a student who fails a major course twice is placed on academic
+probation. Graduation: completion of all 152 units with a minimum cumulative GWA of 2.25, successful defense of CAP 401,
+completion of AI 405 (at least 240 internship hours), and clearance of all university and departmental obligations.
+
+=== PAGE 3
+UNIVERSITY OF APPLIED INTELLIGENCE BS Applied Intelligence - Sample Curriculum (Hypothetical)
+Hypothetical sample curriculum for illustration only. The university, all course codes, titles and requirements are fictional. Page 3
+FIRST YEAR - FIRST SEMESTER (20 UNITS)
+Course Code Descriptive Title Units Pre-requisite(s)
+AI 101 Foundations of Applied Intelligence 3 None
+CS 101 Introduction to Computing and Programming 3 None
+MT 111 Discrete Mathematics 3 None
+GE 101 Understanding the Self 3 None
+GE 102 Readings in Philippine History 3 None
+PE 101 Movement Competency Training 2 None
+NT 101 National Service Training Program 1 3 None
+Semester Total 20
+FIRST YEAR - SECOND SEMESTER (20 UNITS)
+Course Code Descriptive Title Units Pre-requisite(s)
+AI 102 Linear Algebra for Intelligence Systems 3 MT 111
+CS 102 Object-Oriented Programming 3 CS 101
+MT 112 Calculus for Intelligence Systems 3 MT 111
+GE 103 Purposive Communication 3 None
+GE 104 Science, Technology and Society 3 None
+PE 102 Exercise-Based Fitness Activities 2 PE 101
+NT 102 National Service Training Program 2 3 NT 101
+Semester Total 20
+
+=== PAGE 4
+UNIVERSITY OF APPLIED INTELLIGENCE BS Applied Intelligence - Sample Curriculum (Hypothetical)
+Hypothetical sample curriculum for illustration only. The university, all course codes, titles and requirements are fictional. Page 4
+SECOND YEAR - FIRST SEMESTER (20 UNITS)
+Course Code Descriptive Title Units Pre-requisite(s)
+CS 201 Data Structures and Algorithms 3 CS 102
+AI 201 Probability and Statistics for Intelligence 3 AI 102
+AI 202 Principles of Machine Learning 3 AI 101, AI 102
+CS 202 Computer Organization and Architecture 3 CS 101
+MT 211 Multivariate Calculus 3 MT 112
+GE 105 Ethics 3 GE 101
+PE 103 Team and Individual Sports 2 PE 102
+Semester Total 20
+SECOND YEAR - SECOND SEMESTER (20 UNITS)
+Course Code Descriptive Title Units Pre-requisite(s)
+AI 203 Deep Learning Fundamentals 3 AI 202
+AI 204 Data Engineering for AI 3 CS 201
+AI 205 Symbolic Logic and Knowledge Representation 3 MT 111
+CS 203 Database Systems 3 CS 201
+CS 204 Operating Systems and Concurrency 3 CS 202
+GE 106 Art Appreciation 3 None
+PE 104 Outdoor and Adventure Activities 2 PE 103
+Semester Total 20
+
+=== PAGE 5
+UNIVERSITY OF APPLIED INTELLIGENCE BS Applied Intelligence - Sample Curriculum (Hypothetical)
+Hypothetical sample curriculum for illustration only. The university, all course codes, titles and requirements are fictional. Page 5
+THIRD YEAR - FIRST SEMESTER (21 UNITS)
+Course Code Descriptive Title Units Pre-requisite(s)
+AI 301 Natural Language Processing 3 AI 203
+AI 302 Computer Vision 3 AI 203
+AI 303 Reinforcement Learning 3 AI 202
+AI 304 AI Systems Deployment and MLOps 3 AI 204
+DS 301 Big Data Analytics 3 AI 204
+MT 311 Optimization Methods 3 MT 211
+GE 107 The Contemporary World 3 None
+Semester Total 21
+THIRD YEAR - SECOND SEMESTER (18 UNITS)
+Course Code Descriptive Title Units Pre-requisite(s)
+AI 305 Large Language Models and Generative AI 3 AI 301
+AI 306 Robotics and Embodied Intelligence 3 AI 303
+AI 307 AI Ethics, Safety and Governance 3 AI 202
+AI 308 Applied Intelligence Elective I 3 AI 203
+CAP 301 Capstone Project I 3 AI 304
+GE 108 Communication for the Professions 3 GE 103
+Semester Total 18
+
+=== PAGE 6
+UNIVERSITY OF APPLIED INTELLIGENCE BS Applied Intelligence - Sample Curriculum (Hypothetical)
+Hypothetical sample curriculum for illustration only. The university, all course codes, titles and requirements are fictional. Page 6
+FOURTH YEAR - FIRST SEMESTER (18 UNITS)
+Course Code Descriptive Title Units Pre-requisite(s)
+AI 401 Trustworthy and Explainable AI 3 AI 305
+AI 402 Multi-Agent Systems 3 AI 306
+AI 403 Applied Intelligence Elective II 3 AI 308
+AI 404 AI Product Management and Entrepreneurship 3 Senior standing
+CAP 401 Capstone Project II 3 CAP 301
+GE 109 Great Works and Modern Thought 3 None
+Semester Total 18
+FOURTH YEAR - SECOND SEMESTER (15 UNITS)
+Course Code Descriptive Title Units Pre-requisite(s)
+AI 405 Internship and Practicum in Applied Intelligence 6 >= 120 units earned
+AI 406 Advanced Topics in Applied Intelligence 3 AI 401
+AI 407 Research Methods and Scientific Writing 3 GE 108
+AI 408 Applied Intelligence Elective III 3 AI 403
+Semester Total 15
+
+=== PAGE 7
+UNIVERSITY OF APPLIED INTELLIGENCE BS Applied Intelligence - Sample Curriculum (Hypothetical)
+Hypothetical sample curriculum for illustration only. The university, all course codes, titles and requirements are fictional. Page 7
+Appendix A - Course Descriptions (Major, Data Science and Capstone Courses)
+Course Code Units Course Description
+AI 101 3 History and scopes of AI; intelligent agents; search; survey of applied AI across industries; ethics of intelligent systems.
+AI 102 3 Vectors and matrices, orthogonality, eigen-decomposition, least squares and projections, with worked AI use cases.
+AI 201 3 Probability axioms, random variables, sampling, estimation, hypothesis testing, and Bayesian reasoning for AI.
+AI 202 3 Supervised and unsupervised learning: regression, trees, ensembles, clustering; model evaluation; scikit-learn practice.
+AI 203 3 Neural networks, backpropagation, CNNs and sequence models; training tricks; hands-on PyTorch laboratory.
+AI 204 3 Data pipelines, SQL/NoSQL, feature stores, streaming ingestion, data quality and lineage for learning systems.
+AI 205 3 Propositional and first-order logic, ontologies, inference engines, knowledge graphs, and neuro-symbolic methods.
+AI 301 3 Text processing, embeddings, sequence labeling, transformer architectures, and speech interfaces.
+AI 302 3 Image formation, convolutional networks, detection and segmentation, vision transformers, video understanding.
+AI 303 3 Markov decision processes, dynamic programming, Q-learning, policy gradients, and applications to robotics.
+AI 304 3 Experiment tracking, CI/CD for models, containerized serving, drift monitoring, and responsible release.
+DS 301 3 Distributed data processing, batch and stream analytics, and visualization of large-scale data.
+AI 305 3 Pretraining and fine-tuning, prompting, retrieval-augmented generation, agents, and evaluation of generative systems.
+AI 306 3 Kinematics, perception, motion planning, simulation and sim-to-real transfer, and robot learning.
+AI 307 3 Fairness and bias, privacy, model risk, regulation and audit, safety cases, and responsible deployment.
+AI 308 3 Rotating special topics, e.g. speech and audio intelligence, AI for healthcare, or time-series intelligence.
+CAP 301 3 Team-based proposal, requirements, design, and prototype of an applied intelligence system.
+AI 401 3 Interpretability, uncertainty quantification, robustness, alignment, and evaluation of trustworthy systems.
+AI 402 3 Game theory, mechanism design, multi-agent reinforcement learning, and coordination of intelligent agents.
+AI 403 3 Rotating special topics, e.g. AI for finance, edge AI, or neuro-symbolic AI.
+AI 404 3 Product lifecycle for AI systems, data strategy, unit economics, and venture building.
+CAP 401 3 Implementation, evaluation, defense, and documentation of the capstone intelligent system.
+AI 405 6 Supervised industry internship of at least 240 hours with a reflective portfolio and final report.
+AI 406 3 Rotating advanced topics: foundation models, world models, neuromorphic and embodied intelligence.
+AI 407 3 Research design, literature review, experimental protocol, reproducibility, and technical writing.
+AI 408 3 Rotating special topics, e.g. multimodal AI, AI security, or quantum machine learning.
+Suggested elective menus (announced by the department each academic year): AI 308 - Speech and Audio Intelligence / AI for Healthcare /
+Time-Series Intelligence. AI 403 - AI for Finance / Edge AI / Neuro-Symbolic AI. AI 408 - Multimodal AI / AI Security / Quantum Machine
+Learning.
+Prepared by the Office of the Registrar - for illustration only.
