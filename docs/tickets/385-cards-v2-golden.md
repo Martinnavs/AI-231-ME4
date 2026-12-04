@@ -75,4 +75,4 @@ tuned code needs owner approval.
 | 15 s (`gate-b15`) | 59 | 3 | 3 | 15 | 1 | 2.4 s | 13.8 s | 0 | 0.039 |
 Accuracy keeps rising with the budget (+9 rows 6 -> 10 s, +2 to 12 s, +4 more to 15 s) while the median turn stays ~2.5 s: only
 the hard rows use the extra time. The local Qwen relay is slower per call than Gemini (Gemini at 10 s: 0 timeouts, p95 8.8 s), so
-the curve overstates the budget need for Gemini; production default stays `DOCS_READER_BUDGET_S=10`, 15 is a one-variable change.
+the curve overstates the budget need for Gemini; the production default is now `DOCS_READER_BUDGET_S=15` (owner decision 2026-12-04, commit 82fd8b8; this page originally said 10).

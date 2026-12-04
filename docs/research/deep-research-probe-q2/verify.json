@@ -1,0 +1,10 @@
+{
+  "code_issues": [],
+  "model_issues": [
+    {
+      "kind": "unsupported",
+      "claim": "The report's Evidence Table for Black Flag lists 'Substation nearby' as part of 'What remains'.",
+      "fix": "Remove the substation from the 'What remains' category as evidence [W4] identifies it as modern infrastructure (transformers), not a remnant of the historic townsite."
+    }
+  ]
+}

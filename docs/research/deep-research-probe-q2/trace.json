@@ -1,0 +1,57 @@
+{
+  "question": "I'm planning a heritage-tourism trip to Western Australia's ghost towns. Using the articles I have on hand about Cossack and Black Flag (and any other related documents), compare the two towns: where each is, its history, and what remains today. Use current web sources for visitor access, heritage listing status and any recent conservation or tourism news for each town. Then recommend which to visit first, the trade-offs, the main risks, and what I should verify before I go.",
+  "today": "Friday, December 4, 2026",
+  "calls": [
+    {
+      "name": "plan",
+      "tokens_in": 277,
+      "tokens_out": 223,
+      "seconds": 1.59
+    },
+    {
+      "name": "web-3",
+      "tokens_in": 564,
+      "tokens_out": 141,
+      "seconds": 3.56
+    },
+    {
+      "name": "web-2",
+      "tokens_in": 648,
+      "tokens_out": 162,
+      "seconds": 4.06
+    },
+    {
+      "name": "web-1",
+      "tokens_in": 724,
+      "tokens_out": 181,
+      "seconds": 4.34
+    },
+    {
+      "name": "web-4",
+      "tokens_in": 768,
+      "tokens_out": 192,
+      "seconds": 4.61
+    },
+    {
+      "name": "report",
+      "tokens_in": 16554,
+      "tokens_out": 1383,
+      "seconds": 4.85
+    },
+    {
+      "name": "verify",
+      "tokens_in": 17608,
+      "tokens_out": 2973,
+      "seconds": 9.08
+    },
+    {
+      "name": "repair",
+      "tokens_in": 17630,
+      "tokens_out": 1333,
+      "seconds": 3.51
+    }
+  ],
+  "issues_found": 1,
+  "spend_usd": 2.623,
+  "total_seconds": 35.6
+}
