@@ -558,3 +558,21 @@ def test_finalize_multifile_answer_forwards_quote_norm_trace(
     )
     assert res.status == "accepted"
     assert trace == {"quote_norm_used": True}
+
+
+def test_leading_compare_with_external_named_entity_needs_web(monkeypatch) -> None:
+    monkeypatch.setenv("DOC_DOCWEB", "1")
+    from voice_pipeline import intent_parser as ip
+
+    files = ["me4/x.pdf"]
+    ext = "Compare this BS Applied Intelligence curriculum with UP Diliman's AI program curriculum"
+    assert ip.parse_intent(ext, files).get("needs_web") is True
+    assert ip.parse_intent("Compare this curriculum with Stanford's CS curriculum", files)[
+        "needs_web"
+    ]
+    for local in (
+        "Compare this inventory with last month's inventory",
+        "Compare this curriculum with our other curriculum",
+        "Compare this report with the other report",
+    ):
+        assert ip.parse_intent(local, files).get("needs_web") is False

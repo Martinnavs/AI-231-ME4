@@ -1980,7 +1980,16 @@ async def read_documents(
     if v2_on:
         from voice_pipeline import doc_analyze_v2 as _doc_analyze_v2
 
-        if _doc_analyze_v2.is_open_ended(question):
+        web_question = False
+        if web is not None and doc_docweb_enabled():
+            # a question that needs the web must reach the web half, not a local-only analysis
+            from voice_pipeline import intent_parser as _intent_parser
+
+            with contextlib.suppress(Exception):
+                web_question = bool(
+                    _intent_parser.parse_intent(question, list(file_names)).get("needs_web")
+                )
+        if not web_question and _doc_analyze_v2.is_open_ended(question):
             v2_attempted = True
             v2_res = _try_doc_analyze_v2()
             if v2_res is not None:

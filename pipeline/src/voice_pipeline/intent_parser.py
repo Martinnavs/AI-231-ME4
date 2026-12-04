@@ -531,7 +531,7 @@ _DOCWEB_EXT_CONCEPT_RE = re.compile(
     re.IGNORECASE,
 )
 _DOCWEB_LOCAL_REF_RE = re.compile(
-    r"\b(?:our|my|us|we|the\s+(?:file|files|doc|docs|document|documents|report"
+    r"\b(?:our|my|us|we|(?:the\s+|this\s+(?:[A-Za-z0-9&-]+\s+){0,5})(?:file|files|doc|docs|document|documents|report"
     r"|reports|sheet|sheets|table|tables|catalog|policy|curriculum|record"
     r"|records|log|logs|budget|inventory|plan|program|schedule))\b",
     re.IGNORECASE,
@@ -540,6 +540,9 @@ _DOCWEB_RHS_SEP_RE = re.compile(
     r"\b(?:compared\s+(?:with|to|against)|compare\b[^.?!]*?\b(?:with|to|against)"
     r"|versus|vs\.?|than)\s+(?P<rhs>.+)",
     re.IGNORECASE,
+)
+_DOCWEB_LEAD_COMPARE_RE = re.compile(
+    r"^\s*compare\s+(?P<lhs>.+?)\s+(?:with|to|against)\s+(?P<rhs>.+)$", re.IGNORECASE | re.DOTALL
 )
 _DOCWEB_SELF_SIDE_RE = re.compile(r"^(?:our|my|the\s+same)\b", re.IGNORECASE)
 
@@ -566,6 +569,10 @@ def _compare_against_external(question: str, file_names: Sequence[str] = ()) -> 
         return False
     lhs = question[: m.start()].strip()
     rhs = m.group("rhs").strip()
+    if not lhs:
+        lead = _DOCWEB_LEAD_COMPARE_RE.search(question)
+        if lead is not None:
+            lhs, rhs = lead.group("lhs").strip(), lead.group("rhs").strip()
     file_stems = {
         piece.lower()
         for fn in file_names
