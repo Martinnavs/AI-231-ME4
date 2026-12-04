@@ -29,6 +29,8 @@ MIN_UNDIRECTED_GATE_EDGES = 8
 MIN_CONNECTED_NODE_RATIO = 0.60
 
 _JUNCTION_TOLERANCE = 2.0
+_STUB_SNAP_EXTENSION = 4.5
+_MARKER_BOX_EXTENSION = 2.5
 _SEGMENT_LINETO = 0
 _SEGMENT_BEZIERTO = 1
 _SEGMENT_MOVETO = 2
@@ -677,6 +679,16 @@ def _is_arrowhead(sp: _Subpath) -> bool:
             return False
         return abs(v1[0]) > 0.5 and abs(v1[1]) > 0.5 and abs(v2[0]) > 0.5 and abs(v2[1]) > 0.5
     return False
+
+
+def _is_pointer_marker(sp: _Subpath) -> bool:
+    """Return True for small filled dot or square markers near connector tips."""
+    if sp.fillmode == 0:
+        return False
+    w, h = sp.width, sp.height
+    if w >= 12.0 or h >= 12.0 or min(w, h) < 2.0:
+        return False
+    return max(w, h) <= 2.2 * min(w, h)
 
 
 def _is_thin_rect_connector(sp: _Subpath, text_pieces: list[_TextPiece]) -> bool:
@@ -1378,6 +1390,160 @@ def _snap_endpoint(
     return best_idx, best_dist
 
 
+def _pair_connector_touch(
+    ci: _Connector,
+    cj: _Connector,
+) -> tuple[bool, float, int | None, bool, float, int | None]:
+    """Return endpoint-touch flags, distances, and target end indices for ``ci`` onto ``cj``."""
+    hit_s, ds, end_s = _point_touches_connector(
+        ci.start, ci.thickness, ci.seg_bboxes, cj.pts, cj.thickness, cj.seg_bboxes
+    )
+    hit_e, de, end_e = _point_touches_connector(
+        ci.pts[-1], ci.thickness, ci.seg_bboxes, cj.pts, cj.thickness, cj.seg_bboxes
+    )
+    if hit_s and hit_e:
+        if ds <= de:
+            hit_e = False
+        else:
+            hit_s = False
+    return hit_s, ds, end_s, hit_e, de, end_e
+
+
+def _find_endpoints_touching_connectors(connectors: list[_Connector]) -> list[list[bool]]:
+    """Return ``[start_touches, end_touches]`` for each connector."""
+    touches = [[False, False] for _ in connectors]
+    for idx, ci in enumerate(connectors):
+        for jdx, cj in enumerate(connectors):
+            if idx == jdx:
+                continue
+            max_pad = 0.5 * (ci.thickness + cj.thickness) + 4.0
+            if _dist_bbox_to_bbox(ci.bbox, cj.bbox) > max(6.0, max_pad):
+                continue
+            hit_s, _ds, _end_s, hit_e, _de, _end_e = _pair_connector_touch(ci, cj)
+            if hit_s:
+                touches[idx][0] = True
+            if hit_e:
+                touches[idx][1] = True
+    return touches
+
+
+def _outward_end_segment(pts: list[Point], end_idx: int) -> tuple[float, float, float] | None:
+    """Return ``(length, ux, uy)`` pointing outward from the connector endpoint."""
+    if len(pts) < 2:
+        return None
+    if end_idx == 0:
+        tip = pts[0]
+        neighbors = pts[1:]
+    else:
+        tip = pts[-1]
+        neighbors = list(reversed(pts[:-1]))
+    for other in neighbors:
+        ox, oy = tip[0] - other[0], tip[1] - other[1]
+        seg_len = math.hypot(ox, oy)
+        if seg_len > 0.5:
+            return seg_len, ox / seg_len, oy / seg_len
+    return None
+
+
+def _is_aligned_with_box_side(pt: Point, bbox: BBox, *, vertical: bool) -> bool:
+    bl, bb, br, bt = bbox
+    px, py = pt
+    if vertical:
+        return (bl - 1.0 <= px <= br + 1.0) and (py > bt or py < bb)
+    return (bb - 1.0 <= py <= bt + 1.0) and (px < bl or px > br)
+
+
+def _stub_points_at_box(
+    pt: Point,
+    end_seg: tuple[float, float, float] | None,
+    bbox: BBox,
+) -> bool:
+    """Return True when a short end segment points along its axis at ``bbox`` center."""
+    if end_seg is None:
+        return False
+    seg_len, ux, uy = end_seg
+    box_w = bbox[2] - bbox[0]
+    box_h = bbox[3] - bbox[1]
+    if seg_len < 2.0 or seg_len >= 1.5 * box_h:
+        return False
+    if max(abs(ux), abs(uy)) < 0.94:
+        return False
+    cx, cy = _bbox_center(bbox)
+    dx, dy = cx - pt[0], cy - pt[1]
+    if ux * dx + uy * dy <= 0.0:
+        return False
+    is_vert = abs(uy) >= abs(ux)
+    if not _is_aligned_with_box_side(pt, bbox, vertical=is_vert):
+        return False
+    perp_dist = abs(ux * dy - uy * dx)
+    cross_span = box_w if is_vert else box_h
+    return perp_dist <= 0.4 * cross_span
+
+
+def _marker_bridges_to_box(
+    pt: Point,
+    bbox: BBox,
+    markers: list[BBox],
+    snap_tolerance: float,
+) -> bool:
+    """Return True when a small marker/arrowhead bridges ``pt`` to ``bbox``."""
+    if not markers or snap_tolerance <= 0.0:
+        return False
+    bl, bb, br, bt = bbox
+    px, py = pt
+    vert_align = (bl - 2.0 <= px <= br + 2.0) and (py > bt or py < bb)
+    horiz_align = (bb - 2.0 <= py <= bt + 2.0) and (px < bl or px > br)
+    if not (vert_align or horiz_align):
+        return False
+
+    pt_box = (px, py, px, py)
+    marker_box_tol = snap_tolerance + _MARKER_BOX_EXTENSION
+    for m_bbox in markers:
+        if _dist_bbox_to_bbox(pt_box, m_bbox) > snap_tolerance:
+            continue
+        if _dist_bbox_to_bbox(m_bbox, bbox) > marker_box_tol:
+            continue
+        mcx, mcy = _bbox_center(m_bbox)
+        if vert_align and (bl - 2.0 <= mcx <= br + 2.0):
+            if (py > bt and mcy >= bt - 2.0) or (py < bb and mcy <= bb + 2.0):
+                return True
+        if horiz_align and (bb - 2.0 <= mcy <= bt + 2.0):
+            if (px < bl and mcx <= bl + 2.0) or (px > br and mcx >= br - 2.0):
+                return True
+    return False
+
+
+def _snap_endpoint_stub_or_marker(
+    conn: _Connector,
+    end_idx: int,
+    targets: list[tuple[bool, BBox, str]],
+    markers: list[BBox],
+    snap_tolerance: float,
+) -> tuple[int | None, float]:
+    """Recover ~6-10 pt stub or marker-bridged snaps onto boxes without widening base snap."""
+    if snap_tolerance <= 0.0:
+        return None, float("inf")
+    pt = conn.start if end_idx == 0 else conn.end
+    stub_tol = snap_tolerance + _STUB_SNAP_EXTENSION
+    end_seg = _outward_end_segment(conn.pts, end_idx)
+
+    best_idx: int | None = None
+    best_dist = float("inf")
+    for idx, (is_box, bbox, _label) in enumerate(targets):
+        if not is_box:
+            continue
+        dist = _dist_point_to_rect_boundary(pt, bbox)
+        if dist <= snap_tolerance or dist > stub_tol:
+            continue
+        if _stub_points_at_box(pt, end_seg, bbox) or _marker_bridges_to_box(
+            pt, bbox, markers, snap_tolerance
+        ):
+            if dist < best_dist:
+                best_dist = dist
+                best_idx = idx
+    return best_idx, best_dist
+
+
 def _build_connectors(
     raw_connectors: list[_RawConnector],
     arrowheads: list[_Subpath],
@@ -1474,6 +1640,7 @@ def _resolve_edges_and_nodes(
     unboxed_blocks: list[_TextBlock],
     connectors: list[_Connector],
     snap_tolerance: float,
+    markers: list[BBox] | None = None,
 ) -> tuple[list[DiagramNode], list[DiagramEdge]]:
     targets: list[tuple[bool, BBox, str]] = [(True, bbox, label) for bbox, label in box_nodes] + [
         (False, blk.bbox, blk.text) for blk in unboxed_blocks
@@ -1482,17 +1649,39 @@ def _resolve_edges_and_nodes(
     if not targets:
         return [], []
 
-    # Step 1: snap endpoints of each connector.
-    snaps: list[tuple[int | None, int | None]] = []
-    snap_dists: list[tuple[float, float]] = []
+    # Step 1: snap endpoints of each connector (base tolerance first, then stub/marker fallback).
+    raw_snaps: list[list[int | None]] = []
+    raw_dists: list[list[float]] = []
+    has_unsnapped = False
+    for conn in connectors:
+        s0, d0 = _snap_endpoint(conn.start, conn.start_arrow, targets, snap_tolerance)
+        s1, d1 = _snap_endpoint(conn.end, conn.end_arrow, targets, snap_tolerance)
+        raw_snaps.append([s0, s1])
+        raw_dists.append([d0, d1])
+        if s0 is None or s1 is None:
+            has_unsnapped = True
+
+    if has_unsnapped and snap_tolerance > 0.0:
+        marker_list = markers or []
+        raw_touches = _find_endpoints_touching_connectors(connectors)
+        for conn_idx, conn in enumerate(connectors):
+            for end_idx in (0, 1):
+                if raw_snaps[conn_idx][end_idx] is not None or raw_touches[conn_idx][end_idx]:
+                    continue
+                s_fb, d_fb = _snap_endpoint_stub_or_marker(
+                    conn, end_idx, targets, marker_list, snap_tolerance
+                )
+                if s_fb is not None:
+                    raw_snaps[conn_idx][end_idx] = s_fb
+                    raw_dists[conn_idx][end_idx] = d_fb
+
+    snaps: list[tuple[int | None, int | None]] = [(s0, s1) for s0, s1 in raw_snaps]
+    snap_dists: list[tuple[float, float]] = [(d0, d1) for d0, d1 in raw_dists]
     direct_edges: list[tuple[int, tuple[int, int, bool, Point, Point]]] = []
     has_leftover = False
 
     for conn_idx, conn in enumerate(connectors):
-        s0, d0 = _snap_endpoint(conn.start, conn.start_arrow, targets, snap_tolerance)
-        s1, d1 = _snap_endpoint(conn.end, conn.end_arrow, targets, snap_tolerance)
-        snaps.append((s0, s1))
-        snap_dists.append((d0, d1))
+        s0, s1 = snaps[conn_idx]
         if s0 is not None and s1 is not None and s0 != s1:
             if _crosses_intermediate_node(conn.pts, s0, s1, targets):
                 continue
@@ -1529,17 +1718,7 @@ def _resolve_edges_and_nodes(
                 crosses = _thin_rect_crosses_interior(
                     ci.pts, ci.thickness, ci.seg_bboxes, cj.pts, cj.thickness, cj.seg_bboxes
                 )
-                hit_s, ds, end_s = _point_touches_connector(
-                    ci.start, ci.thickness, ci.seg_bboxes, cj.pts, cj.thickness, cj.seg_bboxes
-                )
-                hit_e, de, end_e = _point_touches_connector(
-                    ci.pts[-1], ci.thickness, ci.seg_bboxes, cj.pts, cj.thickness, cj.seg_bboxes
-                )
-                if hit_s and hit_e:
-                    if ds <= de:
-                        hit_e = False
-                    else:
-                        hit_s = False
+                hit_s, ds, end_s, hit_e, de, end_e = _pair_connector_touch(ci, cj)
                 if crosses or hit_s or hit_e:
                     adj[idx].append(jdx)
                     adj[jdx].append(idx)
@@ -1729,6 +1908,7 @@ def _extract_page_diagram(
 
     raw_boxes: list[BBox] = []
     arrowheads: list[_Subpath] = []
+    pointer_markers: list[BBox] = []
     raw_connectors: list[_RawConnector] = []
 
     for sp in subpaths:
@@ -1744,6 +1924,8 @@ def _extract_page_diagram(
                 )
             elif _is_arrowhead(sp):
                 arrowheads.append(sp)
+            elif _is_pointer_marker(sp):
+                pointer_markers.append(sp.bbox)
             continue
 
         if _is_box_candidate(sp, page_w, page_h):
@@ -1776,7 +1958,10 @@ def _extract_page_diagram(
 
     box_nodes, unboxed_blocks = _assign_text_to_boxes(deduped_boxes, blocks)
     connectors = _build_connectors(chained_connectors, arrowheads, snap_tolerance)
-    nodes, edges = _resolve_edges_and_nodes(box_nodes, unboxed_blocks, connectors, snap_tolerance)
+    markers = [ah.bbox for ah in arrowheads] + pointer_markers
+    nodes, edges = _resolve_edges_and_nodes(
+        box_nodes, unboxed_blocks, connectors, snap_tolerance, markers=markers
+    )
     if not nodes and not edges:
         return None
     return PageDiagram(page=page_num, nodes=nodes, edges=edges)
