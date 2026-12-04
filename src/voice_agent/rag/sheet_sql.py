@@ -20,10 +20,15 @@ import re
 import sqlite3
 import time
 import unicodedata
+import warnings
+import xml.etree.ElementTree as ET
+import zipfile
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+
+from voice_agent.rag import zipguard
 
 SHEET_SQL_ENV = "VOICE_AGENT_RAG_SHEET_SQL"
 _OFF_VALUES = frozenset({"0", "false", "off", "no"})
@@ -39,12 +44,18 @@ AGG_ROUTE_ENV = "DOC_AGG_ROUTE"
 AGGREGATE_MAX_SQL_ROWS = 500
 
 SPREADSHEET_EXTENSIONS = frozenset({".xlsx", ".xlsm", ".csv", ".tsv", ".xls"})
+SQL_TABLE_EXTENSIONS = SPREADSHEET_EXTENSIONS | {".docx"}
 MIN_TABLE_DATA_ROWS = 5
 MAX_SAMPLE_VALUES = 5
 MAX_DISTINCT_VALUES = 12
 DEFAULT_MAX_SQL_ROWS = 50
 DEFAULT_SQL_TIMEOUT_S = 2.0
 _PROGRESS_STEP_INTERVAL = 10_000
+_DOCX_MAX_XML_BYTES = 50 * 1024 * 1024
+_DOCX_MAX_FILE_BYTES = 64 * 1024 * 1024
+_DOCX_MAX_GRID_SPAN = 64
+_DOCX_MAX_EXPLICIT_HEADER_ROWS = 5
+_DOCX_SKIP_TAGS = frozenset({"txbxContent", "del", "moveFrom", "instrText"})
 
 _NA_SENTINELS = frozenset(
     {
@@ -986,6 +997,332 @@ def _extract_xls_tables(
     return tables
 
 
+def _docx_local(tag: str) -> str:
+    """Return the local XML element name without namespace URI."""
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+
+def _docx_attr(elem: ET.Element, name: str) -> str | None:
+    """Read an XML attribute by exact or local name."""
+    direct = elem.get(name)
+    if direct is not None:
+        return direct
+    for key, val in elem.attrib.items():
+        if _docx_local(key) == name:
+            return val
+    return None
+
+
+def _docx_nonneg_int(raw_val: str | None) -> int | None:
+    """Parse an ASCII non-negative integer attribute, returning None if invalid."""
+    if raw_val is None:
+        return None
+    stripped = raw_val.strip()
+    if not stripped or not stripped.isascii() or not stripped.isdigit():
+        return None
+    return int(stripped)
+
+
+def _docx_select_alt_branch(node: ET.Element) -> ET.Element | None:
+    """Return ``mc:Choice`` if present, otherwise ``mc:Fallback``."""
+    fallback: ET.Element | None = None
+    for child in node:
+        local = _docx_local(child.tag)
+        if local == "Choice":
+            return child
+        if local == "Fallback" and fallback is None:
+            fallback = child
+    return fallback
+
+
+def _docx_paragraph_text(p_node: ET.Element) -> str:
+    """Join all ``w:t`` runs inside a ``w:p`` paragraph with normalized whitespace."""
+    parts: list[str] = []
+    stack: list[ET.Element] = list(reversed(list(p_node)))
+    while stack:
+        elem = stack.pop()
+        local = _docx_local(elem.tag)
+        if local in _DOCX_SKIP_TAGS or local in ("pPr", "tbl"):
+            continue
+        if local == "AlternateContent":
+            branch = _docx_select_alt_branch(elem)
+            if branch is not None:
+                stack.append(branch)
+            continue
+        if local == "t":
+            if elem.text:
+                parts.append(elem.text)
+            continue
+        if local in ("tab", "br", "cr"):
+            parts.append(" ")
+            continue
+        stack.extend(reversed(list(elem)))
+    return " ".join("".join(parts).split())
+
+
+def _docx_cell_text(tc_node: ET.Element) -> str:
+    """Extract cell text by joining paragraphs inside ``w:tc`` with a single space."""
+    para_texts: list[str] = []
+    stack: list[ET.Element] = list(reversed(list(tc_node)))
+    while stack:
+        elem = stack.pop()
+        local = _docx_local(elem.tag)
+        if local in _DOCX_SKIP_TAGS or local in ("tcPr", "tbl"):
+            continue
+        if local == "AlternateContent":
+            branch = _docx_select_alt_branch(elem)
+            if branch is not None:
+                stack.append(branch)
+            continue
+        if local == "p":
+            text = _docx_paragraph_text(elem)
+            if text:
+                para_texts.append(text)
+            continue
+        stack.extend(reversed(list(elem)))
+    return " ".join(para_texts).strip()
+
+
+def _docx_collect_rows(tbl_node: ET.Element) -> list[ET.Element]:
+    """Collect ``w:tr`` rows of ``tbl_node`` iteratively without entering nested tables."""
+    tr_nodes: list[ET.Element] = []
+    stack: list[ET.Element] = list(reversed(list(tbl_node)))
+    while stack:
+        elem = stack.pop()
+        local = _docx_local(elem.tag)
+        if local in _DOCX_SKIP_TAGS or local in ("tblPr", "tblGrid", "tbl"):
+            continue
+        if local == "AlternateContent":
+            branch = _docx_select_alt_branch(elem)
+            if branch is not None:
+                stack.append(branch)
+            continue
+        if local == "tr":
+            tr_nodes.append(elem)
+            continue
+        stack.extend(reversed(list(elem)))
+    return tr_nodes
+
+
+def _docx_row_cells(tr_node: ET.Element) -> tuple[bool, int, list[ET.Element]]:
+    """Return ``(is_tbl_header, grid_before, tc_nodes)`` for one ``w:tr``."""
+    is_tbl_header = False
+    grid_before = 0
+    for child in tr_node:
+        if _docx_local(child.tag) != "trPr":
+            continue
+        for prop in child:
+            local = _docx_local(prop.tag)
+            if local == "tblHeader":
+                val = (_docx_attr(prop, "val") or "").strip().lower()
+                is_tbl_header = val not in _OFF_VALUES
+            elif local == "gridBefore":
+                parsed = _docx_nonneg_int(_docx_attr(prop, "val"))
+                if parsed is not None:
+                    grid_before = min(parsed, _DOCX_MAX_GRID_SPAN)
+
+    tc_nodes: list[ET.Element] = []
+    stack: list[ET.Element] = list(reversed(list(tr_node)))
+    while stack:
+        elem = stack.pop()
+        local = _docx_local(elem.tag)
+        if local in _DOCX_SKIP_TAGS or local == "trPr":
+            continue
+        if local == "AlternateContent":
+            branch = _docx_select_alt_branch(elem)
+            if branch is not None:
+                stack.append(branch)
+            continue
+        if local == "tc":
+            tc_nodes.append(elem)
+            continue
+        stack.extend(reversed(list(elem)))
+    return is_tbl_header, grid_before, tc_nodes
+
+
+def _docx_tc_props(tc_node: ET.Element) -> tuple[int, str | None]:
+    """Return ``(grid_span, vmerge)`` from ``w:tcPr``."""
+    grid_span = 1
+    vmerge: str | None = None
+    for child in tc_node:
+        if _docx_local(child.tag) != "tcPr":
+            continue
+        for prop in child:
+            local = _docx_local(prop.tag)
+            if local == "gridSpan":
+                parsed = _docx_nonneg_int(_docx_attr(prop, "val"))
+                if parsed is not None and parsed >= 1:
+                    grid_span = min(parsed, _DOCX_MAX_GRID_SPAN)
+            elif local == "vMerge":
+                val = (_docx_attr(prop, "val") or "").strip().lower()
+                vmerge = "restart" if val == "restart" else "continue"
+    return grid_span, vmerge
+
+
+def _docx_table_to_grid(tbl_node: ET.Element) -> list[list[str]]:
+    """Expand one ``w:tbl`` into a rectangular grid honoring ``gridSpan`` and ``vMerge``."""
+    tr_nodes = _docx_collect_rows(tbl_node)
+    if not tr_nodes:
+        return []
+
+    expanded_rows: list[list[str]] = []
+    vmerge_state: list[str] = []
+    explicit_hdr_count = 0
+    header_run_active = True
+
+    for tr_node in tr_nodes:
+        is_tbl_header, grid_before, tc_nodes = _docx_row_cells(tr_node)
+        if (
+            header_run_active
+            and is_tbl_header
+            and explicit_hdr_count < _DOCX_MAX_EXPLICIT_HEADER_ROWS
+        ):
+            explicit_hdr_count += 1
+        else:
+            header_run_active = False
+
+        row_cells = [""] * grid_before
+        for col in range(min(grid_before, len(vmerge_state))):
+            vmerge_state[col] = ""
+
+        for tc_node in tc_nodes:
+            grid_span, vmerge = _docx_tc_props(tc_node)
+            cell_text = _docx_cell_text(tc_node)
+            col_start = len(row_cells)
+            needed = col_start + grid_span
+            if len(vmerge_state) < needed:
+                vmerge_state.extend([""] * (needed - len(vmerge_state)))
+            for offset in range(grid_span):
+                col = col_start + offset
+                if vmerge == "continue":
+                    val = vmerge_state[col] if vmerge_state[col] else cell_text
+                else:
+                    val = cell_text
+                    vmerge_state[col] = val if vmerge == "restart" else ""
+                row_cells.append(val)
+        expanded_rows.append(row_cells)
+
+    if explicit_hdr_count >= 2 and len(expanded_rows) > explicit_hdr_count:
+        ncols = max((len(r) for r in expanded_rows), default=0)
+        merged_header: list[str] = []
+        for col in range(ncols):
+            parts: list[str] = []
+            for r_idx in range(explicit_hdr_count):
+                row = expanded_rows[r_idx]
+                cell = row[col] if col < len(row) else ""
+                if cell and (not parts or parts[-1] != cell):
+                    parts.append(cell)
+            merged_header.append(" ".join(parts))
+        return [merged_header, *expanded_rows[explicit_hdr_count:]]
+    return expanded_rows
+
+
+def _read_docx_document_xml(file_path: Path) -> ET.Element | None:
+    """Boundedly read and parse ``word/document.xml`` from a ``.docx`` archive."""
+    if not file_path.is_file():
+        return None
+    file_size = file_path.stat().st_size
+    if file_size <= 0 or file_size > _DOCX_MAX_FILE_BYTES:
+        return None
+    raw_bytes = file_path.read_bytes()
+    preflight_err = zipguard.preflight_zip(
+        raw_bytes,
+        label="docx",
+        scan_xml_members=False,
+        max_members=zipguard.MAX_ZIP_MEMBERS,
+        max_member_bytes=_DOCX_MAX_XML_BYTES,
+        max_total_bytes=zipguard.MAX_ZIP_TOTAL_BYTES,
+        max_compression_ratio=zipguard.MAX_ZIP_COMPRESSION_RATIO,
+        max_xml_depth=zipguard.MAX_DOCX_XML_DEPTH,
+    )
+    if preflight_err is not None:
+        return None
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            doc_info: zipfile.ZipInfo | None = None
+            for info in zf.infolist():
+                if not info.is_dir() and info.filename == "word/document.xml":
+                    doc_info = info
+                    break
+            if doc_info is None:
+                return None
+            doc_bytes = zipguard.read_member_bounded(
+                zf, doc_info, _DOCX_MAX_XML_BYTES, keep=True, label="docx"
+            )
+    if zipguard.has_forbidden_xml_decl(doc_bytes):
+        return None
+    root, err = zipguard.parse_xml_bounded(doc_bytes, zipguard.MAX_DOCX_XML_DEPTH, label="docx")
+    if err is not None or root is None:
+        return None
+    return root
+
+
+def _extract_docx_tables(
+    file_path: Path,
+    rel_key: str,
+    *,
+    existing_tables: set[str],
+    normalize_dates: bool = False,
+) -> list[SheetTable]:
+    """Extract typed tables from top-level ``w:tbl`` elements in a ``.docx`` file."""
+    try:
+        doc_root = _read_docx_document_xml(file_path)
+    except Exception:
+        return []
+
+    if doc_root is None:
+        return []
+
+    body_node: ET.Element = doc_root
+    for child in doc_root:
+        if _docx_local(child.tag) == "body":
+            body_node = child
+            break
+
+    tables: list[SheetTable] = []
+    last_para_text = ""
+    stack: list[ET.Element] = [body_node]
+    while stack:
+        node = stack.pop()
+        local = _docx_local(node.tag)
+        if local in _DOCX_SKIP_TAGS:
+            continue
+        if local == "AlternateContent":
+            branch = _docx_select_alt_branch(node)
+            if branch is not None:
+                stack.append(branch)
+            continue
+        if local == "p":
+            para_text = _docx_paragraph_text(node)
+            if para_text:
+                last_para_text = para_text
+            continue
+        if local == "tbl":
+            grid = _docx_table_to_grid(node)
+            if not grid:
+                continue
+            sheet_name = f"table_{len(tables) + 1}"
+            tname = make_table_name(rel_key, sheet_name, existing_tables)
+            tbl = _grid_to_sheet_table(
+                grid,
+                rel_key=rel_key,
+                sheet_name=sheet_name,
+                table_name=tname,
+                normalize_dates=normalize_dates,
+            )
+            if tbl is not None:
+                if last_para_text:
+                    hint = last_para_text[:80].rstrip()
+                    tbl = replace(tbl, card_text=f"{tbl.card_text}\nTable title hint: {hint}")
+                existing_tables.add(tname)
+                tables.append(tbl)
+            continue
+        stack.extend(reversed(list(node)))
+    return tables
+
+
 def extract_workbook_tables(
     file_path: Path,
     rel_key: str,
@@ -1021,6 +1358,10 @@ def extract_workbook_tables(
         )
     if ext == ".xls":
         return _extract_xls_tables(
+            file_path, rel_key, existing_tables=used, normalize_dates=normalize_dates
+        )
+    if ext == ".docx":
+        return _extract_docx_tables(
             file_path, rel_key, existing_tables=used, normalize_dates=normalize_dates
         )
     return []
@@ -1110,7 +1451,7 @@ def ingest_spreadsheet_file(
     ``normalize_dates`` (ticket 406): ``None`` (default) reads the
     ``DOC_SHEET_DATES`` env flag (default OFF); an explicit bool overrides it.
     """
-    if file_path.suffix.lower() not in SPREADSHEET_EXTENSIONS:
+    if file_path.suffix.lower() not in SQL_TABLE_EXTENSIONS:
         return []
     dates_on = sheet_dates_enabled() if normalize_dates is None else bool(normalize_dates)
     db_path = Path(sheets_db)

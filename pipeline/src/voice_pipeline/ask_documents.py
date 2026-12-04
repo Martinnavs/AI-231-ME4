@@ -129,6 +129,8 @@ class DocResult:
     analysis_verified: bool = False
     analysis_sections: list[str] = field(default_factory=list)
     faithfulness_dropped: list[str] = field(default_factory=list)
+    # ticket 414d (DOC_CONFLICT): cross-file conflict notes (empty when flag off)
+    conflict_notes: tuple[str, ...] = ()
 
 
 class JsonRequest(Protocol):

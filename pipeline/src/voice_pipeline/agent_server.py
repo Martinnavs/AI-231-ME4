@@ -1029,10 +1029,15 @@ class AgentServer:
 
             _loop_sql: Callable[[str], Awaitable[str]] | None = None
             _sheet_cards: list[dict[str, Any]] | None = None
-            if doc_loop.doc_sheet_sql_enabled() and self.docs_db is not None:
+            # tickets 414a-d: the side DB also feeds the V2 analysis and the conflict check
+            # inside read_documents (production used to pass none, so they never ran in voice)
+            _sheets_db_kw: dict[str, Any] = {}
+            if self.docs_db is not None:
                 _sheets_path = Path(self.docs_db).with_name(f"{Path(self.docs_db).name}.sheets.db")
                 if _sheets_path.is_file():
-                    _loop_sql, _sheet_cards = doc_loop.make_sql_tool(_sheets_path)
+                    _sheets_db_kw["sheets_db"] = _sheets_path
+                    if doc_loop.doc_sheet_sql_enabled():
+                        _loop_sql, _sheet_cards = doc_loop.make_sql_tool(_sheets_path)
 
             progress_hook: Callable[[str, dict[str, Any]], None] | None = None
             work_started = time.monotonic()
@@ -1054,6 +1059,7 @@ class AgentServer:
                     now=now,
                     budget_s=DOCS_READER_BUDGET_S,
                     multifile=mf,
+                    **_sheets_db_kw,
                     **step0_extra,
                 )
                 # ticket 366: the bounded loop as a CASCADE behind step 0 (the

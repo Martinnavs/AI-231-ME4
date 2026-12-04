@@ -28,6 +28,7 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -1881,6 +1882,7 @@ async def read_documents(
     diagram_edges: Sequence[str] | None = None,
     doc_analyze: bool | None = None,
     doc_analyze_v2: bool | None = None,
+    doc_conflict: bool | None = None,
 ) -> DocResult:
     """One turn's whole-file answer (ticket 280, DOC_LANE="wholedoc").
 
@@ -1941,6 +1943,12 @@ async def read_documents(
     sources = _sources_of(passages)
     v2_on = doc_analyze_v2_enabled() if doc_analyze_v2 is None else bool(doc_analyze_v2)
     v2_attempted = False
+    resolved_db = (
+        sheets_db
+        or getattr(context, "_sheets_db", None)
+        or os.environ.get("VOICE_AGENT_SHEETS_DB")
+        or None
+    )
 
     def _try_doc_analyze_v2() -> DocResult | None:
         from voice_pipeline import doc_analyze_v2 as _doc_analyze_v2
@@ -1958,12 +1966,6 @@ async def read_documents(
         else:
             resolved_cards = None
 
-        resolved_db = (
-            sheets_db
-            or getattr(context, "_sheets_db", None)
-            or os.environ.get("VOICE_AGENT_SHEETS_DB")
-            or None
-        )
         return _doc_analyze_v2.analyze(
             question,
             cards=resolved_cards,
@@ -2002,6 +2004,21 @@ async def read_documents(
         v2_res = _try_doc_analyze_v2()
         if v2_res is not None:
             return v2_res
+    if resolved_db is not None and normal_res.status in ("accepted", "none"):
+        from voice_pipeline import doc_conflict as _doc_conflict
+
+        if _doc_conflict.conflict_enabled() if doc_conflict is None else bool(doc_conflict):
+            conflicts = _doc_conflict.find_conflicts(resolved_db, question)
+            if conflicts:
+                sentence = _doc_conflict.conflict_sentence(conflicts)
+                notes = tuple(_doc_conflict.conflict_sentence([c]) for c in conflicts)
+                return replace(
+                    normal_res,
+                    status="accepted",
+                    spoken=sentence,
+                    answer=sentence,
+                    conflict_notes=notes,
+                )
     return normal_res
 
 

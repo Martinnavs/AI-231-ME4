@@ -553,12 +553,12 @@ def _maybe_ingest_sheet_sql(
     rel_key: str,
     lf: LoadedFile,
 ) -> None:
-    """Populate ``<out>.sheets.db`` for a converted spreadsheet when enabled."""
+    """Populate ``<out>.sheets.db`` for a converted tabular/DOCX file when enabled."""
     if not sheet_sql.sheet_sql_enabled():
         return
     if lf.status != "ok" or file_path is None:
         return
-    if file_path.suffix.lower() not in sheet_sql.SPREADSHEET_EXTENSIONS:
+    if file_path.suffix.lower() not in sheet_sql.SQL_TABLE_EXTENSIONS:
         return
     with contextlib.suppress(Exception):
         sheet_sql.ingest_spreadsheet_file(sheet_sql.sheets_db_path(out), file_path, rel_key)
@@ -1245,7 +1245,7 @@ def ingest(
 
                 if (
                     sheet_sql.sheet_sql_enabled()
-                    and file_path.suffix.lower() in sheet_sql.SPREADSHEET_EXTENSIONS
+                    and file_path.suffix.lower() in sheet_sql.SQL_TABLE_EXTENSIONS
                     and not sheet_sql.has_file_tables(sheet_sql.sheets_db_path(out), rel_key)
                 ):
                     with contextlib.suppress(Exception):
