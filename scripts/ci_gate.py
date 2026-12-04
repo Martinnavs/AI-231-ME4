@@ -2117,9 +2117,7 @@ def _score_rubric(scoring: Mapping[str, Any], pred_text: str) -> dict[str, Any]:
             sig = [w for w in words if len(w) > 3 and w not in stop_words]
             if not sig:
                 sig = [w for w in words if w not in stop_words] or words
-            is_met = bool(sig) and (
-                sum(1 for w in sig if w in ans_words) * 5 >= len(sig) * 3
-            )
+            is_met = bool(sig) and (sum(1 for w in sig if w in ans_words) * 5 >= len(sig) * 3)
         if is_met:
             met += 1
         else:
@@ -3099,6 +3097,7 @@ def _make_default_ask_fn(
             "analysis_verified": bool(getattr(res, "analysis_verified", False)),
             "analysis_sections": list(getattr(res, "analysis_sections", ()) or ()),
             "faithfulness_dropped": list(getattr(res, "faithfulness_dropped", ()) or ()),
+            "conflict_notes": list(getattr(res, "conflict_notes", ()) or ()),
         }
 
     guard["_index"] = index
@@ -3387,6 +3386,9 @@ def run_questions_stage(
                 faithfulness_dropped = [
                     str(s) for s in (res.get("faithfulness_dropped") or ()) if str(s).strip()
                 ]
+                conflict_notes = [
+                    str(s) for s in (res.get("conflict_notes") or ()) if str(s).strip()
+                ]
                 rubric_sections: dict[str, Any] | None = None
                 if (
                     str((row.get("scoring") or {}).get("type") or "").lower() == "rubric"
@@ -3431,6 +3433,7 @@ def run_questions_stage(
                     "analysis_verified": analysis_verified,
                     "analysis_sections": analysis_sections,
                     "faithfulness_dropped": faithfulness_dropped,
+                    "conflict_notes": conflict_notes,
                     "rubric_sections": rubric_sections,
                 }
                 scored_rows.append(rec)
