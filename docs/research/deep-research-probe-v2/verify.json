@@ -1,0 +1,66 @@
+{
+  "code_issues": [
+    {
+      "kind": "unsupported",
+      "claim": "the number 0.11 matches no number in the evidence",
+      "fix": "correct it to the evidence value or remove it"
+    },
+    {
+      "kind": "unsupported",
+      "claim": "the number 243.7 matches no number in the evidence",
+      "fix": "correct it to the evidence value or remove it"
+    },
+    {
+      "kind": "unsupported",
+      "claim": "the number 0.37 matches no number in the evidence",
+      "fix": "correct it to the evidence value or remove it"
+    },
+    {
+      "kind": "unsupported",
+      "claim": "the number 1425.4 matches no number in the evidence",
+      "fix": "correct it to the evidence value or remove it"
+    },
+    {
+      "kind": "unsupported",
+      "claim": "the number 3.25 matches no number in the evidence",
+      "fix": "correct it to the evidence value or remove it"
+    },
+    {
+      "kind": "unsupported",
+      "claim": "the number 210.3 matches no number in the evidence",
+      "fix": "correct it to the evidence value or remove it"
+    },
+    {
+      "kind": "unsupported",
+      "claim": "the number 1.95 matches no number in the evidence",
+      "fix": "correct it to the evidence value or remove it"
+    }
+  ],
+  "model_issues": [
+    {
+      "kind": "unsupported",
+      "claim": "Brazil immunization coverage 86.0% (2026)",
+      "fix": "The evidence W7 provides HPV coverage for 2026, not aggregate routine childhood immunization coverage."
+    },
+    {
+      "kind": "unit_error",
+      "claim": "India digital records linked: more than 104 crore (1.04 billion) health records linked to over 9.3 crore (93 million) Ayushman Bharat Health Account (ABHA) accounts.",
+      "fix": "The report correctly lists 93 million, but 9.3 crore is 93 million; the report's parenthetical conversion for 104 crore (1.04 billion) is also mathematically correct, but using both local and international notation for the same figures causes confusion and should be consistent with the evidence."
+    },
+    {
+      "kind": "unsupported",
+      "claim": "Pakistan under-five mortality 59.7 per 1,000 live births",
+      "fix": "The evidence L:under5_mortality.csv shows 59.7 for Pakistan in 2022, but the report contrasts this with India's 29.5, which is correct; however, the report omits that the evidence shows Pakistan's 2022 figure is 59.7."
+    },
+    {
+      "kind": "missing_item",
+      "claim": "CO2 per person NOT RETRIEVED",
+      "fix": "The user requested CO2 per person data, but the provided LOCAL and WEB evidence files contain no data on CO2 emissions per person."
+    },
+    {
+      "kind": "contradicted",
+      "claim": "Pakistan internet use 18.9%",
+      "fix": "The evidence L:internet_users_pct.csv for Pakistan lists 18.935 as the value for 2020, not 2022."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "local_queries": [
+    "gdp_current_usd Kenya Pakistan India Brazil",
+    "internet_users_pct Kenya Pakistan India Brazil",
+    "life_expectancy Kenya Pakistan India Brazil",
+    "under5_mortality Kenya Pakistan India Brazil",
+    "population_total Kenya Pakistan India Brazil",
+    "adult_literacy Kenya Pakistan India Brazil"
+  ],
+  "web_queries": [
+    "Kenya digital health initiatives for children 2024 2025",
+    "Pakistan digital health initiatives for children 2024 2025",
+    "India digital health initiatives for children 2024 2025",
+    "Brazil digital health initiatives for children 2024 2025",
+    "mobile app adoption rates for healthcare in Kenya",
+    "mobile app adoption rates for healthcare in Pakistan",
+    "mobile app adoption rates for healthcare in India",
+    "mobile app adoption rates for healthcare in Brazil"
+  ]
+}

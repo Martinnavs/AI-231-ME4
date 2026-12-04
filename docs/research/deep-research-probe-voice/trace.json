@@ -1,0 +1,81 @@
+{
+  "question": "We're thinking of piloting a health app for young kids. Which should we start with, Kenya, Pakistan, India or Brazil?",
+  "today": "Friday, December 4, 2026",
+  "calls": [
+    {
+      "name": "plan",
+      "tokens_in": 203,
+      "tokens_out": 321,
+      "seconds": 1.81
+    },
+    {
+      "name": "web-5",
+      "tokens_in": 484,
+      "tokens_out": 121,
+      "seconds": 3.01
+    },
+    {
+      "name": "web-8",
+      "tokens_in": 563,
+      "tokens_out": 140,
+      "seconds": 3.68
+    },
+    {
+      "name": "web-3",
+      "tokens_in": 775,
+      "tokens_out": 193,
+      "seconds": 3.77
+    },
+    {
+      "name": "web-6",
+      "tokens_in": 665,
+      "tokens_out": 166,
+      "seconds": 3.95
+    },
+    {
+      "name": "web-7",
+      "tokens_in": 638,
+      "tokens_out": 159,
+      "seconds": 4.05
+    },
+    {
+      "name": "web-2",
+      "tokens_in": 696,
+      "tokens_out": 174,
+      "seconds": 4.29
+    },
+    {
+      "name": "web-4",
+      "tokens_in": 728,
+      "tokens_out": 182,
+      "seconds": 4.49
+    },
+    {
+      "name": "web-9",
+      "tokens_in": 847,
+      "tokens_out": 211,
+      "seconds": 4.58
+    },
+    {
+      "name": "web-1",
+      "tokens_in": 901,
+      "tokens_out": 225,
+      "seconds": 4.8
+    },
+    {
+      "name": "report",
+      "tokens_in": 31153,
+      "tokens_out": 1149,
+      "seconds": 4.92
+    },
+    {
+      "name": "verify",
+      "tokens_in": 31981,
+      "tokens_out": 2984,
+      "seconds": 8.49
+    }
+  ],
+  "issues_found": 0,
+  "spend_usd": 2.6589,
+  "total_seconds": 51.8
+}

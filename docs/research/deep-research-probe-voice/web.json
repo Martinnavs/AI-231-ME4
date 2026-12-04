@@ -1,0 +1,207 @@
+[
+  {
+    "n": 1,
+    "query": "child health digital infrastructure readiness in Kenya",
+    "answer": "Kenya is currently transitioning its fragmented health information systems into a centralized, integrated digital architecture, a shift accelerated by the Digital Health Act (2023) and the establishment of the Digital Health Agency (DHA). While there is no single national readiness score for child health digital infrastructure, recent assessments and policy frameworks provide specific benchmarks. Digital Health Readiness: A 2026 study measuring readiness among final-year health professional students—a key component of infrastructure workforce capacity—reported a mean readiness score of 3.628 (on a scale of 1 to 5). National Strategic Framework: In August 2026, the Ministry of Health launched the Kenya Digital Health Strategy 2025–2030, which serves as the overarching roadmap for implementing a connected, governed, and sustainable health information ecosystem. Facility Assessments: The Service Availability and Readiness Assessment (SARA) Report, published by the Ministry of Health in October 2025, provides systematic data on the availability and readiness of health facilities across all 47 counties to support services, including those relevant to maternal and child health. System Compliance: As of November 2026, healthcare facilities have been directed by the Ministry of Health to finalize their migration to certified Health Management Information Systems (HMIS) to ensure interoperability and participation in the national health insurance contracting cycle. These efforts aim to address historical challenges of uncoordinated implementation and data silos, with ongoing specific initiatives—such as the \"Every Woman, Every Newborn, Everywhere\" (EWENE) Acceleration Plan—relying on these digital reforms to improve monitoring and service delivery for child health.",
+    "searches": 3,
+    "sources": [
+      [
+        "repec.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFDvRN3JRdhaGgB5nJAmGbNBjHmm6Wwd6NcZWnItwfDB6qwB8Az4D4rWBPR2WbcyLG9RMB-vXVwVN-4rvJDQzyZsYd3CVffdqcWl0osktukXGyZPQlTxbDrYLpHHn4HY6BN9BGLC02PH77XmIZkLMPk7kHFGQ=="
+      ],
+      [
+        "kenyahmis.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHoiVS7xA6x33dCDbQJbFNhl_akgmOBQ7EpEqFEOF_ogL-Q0Nr7ZIE7i9kt8cYDQvhtQyLUnkFAPxHGhQFhFjZnIiAOeNQp_Z2H4_UJveXjRxY9Zf9dB16GSVXkv4OZRDloEPEB17_X3rFonW8oHww-k0YP2SfXjfROkCtRQ6OfRvK7VgDmrkJTvzetaCqbh7ku"
+      ],
+      [
+        "countdown2030.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQF82hV1HBAKejmpLYIQPWq3_iFMjzeo6uvJlLk6XZP_Kdibg2O0np9ORUVd0B9Srz7ejwfcZG7zNQQ-_myNM910wtSULccJb8g_qMBDyHTyXE9LUxzJWmqBh_A702TIp6Q9zZLJJxiK6ZLI8epKt_gTls8-XQG_8GeUdbUf8E24MIiXsXAqb81DFNGyKRzvEoFFK4lr-PlLoz1RWg6xuXeCVCWeet_hTH1S7MoPQuOCK32hKoBOTxz-e49rtadL50HnJr1KLAS_8fMy2GO_JZhJq5cRSOfuspFr0gu1qQQyGvENVhnvILGn1BwMu_r7YzracHuWAk_x9TkyyF8IQhbIvvakhdksJN3NJgA="
+      ],
+      [
+        "wansom.ai",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEAP2w9a-tmFn80iVku_qKiWWIfNxL9VlIn-jBf0p96PLzv4qZx3uH_FelrUSIQNsPRp9NESoc6inM5Hs-aQPaf_ueBxmO_Q51cUhXh_DvPRelbD64943AopWgAfSDLBXtluA6odA4cX-R6Ji5TxP5hoFKDwwFuy-cI88LiM8cK_Qb5qbcIlM_dXni5v2J4djjv_HjFjIT339x7tCmo4mpy4hjRy4VMhuCXVHdhjVIzaQ=="
+      ],
+      [
+        "healthcoachafrica.com",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFiRSacyg6sJLhgJ6xz-jI9X6nBJA6cu7WHwhOKgyttCIvmiU-MLspP2AM68OmgQUFj5yxvOEo3rujiVnlXMHNT4qEQrXrzdDBqQbOkeI42a6jnquHM9lWX4fJEZT8SDjuhJiL3RekrARgAq7ifnNWaWfpKRjWNfayfrHSFziRIV1f_oaM9IqWCr8iWEgF3tq4L3fS5EG-5xdHAHbNGilsctYo4QHZLmQAdiQ=="
+      ],
+      [
+        "dha.go.ke",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEgJxv523_q1Xhqg9C_55WpXCYUfXiXNQUMmgA15rpuGEuIaoj0xpxuqjgSoa1FUZUEQ4LeKsxLlCdpZsq-1UYHAJLFbyj3mKesGWEuRIhWPBsuVsJ805JTjfisDBlzwFnmkqWAw70ieLmPE1sdZXHx3VR4BkTaR2SPIkvRF8ASzFewCciYzAIWnPZU7FniJDU0jaU="
+      ],
+      [
+        "kbc.co.ke",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGgHP5pNCg69Y3rPPKBhM482NL45-LyZ0iBIotm9TFRPGKrltFPaH8PDzrbhF3SCJ4vNOgp8mwTUG3zxNmqt9xUEE6XBNPK-yKdnXvNqZN1WlhvM6D14ycEQRD1MkPnCjcwHbBplBvAnO-Hgw=="
+      ],
+      [
+        "health.go.ke",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFrroe0FAwHPikxIpx8QcSdF0JuDJOyc540_w2G_f7RN4HJNu65X2WZyMfyzXAFhI_TIB2xvyNXsenprBEYWyCDO7G7rjiiF1wuqVRF38GI-hP_AsGfgg_KvEtdXT1D9OaXskuhMkJKPQI2jFhp8_tc3y7ZD0J8ExB5uO_yA-9bZS1WswT44vwj4tkEeG2fyNtdPjzL-E2nfRzXLrvPFsZUn91awRC6LdOHwI9N"
+      ]
+    ]
+  },
+  {
+    "n": 2,
+    "query": "child health digital infrastructure readiness in Pakistan",
+    "answer": "Digital health infrastructure in Pakistan remains in a transition phase, characterized by fragmented legacy systems alongside new, data-driven initiatives aimed at improving maternal, newborn, and child health (MNCH). As of January 2026, the Pakistan Bureau of Statistics (PBS) reported that, following the fully digital Household Integrated Economic Survey (HIES) 2024–25, national indicators for digital readiness showed significant improvement: household internet access reached 70 percent (up from 34 percent), while the percentage of individuals using the internet rose to 57 percent (up from 17 percent). In the same period, record-based full immunization coverage among children increased to 73 percent, compared to 68 percent in previous reporting cycles. Despite these gains, the broader digital health landscape faces challenges related to infrastructure and policy. Recent assessments note that the lack of a unified national digital health strategy has historically led to isolated pilot projects rather than integrated, system-wide infrastructure. To address this, the government is currently developing a digital sectoral plan for healthcare under the Digital Nation Pakistan Act 2025, which mandates a masterplan built through provincial consultation. Technical implementation in remote areas, such as Balochistan, increasingly relies on platforms like the District Health Information Software 2 (DHIS2) to replace manual, paper-based reporting with real-time digital data, although challenges such as intermittent connectivity and varying levels of digital literacy persist.",
+    "searches": 3,
+    "sources": [
+      [
+        "pid.gov.pk",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQETIMoFRw34BvNIeEKC1pveTp5hO1h2BMcF5f-zN808e-kVcrnMZH1RO7kzdtPi7sI90yE7k81cRSyehx-bJCU6l8B2qm2Hp9E0TDbbwGZ_ercLGAXgyVHSm9BOrUR6Zg=="
+      ],
+      [
+        "journalszmc.com",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFt4SQOs9SqmGNgcyrze1S6q3eJ-WJj_U7-JCR7NcXrUle-Hwo3qTrL3TBiI1DcKacyTwKtQbhieh3In3DfLlXB4sh_XrekF_iWU79k-MP-iD35MPcUOR82qLtlZ_hW20l62oG8uSLtqaQC7yKfk9YW8w=="
+      ],
+      [
+        "journalszmc.com",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFt4SQOs9SqmGNgcyrze1S6q3eJ-WJj_U7-JCR7NcXrUle-Hwo3qTrL3TBiI1DcKacyTwKtQbhieh3In3DfLlXB4sh_XrekF_iWU79k-MP-iD35MPcUOR82qLtlZ_hW20l62oG8uSLtqaQC7yKfk9YW8w=="
+      ],
+      [
+        "pda.gov.pk",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFl8qfWP10zvg4TZGjyRicgIZ5XfuyLBUebTU3pKvbSEAYjrVz82iEIN1sr1mUfUVXcR1gHgAEHUxN5-ZA4ZfOui3SonkrN9APgYT2rh0Uuh1rTF9GLsU7agJjtOv1MkOzXYA5icqB5H63xit9UHSb_aqvEQKE3cK-e"
+      ],
+      [
+        "unicef.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEhvPdL62g9PmL3Ow5T-533FTM5auDN0FHUXUCRBWZROToFzp7sRRBIFOa44p4il-wHX04ZS8G0SCS12Wk8q2A7fOplLXyeFlHcOdN10yNgUEp9c5oS1THn0CoQ0uuf-N0CzYSXbalauPnRUXTXZ4PQuej4CD44YK8siRvEBUfcKbRKAToXKFTlcbbQvZOQ62XGPujLZHN_5TXxk_X_Q5ulyrAAvySuqg=="
+      ],
+      [
+        "unicef.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEhvPdL62g9PmL3Ow5T-533FTM5auDN0FHUXUCRBWZROToFzp7sRRBIFOa44p4il-wHX04ZS8G0SCS12Wk8q2A7fOplLXyeFlHcOdN10yNgUEp9c5oS1THn0CoQ0uuf-N0CzYSXbalauPnRUXTXZ4PQuej4CD44YK8siRvEBUfcKbRKAToXKFTlcbbQvZOQ62XGPujLZHN_5TXxk_X_Q5ulyrAAvySuqg=="
+      ]
+    ]
+  },
+  {
+    "n": 3,
+    "query": "child health digital infrastructure readiness in India",
+    "answer": "India's digital health infrastructure readiness is primarily driven by the Ayushman Bharat Digital Mission (ABDM), which serves as the foundational framework for the national digital health ecosystem, including maternal and child health services. As of August 12, 2026, the National Health Authority (NHA) reported the following figures for the ABDM ecosystem: 964.3 million (written as 96.43 crore) ABHA health identity numbers have been created. 1.1 billion (written as over 110 crore) health records have been linked with ABHA identities. 0.547 million (written as over 5.47 lakh) health facilities have been registered on the ABDM platform. 1.05 million (written as more than 10.50 lakh) healthcare professionals have been registered on the platform. While these figures represent the overarching digital health infrastructure, specific \"readiness\" metrics exclusively for child health are not published as a standalone national figure. However, digital health interventions are currently integrated into existing maternal and child health programs, such as those focusing on immunization and antenatal care, to enhance service delivery.",
+    "searches": 2,
+    "sources": [
+      [
+        "pib.gov.in",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQF55FGuvmB3Po6-tBunehouf96ODkC394W6K7mZf7EcO5dDhp33_yRj0KCLDrE-Vpj2jKU1yDMG-GozJxN2MqQpghjyAElgEccYS0RZdQAQIA1tCjWjeKVM68-n89JXGtQJyMwb5GvOIRyMkZL3VIq5Jc6B3UmXawfxCQ=="
+      ],
+      [
+        "tandfonline.com",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG9AAHCG-XnvJqn74t2TPswbZ2LRFa6ddPzcFKoZHmJ4Wz7hU3IUetwDg5aARNwUeS_425L4lkZZpdycTfW_udkuRCcQoUWIXEPnHxa6HRpntHanjVTxNPwO1D3rVds9s4ZLCTeHSGYLBtEmt0pn7kFWW8xW9TooA8="
+      ],
+      [
+        "mohfw-dohfw.gov.in",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFf8UwNMXJDQGaZG1xRJbJAgQnNz9xjajey3DHub1odwn-mwE-E1YUm4d4rNkgtyeQk0dQ5x3I85WuKNA5GDxX2S34oqyNTvZFwSTllFw61spzFAicX9FtlNhkXANX4W0Uo1deejCvHDAJtEIy3Zq9JUnw9F3_fSlndHgWLvQu5S3ppH3CHiCdEvEOC_A=="
+      ]
+    ]
+  },
+  {
+    "n": 4,
+    "query": "child health digital infrastructure readiness in Brazil",
+    "answer": "Brazil has advanced its digital health infrastructure, achieving a digital maturity index value of 75.1, as reported by the World Health Organization in 2025. A key component of this infrastructure for children is the \"Digital Child Health Record\" (Caderneta Digital da Criança), a miniapp integrated into the Meu SUS Digital platform, which was updated by the Ministry of Health on November 9, 2026, to allow caregivers to track vaccination, growth, and clinical records. To support broader digital health transformation, the federal government planned to invest approximately 4.5 billion Brazilian reais through 2026 to develop a network of \"intelligent hospitals,\" as noted in a July 2026 report by the International Trade Administration. Additionally, the Proadi-SUS public-private partnership mechanism has allocated 133 million Brazilian reais to various digital health initiatives. Regarding the regulatory environment for digital child safety, Brazil enacted Law No. 15.211/2025 (the \"Digital ECA\") on September 17, 2025, which establishes a framework for protecting children and adolescents in digital environments, including requirements for platforms regarding age verification and content moderation. Despite these developments, experts note that infrastructure readiness—particularly regarding internet connectivity and specialized care access—remains uneven across different regions.",
+    "searches": 2,
+    "sources": [
+      [
+        "who.int",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGr-92PW8oF2ZmxsVV8w0BkwJJEm58eb4tJgG-SEICjmrFmZBzylTNO5IEBIo5YIXCNMQKLDs-d8nzo4Un9AztW27NPOU1N4yc29DJj6YHnv4-5nkcxe5VejMpvkGoeJRnNx03qeyWB5QYVSMkkxxt-D5oD_2IdN4rRRRBqQTqTywgO8d2vBxhE8nfQdzrHcvFpXKSAhM5i0tmeFig="
+      ],
+      [
+        "souumamaeantenada.com.br",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH1JvezcC-OiGS-89bT6iqQMPKWuTOXMTyN6dqjkELFpHQAWOfEMUAbQdnPQmOgHCg96NfkvtEBj8j4hoRT4e-nvrkDrWgqlbq-3bqeFdR17eZMH6fGyOwnEX06FKN-GMYbSaaL8fLiWVbCi1ibF54fGVPaFR9s-6m-T2GuEfEja3Da2ak0_Ae76Q=="
+      ],
+      [
+        "trade.gov",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQET8xnQiHjjYbl_v_G4vrFXXxSn-3-yu_lQyyPHA0vDWTn7EPjoLt8fTJfA33KcG8klINo43P9ejsMtndn9s7QXBU-NWuV7P_N9CpbUdJWNUOYKMqwfEgSJqUxfNFxnikkGlaWWjV_af46TolptXIxL3wUAng=="
+      ],
+      [
+        "bakermckenzie.com",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG3HNEtG5CpRS8D5yBs7CTz2Wjjho0D2VaK7n4TPLZbMSa-qAn4EhjGoWfetLrNdFuefJhGXjznJabE9M1owX57-WbizxwjYw_-D0KsHrP1-gUndOVKI9dGfQaZcSK6s6bP2RCXAK9OiMcE7lCjZYkRmjZVbPoR2K1qr_coAsANmDfqHoBOfU5p77cXvopy4elKbtc05kUS_X0w4fhngsS7gAsUY0S5U_CtyQvE8eqk7stNBsnyQYp-_Bd6kU1TIcmuL02q_Tc9X3Ts3LlwCiLDx7jzUEt-0lo="
+      ],
+      [
+        "oecd.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEI_a_mBEPbiiNBKpToYBQbkzeZqrhsNfhl19NtXQXXVO7N80eCizooEvfoavsBc9_tx7rPmC_g7-P4BZi0d27y3m9MPw1Yr_h98BvwkQtYBYfHytEYiKassoPGe2j9sGEMSwXW13RacqIIkhDBrmTg0n6VptRV7I-2eMJ3Pqa9CJTYDOEZeEoenz4NidBlsc09Yi6ytTZ54fOU00vPScGtAzPrfgtwwQ50j-M3EtJhTow0e4gbLOY4RN2Z7C87fcpXgbdbtD_BDZF0vMMuiqQy0jdfEvYM2w34EvoZViEr"
+      ],
+      [
+        "globalgovernancemedia.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFyGz-GpLepzQWMZMTD2qnFisI7lOxX5mt4xzkTjYx6LqE4wPRoSJTXPg7DHP_HXfk7Lwto9N22z_G-BfhczWE3YMYGkyKvslFV90FM_cFrmE2CV3DTs8Ut6vtp-gIjj1ZEwO3VJv432No8C95Bs42xDSZnEJDNhbzP4fakjpupDXp_CzfcGwc="
+      ]
+    ]
+  },
+  {
+    "n": 5,
+    "query": "mHealth app adoption rates among parents in Kenya 2024",
+    "answer": "There is no official, specific figure available for the adoption rate of mHealth apps specifically among parents in Kenya for 2024. While research indicates that mobile phone ownership in households with children under 15 years old in Kenya is high—reaching 94.6% as of 2024 according to reports from the Kenya National Bureau of Statistics and the Communications Authority of Kenya—this figure represents general mobile access rather than the adoption of health-specific applications. Broadly, while mHealth interventions, including SMS-based programs and mobile-assisted health services, are utilized in the Kenyan maternal and child health sector, quantitative data regarding the specific percentage of parents who have adopted dedicated mHealth apps remains unavailable in official or public records for 2024.",
+    "searches": 2,
+    "sources": [
+      [
+        "mtoto.news",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGuDgUxEWROCSJFnISaojJMOd-CaPf8l-fpvgNkwRcApcojSH_O-XPKmy4gbfWWK33o5cjxWBw-rKU_UkmFZNJ04M4AjeAaeocZtAZk43TCHAE_54XfpOoFY2sJ28R-mz2QBbckU3ATIh272wsTImpKTMzqZIgte8MFPUI7WPs="
+      ],
+      [
+        "jmir.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG0C15ggkIKwl8uksfc6lcmdlKrigaKbKx8PRoVv0kk0qjIO5NuKGzy4Ak10ay6W2yFLinFPB2e8CF4OrolbMKBBtLIzElPxZR52YNMpD1-w8MPqIu-WDBFgbFNcQ=="
+      ],
+      [
+        "kafu.ac.ke",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQG5Nc_SqpJbOSvVPkyItq5eOt9nXDxUW1wo8MspHbASWM4qQQSbccgj3agHuh29h08M-iWS9xGVAOQFxKd1aitGsScvG3cnyWzNoDP7SwsdM5PCyi_E0UFnEl1v26hI4otSrwSeyOqu6YWKzZdq6Rmu3byZVxgsBtbuzyRmpHJJRfDxm48YsWk="
+      ],
+      [
+        "poverty-action.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFGsL7FGArUfXsfWkH8DO-nWZ09B_FMNvinkQvAJpQncjyLLAjNHTYrGA6rQqdAMjeV74trlF0AuNQ3HMJCHY_-Gd9diG6TQYojX_UMFIRQAsN-cMm80V0pxE6hcFsYTH2w0ERlrFY2wu6k8zODzTtYrFhgsmyU4xsObNjniYvQhO85CtKxazaef7Gshjousg=="
+      ]
+    ]
+  },
+  {
+    "n": 6,
+    "query": "mHealth app adoption rates among parents in Pakistan 2024",
+    "answer": "There is no official, nationwide figure representing the specific mHealth (mobile health) app adoption rate among parents in Pakistan for 2024. Available research on mHealth in Pakistan is largely focused on the efficacy of specific interventions or clinical trials—such as studies on infant nutrition, breastfeeding, or immunization tracking—rather than broad population-level adoption statistics. While nationwide data for parental mHealth adoption is unavailable, the broader context of mobile usage in the country is documented: Total App Usage: Pakistanis spent a total of 79.1 billion hours on mobile applications in 2024, according to data from the IT analytics firm Data Darbar. App Downloads: The country saw 3.56 billion mobile app installs in 2024, reflecting a 9.2% increase year-on-year. Mobile Connectivity: As of early 2022, there were 82.90 million internet users in Pakistan, a figure that continues to grow alongside smartphone penetration. Researchers studying mHealth in Pakistan generally note that while the infrastructure for mobile health interventions exists, current usage remains concentrated within specific research-based programs or among specific demographics, rather than reflecting widespread, tracked adoption among the general public.",
+    "searches": 0,
+    "sources": []
+  },
+  {
+    "n": 7,
+    "query": "mHealth app adoption rates among parents in India 2024",
+    "answer": "There is no single, comprehensive national adoption rate for mHealth applications specifically among parents in India for 2024. However, recent data from digital healthcare platforms and studies provide the following figures regarding usage patterns: 1.27 crore (12.7 million) individuals were reached by the digital healthcare platform MediBuddy in 2024, as reported by the organization. 44 percent of health service bookings on the MediBuddy platform in 2024 were made for parents, indicating the role of younger generations in facilitating digital health access for their parents. 59.4 percent of urban smartphone users in the Chengalpattu district of Tamil Nadu reported using at least one mHealth application in a study published in July 2026 (covering data reflective of general usage trends). Available research indicates that while digital health adoption is growing, precise national statistics isolating \"parents\" as a specific demographic group for mHealth adoption are not currently published.",
+    "searches": 0,
+    "sources": []
+  },
+  {
+    "n": 8,
+    "query": "mHealth app adoption rates among parents in Brazil 2024",
+    "answer": "Specific data regarding the \"mHealth app adoption rate\" among parents in Brazil for 2024 is not available in current research or industry reports. While broader statistics exist, such as the Brazil healthcare mobile applications market being valued at USD 2,190 million in 2024 according to Ken Research, specific nationwide adoption metrics for the parental demographic are not published. Academic studies focusing on Brazilian digital health often examine specific sub-populations, such as pregnant women or specific health-condition cohorts, rather than the general population of parents. The \"ICT Kids Online Brazil 2024\" survey by Cetic.br tracks internet use among children and adolescents, but public records do not provide a corresponding specific adoption percentage for mHealth apps among their parents or guardians.",
+    "searches": 0,
+    "sources": []
+  },
+  {
+    "n": 9,
+    "query": "regulatory landscape for pediatric health apps in developing nations 2024",
+    "answer": "As of 2024, the regulatory landscape for pediatric health apps in developing nations is largely characterized by a \"regulatory void\" rather than established, app-specific frameworks. In many regions, particularly across the Global South, there is a notable absence of specific (sui generis) regulations governing health applications, which often forces these technologies to operate without dedicated oversight. Key figures and findings regarding the landscape as of 2024 include: User Context: In Africa, there were approximately 228.05 million mobile application users in 2024, set against a total population of nearly 1.5 billion, creating a significant market for digital health services despite the lack of specialized regulation. Regulatory Coverage: A study covering 31 sub-Saharan African countries found that out of 49 relevant policy documents identified, only 3 regulatory standards contained specific information addressing the regulation of health apps. Security Gaps: A systematic review identified that 63% (or 20 out of 32) of analyzed studies cited the lack of security guidelines and regulations as a primary barrier to developing secure mobile health applications. Monitoring Progress: The 2024 State of Digital Health Brief, published by the Global Digital Health Monitor (GDHM), analyzed digital health survey submissions from 47 countries across all World Health Organization (WHO) regions to help standardize frameworks and monitor progress. Data Protection: The absence of governance is compounded by legislative gaps; as of 2024, 17 African countries had yet to establish data protection laws or effective privacy frameworks, with an additional 6 countries in the process of drafting such legislation. The World Health Organization continues to advocate for the development of national governance and regulatory frameworks, including \"regulatory sandboxes\" to allow for safe testing and scaling of innovations, as part of its global digital health strategies.",
+    "searches": 3,
+    "sources": [
+      [
+        "hhrjournal.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQEuOvKvnMk1y6fQHAz6H08KXPBBzc9fe9BqLgKIJH9TcMVui20XcVyA7Mnpa6B020oPq06tfkuxtI55CU_VhrF26bZtemuElZveEbUppeqoA5dQ5JKQqae-VhISPcmpms0C5ljwBG8FjFBNV5CgVap6D6csPXcmoFhmfuql3CUJS205FIaxSXqg_wXxRgIHBw=="
+      ],
+      [
+        "jmir.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQE5LBKgqkR84wfMkfRyBnYCmlx7381mmtQDZeFErIVmAYR2fJTnCH_dGSJb0RKru_zfIOKGX3r2SLpERG3U-RGZhIEciYzXHOsBOu7qyYVNc2h2dLPED5aI"
+      ],
+      [
+        "nih.gov",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHKYKbcG3jMT40Lh9Nt2UCNMAx2m0m8rbsyKSGo_wWcsJDYnzf4TnjdrWOXEy8fOsWeqSTmtLYbpdBffy2q5ZoY8XtBMXcUzkCj-UHWqOv0HI6ftHA6-oeNhkPmGhDGseR69PZNeAI="
+      ],
+      [
+        "researchgate.net",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFWsufgd_EcqApfoJJ_4IaGfOIJIuJBps2ziRfdCCMpuGzHbj9Bw9OnYIEb8gBuFW2D9VTHbhYg-407T30X_w8AeAo0-YjLM3ZddASZgEVf3jPbGkl7e2n-nQKZc7skOWSKOalXa2uDLMn_C90mBtAIpiy9aI43SJyZHpwf_t3Bt0crSnCQpAv_Dk1VJQIFMzkaXJGJQs4cbaq_Y4qkRRvON9mn94mQhGbcCKYmc-YxVb3pEU7DV6E="
+      ],
+      [
+        "digitalhealthmonitor.org",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFX1fwijhwXhdHQ6y0BBdwSbWJOUTPm1tc0yhHiZV-OuJSoY9tSij1OD8gVKZR3ZqmNx09AoFjd7XVZbAHKEaOMylfVUD6DIAP5QNtO1XNSF4sdArsjwVgTCzLjhKIlhCVPmIh4ef8BApSA7Io="
+      ],
+      [
+        "scribd.com",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHn8J6QMbAFPtWPKMciT8IS4fE81x5ZaIRF2YBN51XRao_aF2DaJ_fYKn2y-9pq24XNvpvSadmJxqCjjkYt2KZJ4692lPmb1dSk6DxK5n_4-ASpbHvrEjkb4BQBc6dITYJXVSoUwxsdeW9bOwyT2KmTowoFr4erZaXC"
+      ],
+      [
+        "who.int",
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFjfylJSrcOEk3rPjsh-vPyfN4xEGdqQid1mx25BieeBI942yM9qls8dGR8XCN768ntK42InVdAFoC4a2DfPFoL2gkjcFI8HdEbERqLXjx__36UXjRbNmQmN31OoOqU8nggM7oTGl1-G6ZE3YhPFLW6Kw=="
+      ]
+    ]
+  }
+]

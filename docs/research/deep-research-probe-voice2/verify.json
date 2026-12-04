@@ -1,0 +1,10 @@
+{
+  "code_issues": [],
+  "model_issues": [
+    {
+      "kind": "unsupported",
+      "claim": "Kenya: Shows strong potential with 48% of youth having smartphone access",
+      "fix": "The 48% figure for smartphone access cited in the evidence is specific to youth in Nairobi, not the entire country of Kenya."
+    }
+  ]
+}

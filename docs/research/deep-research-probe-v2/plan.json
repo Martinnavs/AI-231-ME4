@@ -1,0 +1,21 @@
+{
+  "local_queries": [
+    "population 2022 Kenya Pakistan India Brazil",
+    "GDP 2022 Kenya Pakistan India Brazil",
+    "life expectancy 2022 Kenya Pakistan India Brazil",
+    "under-five mortality 2022 Kenya Pakistan India Brazil",
+    "internet use 2022 Kenya Pakistan India Brazil",
+    "adult literacy 2022 Kenya Pakistan India Brazil",
+    "CO2 per person 2022 Kenya Pakistan India Brazil"
+  ],
+  "web_queries": [
+    "Kenya child immunization coverage 2023 2024",
+    "Kenya national digital health strategy or policy 2023-2025",
+    "Pakistan child immunization coverage 2023 2024",
+    "Pakistan national digital health strategy or policy 2023-2025",
+    "India child immunization coverage 2023 2024",
+    "India national digital health strategy or policy 2023-2025",
+    "Brazil child immunization coverage 2023 2024",
+    "Brazil national digital health strategy or policy 2023-2025"
+  ]
+}

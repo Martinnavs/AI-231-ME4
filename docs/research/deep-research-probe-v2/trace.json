@@ -1,0 +1,81 @@
+{
+  "question": "I'm advising a small program that wants to pilot a digital-health service for under-five care in one country first. Using the country data I have on hand (population, GDP, life expectancy, under-five mortality, internet use, adult literacy, CO2 per person) compare Kenya, Pakistan, India and Brazil for 2022, and add what current web sources say about each country's recent child-immunization coverage and any recent national digital-health programme or policy. Then give me a report with a ranked recommendation of where to pilot first, the trade-offs, the main risks, and what I should verify next.",
+  "today": "Friday, December 4, 2026",
+  "calls": [
+    {
+      "name": "plan",
+      "tokens_in": 328,
+      "tokens_out": 410,
+      "seconds": 1.54
+    },
+    {
+      "name": "web-1",
+      "tokens_in": 443,
+      "tokens_out": 110,
+      "seconds": 2.48
+    },
+    {
+      "name": "web-5",
+      "tokens_in": 639,
+      "tokens_out": 159,
+      "seconds": 3.43
+    },
+    {
+      "name": "web-4",
+      "tokens_in": 644,
+      "tokens_out": 161,
+      "seconds": 3.58
+    },
+    {
+      "name": "web-3",
+      "tokens_in": 634,
+      "tokens_out": 158,
+      "seconds": 3.61
+    },
+    {
+      "name": "web-6",
+      "tokens_in": 626,
+      "tokens_out": 156,
+      "seconds": 3.66
+    },
+    {
+      "name": "web-2",
+      "tokens_in": 610,
+      "tokens_out": 152,
+      "seconds": 3.69
+    },
+    {
+      "name": "web-8",
+      "tokens_in": 720,
+      "tokens_out": 180,
+      "seconds": 3.91
+    },
+    {
+      "name": "web-7",
+      "tokens_in": 850,
+      "tokens_out": 212,
+      "seconds": 4.23
+    },
+    {
+      "name": "report",
+      "tokens_in": 88907,
+      "tokens_out": 1881,
+      "seconds": 6.18
+    },
+    {
+      "name": "verify",
+      "tokens_in": 90456,
+      "tokens_out": 698,
+      "seconds": 3.63
+    },
+    {
+      "name": "repair",
+      "tokens_in": 90981,
+      "tokens_out": 4195,
+      "seconds": 11.01
+    }
+  ],
+  "issues_found": 12,
+  "spend_usd": 2.5901,
+  "total_seconds": 51.0
+}
