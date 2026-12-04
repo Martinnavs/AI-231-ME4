@@ -1990,6 +1990,163 @@ def _match_entity_tokens(pred: str, candidate: str) -> bool:
     return all(w in pred_clean for w in words)
 
 
+def _score_rubric(scoring: Mapping[str, Any], pred_text: str) -> dict[str, Any]:
+    """Deterministically score a ``scoring.type == 'rubric'`` row against ``must_do``."""
+    raw_must_do = scoring.get("must_do")
+    if not isinstance(raw_must_do, list):
+        return {
+            "verdict": "wrong",
+            "score": 0.0,
+            "decoy_answered": False,
+            "reason": "rubric missing or non-list must_do",
+            "rubric_met": 0,
+            "rubric_total": 0,
+        }
+
+    criteria = [c for c in raw_must_do if isinstance(c, str) and c.strip()]
+    if not criteria:
+        return {
+            "verdict": "wrong",
+            "score": 0.0,
+            "decoy_answered": False,
+            "reason": "rubric has empty must_do",
+            "rubric_met": 0,
+            "rubric_total": 0,
+        }
+
+    stop_words = frozenset(
+        {
+            "about",
+            "after",
+            "also",
+            "been",
+            "before",
+            "being",
+            "between",
+            "both",
+            "could",
+            "does",
+            "doing",
+            "done",
+            "during",
+            "each",
+            "from",
+            "have",
+            "here",
+            "into",
+            "just",
+            "more",
+            "most",
+            "much",
+            "must",
+            "only",
+            "other",
+            "over",
+            "same",
+            "shall",
+            "should",
+            "some",
+            "such",
+            "than",
+            "that",
+            "their",
+            "them",
+            "then",
+            "there",
+            "these",
+            "they",
+            "this",
+            "those",
+            "through",
+            "under",
+            "until",
+            "very",
+            "were",
+            "what",
+            "when",
+            "where",
+            "which",
+            "while",
+            "will",
+            "with",
+            "within",
+            "without",
+            "would",
+        }
+    )
+
+    def _norm(text: str) -> str:
+        s = _strip_cite_prefix(fold_chars(text))
+        s = s.replace("\u2192", " -> ").replace("->", " -> ").lower()
+        s = re.sub(r"(?<=\d),(?=\d)", "", s)
+        s = re.sub(r"([a-z\u20b1$\u20ac\u00a3\u00a5])(\d)", r"\1 \2", s)
+        s = re.sub(r"(\d)([a-z%])", r"\1 \2", s)
+        s = re.sub(r"\s+", " ", s).strip()
+        return s.rstrip(".,;:!?\"'")
+
+    def _numbers(norm_s: str) -> list[str]:
+        out: list[str] = []
+        for raw in re.findall(r"(?<![a-z0-9])-?(?:\d+(?:\.\d+)?|\.\d+)", norm_s):
+            neg = raw.startswith("-")
+            u = raw[1:] if neg else raw
+            if "." in u:
+                ip, fp = u.split(".", 1)
+                norm_u = f"{ip.lstrip('0') or '0'}.{fp.rstrip('0')}".rstrip(".")
+            else:
+                norm_u = u.lstrip("0") or "0"
+            if norm_u == "0":
+                neg = False
+            out.append(f"-{norm_u}" if neg else norm_u)
+        return out
+
+    norm_ans = _norm(pred_text)
+    ans_nums = set(_numbers(norm_ans))
+    ans_words = set(re.findall(r"[a-z0-9]+", norm_ans))
+
+    met = 0
+    unmet: list[tuple[int, str]] = []
+    for idx, crit in enumerate(criteria):
+        norm_crit = _norm(crit)
+        crit_nums = _numbers(norm_crit)
+        if crit_nums:
+            is_met = all(n in ans_nums for n in crit_nums)
+        else:
+            words = re.findall(r"[a-z0-9]+", norm_crit)
+            sig = [w for w in words if len(w) > 3 and w not in stop_words]
+            if not sig:
+                sig = [w for w in words if w not in stop_words] or words
+            is_met = bool(sig) and (
+                sum(1 for w in sig if w in ans_words) * 5 >= len(sig) * 3
+            )
+        if is_met:
+            met += 1
+        else:
+            unmet.append((idx, crit))
+
+    total = len(criteria)
+    score = met / total
+    verdict = "right" if met == total else "wrong"
+    reason = f"rubric met {met}/{total}"
+    if unmet:
+        parts = []
+        for idx, crit_txt in unmet[:3]:
+            c_clean = norm_ws(crit_txt)
+            snippet = c_clean[:117] + "..." if len(c_clean) > 120 else c_clean
+            parts.append(f"[{idx}] {snippet}")
+        if len(unmet) > 3:
+            parts.append(f"(+{len(unmet) - 3} more)")
+        reason = f"{reason}; unmet: {'; '.join(parts)}"
+
+    return {
+        "verdict": verdict,
+        "score": score,
+        "decoy_answered": False,
+        "reason": reason,
+        "rubric_met": met,
+        "rubric_total": total,
+    }
+
+
 def score_question_row(
     row: Mapping[str, Any],
     result: Mapping[str, Any],
@@ -2052,6 +2209,9 @@ def score_question_row(
             "decoy_answered": False,
             "reason": f"abstained on answerable row (status={status!r})",
         }
+
+    if stype == "rubric":
+        return _score_rubric(scoring, pred_text)
 
     gold = str(row["gold_answer"])
     candidates = [gold, *(str(a) for a in (row.get("accepted") or []) if str(a).strip())]
