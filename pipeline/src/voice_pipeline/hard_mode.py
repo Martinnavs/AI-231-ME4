@@ -213,7 +213,19 @@ def make_hard_web(
     key: str | None = None,
     timeout_s: float = HARD_MODE_WEB_TIMEOUT_S,
 ) -> Callable[[str], Awaitable[str | None]]:
-    """Return an OpenRouter ``<HARD_MODE_MODEL>:online`` web helper capped per turn."""
+    """Return an OpenRouter ``<HARD_MODE_MODEL>:online`` web helper capped per turn.
+
+    Ticket 431 (flag ``DOC_TRUSTED_SOURCES``, default OFF): for a question that matches a
+    trusted topic, the system prompt carries the topic's ``search_hint``; when the reply
+    carries no official citation and the call budget still allows, ONE retry names the
+    official domains in the question text; the reply is tagged with its provenance and
+    citations from ``avoid`` hosts are dropped from the ``Sources:`` list. Flag off or no
+    matched topic: every path is byte-identical to before.
+    """
+    # lazy: voice_agent is the sibling package (root venv), imported only here so the
+    # module import stays light (the pipeline convention, e.g. sufficiency.gemini_grounding)
+    from voice_agent import trusted_sources
+
     target_model = model or hard_mode_model()
     limit = hard_mode_web_max_calls() if max_calls is None else max_calls
     state = {"calls": 0}
@@ -223,7 +235,8 @@ def make_hard_web(
         "Do not guess."
     )
 
-    async def _web(question: str) -> str | None:
+    async def _call_once(prompt: str, system_text: str) -> tuple[str, list[str]] | None:
+        """One ``:online`` call within the turn cap: (text, citation urls) or None."""
         if state["calls"] >= limit:
             return None
         state["calls"] += 1
@@ -234,8 +247,8 @@ def make_hard_web(
         payload: dict[str, Any] = {
             "model": online_model,
             "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": question},
+                {"role": "system", "content": system_text},
+                {"role": "user", "content": prompt},
             ],
             "max_tokens": 3000,
             "reasoning": {"effort": "low"},
@@ -265,12 +278,36 @@ def make_hard_web(
                 )
         if not text:
             return None
-        hosts: list[str] = []
+        urls: list[str] = []
         for ann in msg.get("annotations") or []:
             if not isinstance(ann, Mapping):
                 continue
             url_cit = ann.get("url_citation")
             url = str(url_cit.get("url") or "") if isinstance(url_cit, Mapping) else ""
+            if url and url not in urls:
+                urls.append(url)
+        return text, urls
+
+    async def _web(question: str) -> str | None:
+        topics = trusted_sources.match_topics(question) if trusted_sources.flag_on() else []
+        system_text = system + (trusted_sources.search_hint(topics) if topics else "")
+        result = await _call_once(question, system_text)
+        if result is None:
+            return None
+        text, urls = result
+        if topics:
+            prov = trusted_sources.provenance([("", u) for u in urls], topics)
+            if not prov.official and state["calls"] < limit:
+                official = " and ".join(trusted_sources.official_domains(topics))
+                retried = await _call_once(f"Search {official} for: {question}", system_text)
+                if retried is not None:
+                    text, urls = retried
+                    prov = trusted_sources.provenance([("", u) for u in urls], topics)
+            text += trusted_sources.tag(prov)
+        hosts: list[str] = []
+        for url in urls:
+            if topics and trusted_sources.classify(url, topics) == "avoid":
+                continue
             host = url.split("//")[-1].split("/")[0]
             if host and host not in hosts:
                 hosts.append(host)

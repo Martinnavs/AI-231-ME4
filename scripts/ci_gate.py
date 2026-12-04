@@ -69,6 +69,8 @@ for _p in (REPO_ROOT / "src", REPO_ROOT / "pipeline" / "src", SCRIPTS_DIR):
     if _sp not in sys.path:
         sys.path.insert(0, _sp)
 
+from voice_agent import trusted_sources  # noqa: E402 - needs the sys.path setup above
+
 DEFAULT_BASE_URL = os.environ.get("JUDGE_BASE_URL", "http://127.0.0.1:18080/v1")
 DEFAULT_MODEL = "Qwen/Qwen3.8-27B"
 # $CI_GATE_TODAY overrides the fixed clock (the me4.zip sets are dated 2026-12-04: a week-relative
@@ -2436,6 +2438,11 @@ def make_openrouter_web(
     Used with ``CI_GATE_WEB_OR_MODEL`` so web rows can be measured with a cheap model. The call
     count is hard-capped (``max_calls``; each search costs about USD 0.02 of plugin fees), the
     key is read in-process and never printed, any failure returns None (an honest miss).
+
+    Ticket 431 (flag ``DOC_TRUSTED_SOURCES``, default OFF): the same topic-gated behaviour as
+    ``voice_pipeline.hard_mode.make_hard_web`` - the search hint in the system prompt, one
+    retry naming the official domains when no official citation, the provenance tag, and
+    ``avoid`` hosts dropped from the ``Sources:`` list.
     """
     state = {"calls": 0}
 
@@ -2459,15 +2466,16 @@ def make_openrouter_web(
         "Do not guess."
     )
 
-    async def _web(question: str) -> str | None:
+    async def _call_once(prompt: str, system_text: str) -> tuple[str, list[str]] | None:
+        """One ``:online`` call within the turn cap: (text, citation urls) or None."""
         if state["calls"] >= max_calls:
             return None
         state["calls"] += 1
         payload = {
             "model": f"{model}:online",
             "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": question},
+                {"role": "system", "content": system_text},
+                {"role": "user", "content": prompt},
             ],
             "max_tokens": 3000,
             "reasoning": {"effort": "low"},
@@ -2478,14 +2486,38 @@ def make_openrouter_web(
             msg = data["choices"][0]["message"]
             text = str(msg.get("content") or "").strip()
         except Exception as exc:  # noqa: BLE001 - an honest miss, never a guess
-            _trace_web(question, None, time.monotonic() - t0, type(exc).__name__)
+            _trace_web(prompt, None, time.monotonic() - t0, type(exc).__name__)
             return None
-        _trace_web(question, text, time.monotonic() - t0, "")
+        _trace_web(prompt, text, time.monotonic() - t0, "")
         if not text:
             return None
-        hosts: list[str] = []
+        urls: list[str] = []
         for ann in msg.get("annotations") or []:
             url = str((ann.get("url_citation") or {}).get("url") or "")
+            if url and url not in urls:
+                urls.append(url)
+        return text, urls
+
+    async def _web(question: str) -> str | None:
+        topics = trusted_sources.match_topics(question) if trusted_sources.flag_on() else []
+        system_text = system + (trusted_sources.search_hint(topics) if topics else "")
+        result = await _call_once(question, system_text)
+        if result is None:
+            return None
+        text, urls = result
+        if topics:
+            prov = trusted_sources.provenance([("", u) for u in urls], topics)
+            if not prov.official and state["calls"] < max_calls:
+                official = " and ".join(trusted_sources.official_domains(topics))
+                retried = await _call_once(f"Search {official} for: {question}", system_text)
+                if retried is not None:
+                    text, urls = retried
+                    prov = trusted_sources.provenance([("", u) for u in urls], topics)
+            text += trusted_sources.tag(prov)
+        hosts: list[str] = []
+        for url in urls:
+            if topics and trusted_sources.classify(url, topics) == "avoid":
+                continue
             host = url.split("//")[-1].split("/")[0]
             if host and host not in hosts:
                 hosts.append(host)
