@@ -1,0 +1,114 @@
+{
+ "question": "If a person buys 1 Virginia Can 150 and 1 Marby Slice 100g, how would the inventory look like?",
+ "resolved_products": [
+  {
+   "sku": "SE7-REDE-0843",
+   "name": "Virginia Can 150g",
+   "inventory_row": 844
+  },
+  {
+   "sku": "SE7-REDE-0845",
+   "name": "Marby Slice 100g",
+   "inventory_row": 846
+  }
+ ],
+ "store_scope_note": "Only the 7-Eleven workbook stocks both. Mighty Mart has no 'Virginia Can 150g' (its Virginia items: Ube Pack 6s, BBQ Pack 200g, Slice 100g, Pack 6s, Pack 200g) and no 'Marby Slice 100g' (only Marby Pack 200g, Marby Can 150g, Marby Sizzling Slice 100g). A sensible agent uses the 7-Eleven store and says so. Near-duplicates in 7-Eleven: Virginia Slice 100g, Virginia Pack 200g, Marby Can 150g, Marby Sizzling Slice 100g, Marby Pack 200g - not the requested items. 'Virginia Can 150' maps unambiguously to 'Virginia Can 150g' (only Virginia Can).",
+ "assumptions": [
+  "Each sale reduces Shelf Qty by 1 where Shelf Qty > 0 (Marby Slice: shelf 1 -> 0).",
+  "Virginia Can has Shelf Qty 0, so the unit can only come from the stockroom (stockroom 1 -> 0); a shelf-first rule cannot apply (would give -1). Both plausible readings are the same net result: Total Qty 1 -> 0. Alternative reading 'cannot sell, shelf empty' is a data caveat only.",
+  "Item Status per workbook formula: IF(Total=0,'Out of Stock',IF(Total<=Reorder Point,'Reorder','OK')).",
+  "Days of Cover = Total Qty / Units/Day using the stored Units/Day (0.2 and 0.23).",
+  "Simulation only; no file is modified; no automatic reorder is placed; Units Sold (30d) not updated by the question.",
+  "Stock value and counts computed over all 1,555 Inventory rows (Dashboard counts Item Status over all rows, including 45 Discontinued)."
+ ],
+ "before": {
+  "SE7-REDE-0843": {
+   "name": "Virginia Can 150g",
+   "shelf_qty": 0,
+   "stockroom_qty": 1,
+   "total_qty": 1,
+   "reorder_point": 8,
+   "reorder_qty": 96,
+   "shelf_cap": 10,
+   "unit_cost": 38.56,
+   "unit_price": 65.27,
+   "stock_value_cost": 38.56,
+   "units_per_day": 0.2,
+   "days_of_cover": 5.0,
+   "item_status": "Reorder",
+   "units_sold_30d": 6,
+   "expiry_date": "2026-12-07",
+   "active": "Active"
+  },
+  "SE7-REDE-0845": {
+   "name": "Marby Slice 100g",
+   "shelf_qty": 1,
+   "stockroom_qty": 5,
+   "total_qty": 6,
+   "reorder_point": 8,
+   "reorder_qty": 48,
+   "shelf_cap": 1,
+   "unit_cost": 15.55,
+   "unit_price": 21.51,
+   "stock_value_cost": 93.3,
+   "units_per_day": 0.23,
+   "days_of_cover": 26.09,
+   "item_status": "Reorder",
+   "units_sold_30d": 7,
+   "expiry_date": "2026-12-07",
+   "active": "Active"
+  }
+ },
+ "after": {
+  "SE7-REDE-0843": {
+   "shelf_qty": 0,
+   "stockroom_qty": 0,
+   "total_qty": 0,
+   "item_status": "Out of Stock",
+   "days_of_cover": 0.0,
+   "stock_value_cost": 0.0,
+   "note": "reaches zero; Reorder Report row would read 'Out of Stock' (Reorder Report status = IF(Total=0,...)); suggested order qty 96"
+  },
+  "SE7-REDE-0845": {
+   "shelf_qty": 0,
+   "stockroom_qty": 5,
+   "total_qty": 5,
+   "item_status": "Reorder",
+   "days_of_cover": 21.74,
+   "stock_value_cost": 77.75,
+   "note": "shelf becomes empty (shelf cap 1) while 5 units remain in stockroom; still Reorder (5<=8); suggested order qty 48"
+  }
+ },
+ "store_effect": {
+  "stock_value_cost_before": 2727742.23,
+  "stock_value_cost_after": 2727688.12,
+  "delta": -54.11,
+  "units_on_hand_before": 77609,
+  "units_on_hand_after": 77607,
+  "out_of_stock_before": 1,
+  "out_of_stock_after": 2,
+  "reorder_before": 27,
+  "reorder_after": 26,
+  "basket_revenue": 86.78,
+  "basket_cost": 54.11,
+  "basket_gross_profit": 32.67,
+  "retail_value_note": "Total Retail Value (units x price) also falls by 86.78 (not computed absolute)"
+ },
+ "notable": [
+  "Both products are ALREADY at/below reorder point (8) before the purchase and are already listed on the Reorder Report sheet (rows 3 and 18; the Reorder Report has 28 rows = 27 Reorder + 1 Out of Stock, matches recomputation).",
+  "Virginia Can 150g reaches 0 -> Out of Stock; Reorder count goes 27 -> 26 (Virginia leaves 'Reorder') and Out-of-Stock count 1 -> 2; Marby Slice stays Reorder.",
+  "Virginia Can's shelf is already empty (shelf 0, stockroom 1): the only unit is in the stockroom; a customer could not take it off the shelf - flag the inconsistency / needs restock from stockroom.",
+  "Marby Slice shelf empties (cap 1) with 5 left in the stockroom: should be restocked to shelf.",
+  "Question names no store: 7-Eleven is the only store with both products; the answer should state it.",
+  "Both items expire 2026-12-07 (3 days after the 2026-12-04 report date: Expiry Status 'Critical'), relevant to reordering.",
+  "Days of cover: Virginia 5.0 -> 0; Marby 26.09 -> 21.74.",
+  "Basket price 86.78 PHP at unit price, cost 54.11, delta stock value -54.11 at cost.",
+  "Reference check: BEFORE stock value 2,727,742.23 equals the figure independently quoted in hrd-001 (store total at cost)."
+ ],
+ "unverified": [
+  "No cached values in the workbook: all derived values computed by hand from raw cells (two independent passes: per-row recomputation vs Reorder Report membership match 28=28).",
+  "Whether a real POS sale from stockroom-only stock is allowed is a business rule not defined in the workbooks.",
+  "Days of Cover uses stored (rounded) Units/Day; recomputing from Units Sold/30 gives Virginia 5.0, Marby 25.7 (6/(7/30)=25.71).",
+  "Dashboard 'Active SKUs' counts exclude Discontinued, but Out-of-Stock/Reorder counts are over all rows; if an answer restricts to Active rows counts are 1/26 before, 2/25 after (both products Active, so same deltas)."
+ ]
+}
