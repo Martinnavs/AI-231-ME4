@@ -70,3 +70,26 @@ The 6 sealed `hard` rows fail for three stacked reasons (full: `docs/research/HA
 
 ### 9.2 Independent Qwen research pass (free) — read `docs/research/PERF-IDEAS-QWEN-2026-12-04.md`
 A 15-idea ranked report from a FREE local Qwen run (401), checked against the repo + `me4.zip` in memory (no paid calls, sealed sets not read). Its highest-value NEW additions to the plan above, in its own ranking: **#1 Exempt SQL-verified answers from the truncated-partial-view veto** and **#2 Teach the quote contract for SQL results in the loop prompt** (both attack the loop's `unverified_answer` stop on `sql` results — open problem 4 — and are cheap); **#3 report date in the schema card** (sl-011, matches plan Tier 1.3); **#5 cheap thinking / max-tokens for tool steps + rescue the final answer** (the latency lever); plus per-ticket extensions for 390a (add `LARGE`), 391 (marker-aware snapping for the 3 missed chair edges), and sl-018 (docx tables into the SQL lane). Its #10 (rubric scoring) is now LANDED as ticket 407a. Read it before dispatching Tier 1/2 work.
+
+## 10. Continuation session (2026-12-04 PM-2): landed, measured, open
+Landed on `v2/main` this session (each verified by the orchestrator: re-ran the tests + read the diff; conflicts resolved by hand):
+- `5054402` Tier-0: sheets-SQL DQS off (no-such-column not a string literal), `DOC_READER_RETRY` (default OFF), recompute `remaining` before the web call (the 15s->30s budget leak).
+- `2fa15a6`/`6cc558c` 407a: deterministic `rubric` scorer in `ci_gate` (hard rows now score a real denominator instead of `no match`).
+- `920652c` 406: ISO date normalization + report date (`DOC_SHEET_DATES`) and deterministic spreadsheet aggregate routing (`DOC_AGG_ROUTE`), both default OFF.
+- `b923ac8` merge 407b: `doc_plus_web` unblocked behind `DOC_DOCWEB` (local+web halves, provenance-separated; `web=` seam in `ci_gate`).
+- `78d6fb9`/`e27679c` 409: prepend the `Diagram connections` block (window-proof) + recover the org-chart chair edges via a conservative top-stub/marker snap (base 6pt tolerance unchanged); `f296945` ruff fix.
+- `af6449d`/`9104500` 407c: bounded open-ended analysis mode (`DOC_ANALYZE`, `doc_analyze.py` + reader hook + gate wiring).
+- docs: `fe90a32` ranked plan, `e602707` hard-set diagnosis + ticket 407, `b452786` Qwen research.
+
+MEASURED (local Qwen, free):
+- probe `eval/me4zip_probe` (16): SQL lane 11/14; + `DOC_SHEET_DATES,DOC_AGG_ROUTE` also 11/14 (no regression; an earlier 9/14 sample was Qwen noise — isolated with flags OFF on the same corpus).
+- sealed core `eval/me4zip_sealed` (21 answerable): **15/21 right, 1 wrong, 5 abstain, decoys 4/4** (was 14/21, wrong 3). `sl-008` (MM reorder count) flipped wrong->right (406 router); `sl-011` (date) wrong->abstain. Run dirs `out/probe-406*`, `out/sealed-406`; a fresh `out/sealed-final` (current HEAD, diagram-aware ingest) is the checkpoint to quote.
+
+NEW FLAGS (all default OFF — do not enable blindly): `DOC_SHEET_DATES`, `DOC_AGG_ROUTE` (spreadsheet lane; measured, safe on the probe), `DOC_DOCWEB` (doc+web, feature), `DOC_ANALYZE` (open-ended analysis, feature). Candidate production recipe adds `DOC_SHEET_SQL=1,DOC_SHEET_DATES=1,DOC_AGG_ROUTE=1` on top of the existing `DOC_LANE=wholedoc,DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOCS_READER_BUDGET_S=15`.
+
+REMAINING core sealed misses to close: `sl-002` (lookup/retrieval), `sl-011` (date filter — abstains now, not wrong), `sl-012`+`sl-014` (cross-store comparison, the biggest cluster), `sl-018` (docx list count), `sl-020` (diagram — 409's chair edges may now cover it; re-check with a probe/sealed run).
+
+TWO FINDINGS the next agent must not re-derive:
+1. DIAGRAM PRECISION: the FLOWCHART PDF's vector edges are largely FALSE — nodes 0/23/24 (AI 101, GE 101, GE 103) each fan out to 21 courses (a shared bus collapsed into 21 edges; ~63 of 82 edges). Page 1 is an unparseable grid. The org chart (a real tree) is correct at 21 edges. The CURRICULUM is a TABLE (correctly emits no edges) and its TEXT already states the prerequisites (`AI 301 ... AI 203`). => fix flowchart bus handling and/or ROUTE prerequisite questions to the curriculum text; do NOT render these as images (vision/400): both are born-digital with a text layer and VLM edge-F1 is low.
+2. DOC+WEB real end-to-end is gated by the verbatim-quote guard (xlsx quotes are not byte-verbatim -> `multifile_guard` vetoes) and by loop/web non-composition (`doc_loop.cascade` has no `web` param). See the 407b ticket Execution Log.
+
