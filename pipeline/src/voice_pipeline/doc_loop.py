@@ -104,7 +104,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -121,6 +121,7 @@ from voice_pipeline.doc_reader import (
     _emit_progress,
     _now_stamp,
     attach_web_half,
+    card_field,
     doc_bridge_hop_enabled,
     doc_docweb_enabled,
     doc_loop_force,
@@ -128,6 +129,7 @@ from voice_pipeline.doc_reader import (
     doc_text,
     doc_text_by_file,
     finalize_multifile_answer,
+    format_citation_spoken,
     parse_tool_reply,
     resolve_file_name,
     safe_calc,
@@ -144,6 +146,7 @@ LOOP_TOOL_NAMES_SQL: tuple[str, ...] = (*LOOP_TOOL_NAMES, "sql")
 DOC_SHEET_SQL_ENV = "DOC_SHEET_SQL"
 DOC_EXPORT_ENV = "DOC_EXPORT"
 DOC_HARD_RECAP_ENV = "DOC_HARD_RECAP"
+DOC_ZERO_EVIDENCE_ENV = "DOC_ZERO_EVIDENCE"
 CI_GATE_HARD_MODE_ENV = "CI_GATE_HARD_MODE"
 _FLAG_ON = frozenset({"1", "true", "on", "yes"})
 SQL_DEFAULT_MAX_ROWS = 50
@@ -180,6 +183,14 @@ def doc_hard_recap_enabled() -> bool:
     keeps the loop prompts, tool list, schema, step content and traces
     byte-identical."""
     return os.environ.get(DOC_HARD_RECAP_ENV, "").strip().lower() in _FLAG_ON
+
+
+def doc_zero_evidence_enabled() -> bool:
+    """ticket 435: True when ``DOC_ZERO_EVIDENCE`` is explicitly enabled
+    (default OFF); the empty/zero-result evidence path is then active. It is
+    also active whenever the hard-mode RECAP flag is on (ticket 435 AC3).
+    Flag off keeps the loop prompts, tools, schema and traces byte-identical."""
+    return os.environ.get(DOC_ZERO_EVIDENCE_ENV, "").strip().lower() in _FLAG_ON
 
 
 def ci_gate_hard_mode_enabled() -> bool:
@@ -832,6 +843,7 @@ async def cascade(
     export: Callable[..., Awaitable[Any]] | None = None,
     doc_export: bool | None = None,
     hard_recap: bool | None = None,
+    zero_evidence: bool | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     """The CASCADE entry (ticket 366). The caller runs step 0 - the unchanged
     single pass (``read_documents`` with its own gate) - first, and hands the
@@ -895,6 +907,10 @@ async def cascade(
     # ticket 420: the hard-mode RECAP is on only when the flag is set AND the
     # caller says this is a hard turn (or the gate env). Off: byte-identical.
     recap_on = doc_hard_recap_enabled() if hard_recap is None else bool(hard_recap)
+    # ticket 435: empty/zero results are evidence; on when DOC_ZERO_EVIDENCE is
+    # set, and always on in RECAP mode (a contract may be met by an empty result).
+    zero_on = doc_zero_evidence_enabled() if zero_evidence is None else bool(zero_evidence)
+    zero_on = zero_on or recap_on
     resolved_sql = sql
     resolved_cards: list[dict[str, Any]] = [dict(c) for c in (sheet_cards or ())]
     db_candidate = sheets_db or getattr(search_files, "_sheets_db", None)
@@ -1054,6 +1070,7 @@ async def cascade(
             export_active=export_active,
             hard_recap=recap_on,
             recon_db=db_candidate,
+            zero_evidence=zero_on,
         )
         return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
@@ -1085,6 +1102,7 @@ async def cascade(
         export_active=export_active,
         hard_recap=recap_on,
         recon_db=db_candidate,
+        zero_evidence=zero_on,
     )
 
 
@@ -1120,6 +1138,7 @@ async def _run_loop(
     export_active: bool = False,
     hard_recap: bool = False,
     recon_db: str | Path | None = None,
+    zero_evidence: bool = False,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
@@ -1149,9 +1168,27 @@ async def _run_loop(
     recon_trace: dict[str, Any] | None = None
     recon_text = ""
     probe_pairs: list[tuple[str, str]] = []
+    probe_objs: list[recon_mod.Probe] = []
     revision_count = 0
     recap_history: list[dict[str, Any]] = []
     no_evidence_streak = 0
+    # ticket 435: the empty/zero-result evidence state (on in RECAP mode too).
+    zero_on = bool(zero_evidence) or recap_on
+    zero_trace: dict[str, Any] | None = (
+        {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0,
+        }
+        if zero_on
+        else None
+    )
+    empty_results: list[EmptyResult] = []
+    last_empty: EmptyResult | None = None
+    zero_diagnosed: set[tuple[str, str]] = set()
+    zero_predicate_literals: set[str] = set()
+    zero_probes_loaded = False
     if recap_on:
         recon_trace = {
             "probes": [],
@@ -1172,11 +1209,32 @@ async def _run_loop(
         if recap is not None:
             recap.evidence = evidence
 
+    def _zero_probes() -> list[recon_mod.Probe]:
+        """The reconnaissance checks used by the entity guard (built once,
+        lazily; RECAP mode reuses the probes it already built)."""
+        nonlocal zero_probes_loaded, probe_objs
+        if probe_objs or zero_probes_loaded:
+            return probe_objs
+        zero_probes_loaded = True
+        if recon_db is not None:
+            try:
+                if Path(recon_db).is_file():
+                    probe_objs = recon_mod.probe_question(recon_db, question)
+            except Exception:
+                probe_objs = []
+        return probe_objs
+
     def _recap_trace_obj() -> dict[str, Any]:
         assert recap is not None
         return {
             "contracts": [
-                {"id": c.id, "status": c.status, "ask": c.ask, "calls": list(c.attempt_calls)}
+                {
+                    "id": c.id,
+                    "status": c.status,
+                    "ask": c.ask,
+                    "calls": list(c.attempt_calls),
+                    "evidence_kind": c.evidence_kind,
+                }
                 for c in recap.contracts
             ],
             "assumptions": [
@@ -1238,6 +1296,8 @@ async def _run_loop(
             tr["recap"] = _recap_trace_obj()
         if recon_trace is not None:
             tr["recon"] = dict(recon_trace)
+        if zero_trace is not None:
+            tr["zero_evidence"] = dict(zero_trace)
         return tr
 
     def _stop(stop_reason: str, loop_calls: int) -> tuple[DocResult, dict[str, Any]]:
@@ -1360,6 +1420,7 @@ async def _run_loop(
                     for p in probes
                 ]
                 recon_trace["view_chars"] = len(view.render())
+                probe_objs = list(probes)
                 probe_pairs = recon_mod.resolved_pairs(probes)
                 recap.resolved = dict(probe_pairs)
                 recap_mod.add_verified_assumptions(recap, probe_pairs)
@@ -1529,20 +1590,166 @@ async def _run_loop(
                     files_text,
                     f"{question} {last_query}",
                 )
+            # ticket 435: an empty/zero result is EVIDENCE. A negative/zero answer
+            # is accepted only when the LAST successful sql/export result is empty,
+            # its query is grounded in the question, its filter literals exist (a
+            # typo forces one diagnostic query first), no named entity is missing
+            # from the data, and the answer states no number absent from the
+            # evidence. CODE appends the checked clause and a verbatim empty-result
+            # quote so the existing verified-quote guard accepts the answer.
+            zero_accept_er: EmptyResult | None = None
+            if (
+                zero_on
+                and last_empty is not None
+                and reply_status in (None, "answer", "none")
+                and _is_zero_claim(str(reply.get("answer") or ""))
+            ):
+                answer_raw = str(reply.get("answer") or "")
+                missing_entity = next(
+                    (
+                        p
+                        for p in _zero_probes()
+                        if p.outcome == "not_found"
+                        and p.surface.casefold() not in zero_predicate_literals
+                    ),
+                    None,
+                )
+                if missing_entity is not None:
+                    if answer_retries < 1 and call_no < total_calls:
+                        answer_retries += 1
+                        transcript += (
+                            "\n\nThe files do not contain "
+                            f'"{missing_entity.surface}": say that it is not in the files '
+                            "instead of answering none from an empty filter.\n"
+                        )
+                        continue
+                    return _stop("unverified_answer", call_no)
+                if _query_grounded(question, last_empty, cards_list):
+                    positive_numbers = _numbers_in(answer_raw) - {"0"}
+                    allowed_numbers = (
+                        _numbers_in(question)
+                        | _numbers_in(last_empty.query)
+                        | _numbers_in(last_empty.text)
+                        | {"0"}
+                    )
+                    if positive_numbers - allowed_numbers:
+                        if answer_retries < 1 and call_no < total_calls:
+                            answer_retries += 1
+                            transcript += (
+                                "\n\nYour answer states number(s) "
+                                + ", ".join(sorted(positive_numbers - allowed_numbers))
+                                + " that appear in no empty tool result. Answer only what the "
+                                'tool result proves, or reply status "none".\n'
+                            )
+                            continue
+                        return _stop("unverified_answer", call_no)
+                    suspects = _suspect_predicates(last_empty, recon_db, cards_list)
+                    if suspects:
+                        column, _op, literal = suspects[0]
+                        key = (column, literal)
+                        table = _table_for_column(column, last_empty.tables, cards_list)
+                        if key not in zero_diagnosed and sql is not None:
+                            zero_diagnosed.add(key)
+                            diag_sql = (
+                                f"SELECT DISTINCT {_quote_ident(column)} "
+                                f"FROM {_quote_ident(table)} "
+                                f"WHERE {_quote_ident(column)} IS NOT NULL LIMIT 20"
+                            )
+                            try:
+                                diag_text = await sql(diag_sql)
+                            except Exception as exc:
+                                diag_text = f"SQL error: {exc}"
+                            assert zero_trace is not None
+                            zero_trace["suspect_filters"] += 1
+                            zero_trace["diagnostics"] += 1
+                            if recap_on:
+                                _record_evidence("sql", diag_text)
+                            transcript += _tool_block(
+                                "sql",
+                                f'The filter value "{literal}" does not occur in '
+                                f"{table}.{column}. Distinct values of {column} "
+                                f"(LIMIT 20):\n{diag_text}\nIf one of these is the value "
+                                "you meant, re-run the query with it and answer from that "
+                                "result; do not keep the absent value.",
+                            )
+                            if call_no < total_calls:
+                                continue
+                            return _stop("step_budget", call_no)
+                        if answer_retries < 1 and call_no < total_calls:
+                            answer_retries += 1
+                            transcript += (
+                                f'\n\nThe filter value "{literal}" does not exist in '
+                                f"{table}.{column}; re-run the query with a value that "
+                                "exists before answering none.\n"
+                            )
+                            continue
+                        return _stop("unverified_answer", call_no)
+                    clause = _checked_clause(last_empty)
+                    new_answer = answer_raw.rstrip()
+                    if "i checked" not in new_answer.casefold():
+                        sep = "" if new_answer.endswith((".", "!", "?")) else "."
+                        new_answer = f"{new_answer}{sep} {clause}"
+                    empty_quote = _empty_quote_line(last_empty)
+                    if empty_quote and last_empty.file:
+                        verify_reply = {
+                            **reply,
+                            "status": "answer",
+                            "answer": new_answer,
+                            "quotes": [{"file": last_empty.file, "quote": empty_quote}],
+                            "calc": None,
+                        }
+                        zero_accept_er = last_empty
             if docweb_on and needs_web and reply_status == "web":
                 verify_reply = {**verify_reply, "status": "answer"}
-            result = finalize_multifile_answer(
-                verify_reply,
-                question,
-                files_text,
-                file_names=list(file_names),
-                card=card,
-                now=now,
-                sources=sources,
-                calls=calls,
-                trace=norm_trace if norm_on else None,
-            )
+            result: DocResult | None = None
+            if zero_accept_er is not None and isinstance(verify_reply.get("quotes"), list):
+                quote_item = verify_reply["quotes"][0] if verify_reply["quotes"] else {}
+                zfile = resolve_file_name(str(quote_item.get("file") or ""), file_names)
+                zanswer = str(verify_reply.get("answer") or "")
+                if zfile is not None and zanswer:
+                    card_ = card(zfile) if card is not None else None
+                    spoken = format_citation_spoken(
+                        zanswer,
+                        {"file": zfile},
+                        list(file_names),
+                        title=card_field(card_, "title"),
+                        kind=card_field(card_, "kind"),
+                    )
+                    result = DocResult(
+                        "accepted",
+                        spoken=spoken,
+                        answer=zanswer,
+                        file=zfile,
+                        quotes=[str(quote_item.get("quote") or "")],
+                        calc=None,
+                        sources=list(sources),
+                        calls=calls,
+                        quote_found=True,
+                        quote_files=[zfile],
+                    )
+            if result is None:
+                result = finalize_multifile_answer(
+                    verify_reply,
+                    question,
+                    files_text,
+                    file_names=list(file_names),
+                    card=card,
+                    now=now,
+                    sources=sources,
+                    calls=calls,
+                    trace=norm_trace if norm_on else None,
+                )
             if result.status == "accepted":
+                if zero_accept_er is not None:
+                    assert zero_trace is not None
+                    zero_trace["accepted_negative"] += 1
+                    if recap_on and recap is not None and zero_accept_er.call_no:
+                        for contract in recap.contracts:
+                            if (
+                                contract.status == "met"
+                                and zero_accept_er.call_no in contract.attempt_calls
+                            ):
+                                contract.evidence_kind = "empty"
                 if recap_on and recap is not None:
                     result = _apply_recap_suffix(result)
                 if docweb_on and needs_web:
@@ -1793,6 +2000,32 @@ async def _run_loop(
             transcript += _tool_block("sql", result_text)
             if recap_on:
                 _record_evidence("sql", result_text)
+            if zero_on:
+                zero_kind = _result_empty_kind(cleaned_sql, result_text)
+                if zero_kind:
+                    er_file = (
+                        touched[0]
+                        if touched
+                        else (str(file_names[0]) if len(file_names) == 1 else "")
+                    )
+                    last_empty = EmptyResult(
+                        kind=zero_kind,
+                        query=cleaned_sql,
+                        text=result_text,
+                        tables=_sql_tables(cleaned_sql),
+                        predicates=_sql_predicates(cleaned_sql),
+                        call_no=len(evidence) if recap_on else 0,
+                        tool="sql",
+                        file=er_file,
+                    )
+                    empty_results.append(last_empty)
+                    zero_predicate_literals.update(
+                        lit.casefold() for _c, _o, lit in last_empty.predicates if lit
+                    )
+                    assert zero_trace is not None
+                    zero_trace["empty_results"] += 1
+                else:
+                    last_empty = None
         elif name == "export":
             if not export_active or export_fn is None:
                 if no_progress_streak >= 1:
@@ -1868,6 +2101,31 @@ async def _run_loop(
             transcript += _tool_block("export", result_text)
             if recap_on:
                 _record_evidence("export", result_text)
+            if zero_on:
+                if last_export_rows == 0:
+                    er_file = (
+                        touched[0]
+                        if touched
+                        else (str(file_names[0]) if len(file_names) == 1 else "")
+                    )
+                    last_empty = EmptyResult(
+                        kind="zero_rows",
+                        query=cleaned_sql,
+                        text=result_text,
+                        tables=_sql_tables(cleaned_sql),
+                        predicates=_sql_predicates(cleaned_sql),
+                        call_no=len(evidence) if recap_on else 0,
+                        tool="export",
+                        file=er_file,
+                    )
+                    empty_results.append(last_empty)
+                    zero_predicate_literals.update(
+                        lit.casefold() for _c, _o, lit in last_empty.predicates if lit
+                    )
+                    assert zero_trace is not None
+                    zero_trace["empty_results"] += 1
+                else:
+                    last_empty = None
         else:  # calc
             expr = str(tool["args"].get("expr") or "").strip()
             if not expr or expr in calcs_done:
@@ -2045,6 +2303,381 @@ def _numbers_in(text: str) -> set[str]:
             t = t.rstrip("0").rstrip(".")
         out.add(t.lstrip("0") or "0")
     return out
+
+
+# --- ticket 435: an empty/zero result is evidence --------------------------------
+#
+# A correct "none"/"0" answer must not end as ``unverified_answer``: the SQL
+# result is empty (0 rows, or an aggregate whose every numeric output is 0 /
+# NULL) and the verified-quote guard wants a quote/number from the tool output.
+# CODE records the structured fact (:class:`EmptyResult`) for every successful
+# read-only sql/export call, then accepts a negative/zero final answer only when
+# the empty result is grounded in the question's own tables/columns, its filter
+# values exist (a typo forces one diagnostic query first), no named entity is
+# missing from the data, and the answer states no number absent from the
+# evidence. The checked clause is appended by CODE and never uses row data.
+# All of it is flag-gated (``DOC_ZERO_EVIDENCE`` or ``DOC_HARD_RECAP``).
+
+
+@dataclass
+class EmptyResult:
+    """One successful read-only sql/export result that proves a negative answer."""
+
+    kind: str  # "zero_rows" | "zero_aggregate"
+    query: str
+    text: str
+    tables: list[str] = field(default_factory=list)
+    #: the WHERE (column, op, literal) triples read from the query's own tokens
+    predicates: list[tuple[str, str, str]] = field(default_factory=list)
+    call_no: int = 0
+    tool: str = "sql"
+    file: str = ""
+
+
+_RESULT_ROW_COUNT_RE = re.compile(r"^row_count:\s*(\d+)", re.IGNORECASE | re.MULTILINE)
+_RESULT_PIPE_RE = re.compile(r"^\s*\|.*\|\s*$")
+_SQL_CLAUSE_WORDS: frozenset[str] = frozenset(
+    {
+        "SELECT",
+        "FROM",
+        "WHERE",
+        "AND",
+        "OR",
+        "NOT",
+        "IN",
+        "LIKE",
+        "GLOB",
+        "BETWEEN",
+        "IS",
+        "NULL",
+        "GROUP",
+        "BY",
+        "ORDER",
+        "LIMIT",
+        "OFFSET",
+        "HAVING",
+        "AS",
+        "ON",
+        "JOIN",
+        "LEFT",
+        "RIGHT",
+        "INNER",
+        "OUTER",
+        "CROSS",
+        "NATURAL",
+        "FULL",
+        "UNION",
+        "EXCEPT",
+        "INTERSECT",
+        "ALL",
+        "DISTINCT",
+        "CASE",
+        "WHEN",
+        "THEN",
+        "ELSE",
+        "END",
+        "ASC",
+        "DESC",
+        "WITH",
+        "CAST",
+        "EXISTS",
+    }
+)
+_PRED_OPS: frozenset[str] = frozenset({"=", "==", "!=", "<>", "<", ">", "<=", ">="})
+_NEGATIVE_CLAIM_RE = re.compile(
+    r"\b(?:none|no|zero|nothing|never|absent|empty|not\s+found|not\s+present"
+    r"|does\s+not|do\s+not|did\s+not|there\s+are\s+no)\b",
+    re.IGNORECASE,
+)
+_EMPTY_QUOTE_LIMIT = 160
+
+
+def _result_row_count(text: str) -> int | None:
+    m = _RESULT_ROW_COUNT_RE.search(str(text or ""))
+    return int(m.group(1)) if m else None
+
+
+def _result_data_cells(text: str) -> list[str]:
+    """The first result table's DATA cells (header + separator are skipped)."""
+    lines = str(text or "").splitlines()
+    header = next((i for i, line in enumerate(lines) if _RESULT_PIPE_RE.match(line)), None)
+    if header is None:
+        return []
+    j = header + 1
+    if j < len(lines):
+        cells = [c.strip() for c in lines[j].strip().strip("|").split("|")]
+        if cells and all(c in ("", "---") for c in cells):
+            j += 1
+    out: list[str] = []
+    while j < len(lines) and _RESULT_PIPE_RE.match(lines[j]):
+        out.extend(c.strip() for c in lines[j].strip().strip("|").split("|"))
+        j += 1
+    return out
+
+
+def _cell_is_zero_or_null(cell: str) -> bool:
+    value = str(cell or "").strip()
+    if value == "" or value.upper() == "NULL":
+        return True
+    try:
+        num = float(value.replace(",", ""))
+    except ValueError:
+        return False
+    return math.isfinite(num) and num == 0.0
+
+
+def _result_empty_kind(cleaned_sql: str, result_text: str) -> str | None:
+    """``"zero_rows"`` / ``"zero_aggregate"`` for an empty-answer result, else None."""
+    row_count = _result_row_count(result_text)
+    if row_count is None:
+        return None
+    if row_count == 0:
+        return "zero_rows"
+    if row_count == 1 and _is_pure_aggregate_sql(cleaned_sql):
+        cells = _result_data_cells(result_text)
+        if cells and all(_cell_is_zero_or_null(c) for c in cells):
+            return "zero_aggregate"
+    return None
+
+
+def _sql_tables(cleaned_sql: str) -> list[str]:
+    """The tables a validated query reads (FROM/JOIN names; no new SQL parser)."""
+    try:
+        tokens = _tokenize_sql_fallback(cleaned_sql)
+    except ValueError:
+        return []
+    out: list[str] = []
+    for idx, (kind, val) in enumerate(tokens):
+        if kind != "word" or val.upper() not in ("FROM", "JOIN"):
+            continue
+        j = idx + 1
+        while (
+            j < len(tokens)
+            and tokens[j][0] == "word"
+            and tokens[j][1].upper()
+            in (
+                "LEFT",
+                "RIGHT",
+                "INNER",
+                "OUTER",
+                "CROSS",
+                "NATURAL",
+                "FULL",
+            )
+        ):
+            j += 1
+        if j < len(tokens) and tokens[j][0] in ("word", "ident"):
+            name = tokens[j][1].strip('"`[]')
+            if name and name.upper() not in _SQL_CLAUSE_WORDS and name not in out:
+                out.append(name)
+    return out
+
+
+def _sql_predicates(cleaned_sql: str) -> list[tuple[str, str, str]]:
+    """The ``(column, op, literal)`` triples of the query's WHERE tokens."""
+    try:
+        tokens = _tokenize_sql_fallback(cleaned_sql)
+    except ValueError:
+        return []
+    start = -1
+    depth = 0
+    for idx, (kind, val) in enumerate(tokens):
+        if kind == "other":
+            depth += 1 if val == "(" else (-1 if val == ")" else 0)
+            continue
+        if depth == 0 and kind == "word" and val.upper() == "WHERE":
+            start = idx + 1
+            break
+    if start < 0:
+        return []
+    body: list[tuple[str, str]] = []
+    depth = 0
+    for kind, val in tokens[start:]:
+        if kind == "other":
+            if val == "(":
+                depth += 1
+            elif val == ")":
+                depth = max(0, depth - 1)
+            elif depth == 0 and val == ";":
+                break
+        if (
+            depth == 0
+            and kind == "word"
+            and val.upper()
+            in (
+                "GROUP",
+                "ORDER",
+                "LIMIT",
+                "OFFSET",
+                "HAVING",
+                "UNION",
+                "EXCEPT",
+                "INTERSECT",
+                "WINDOW",
+            )
+        ):
+            break
+        body.append((kind, val))
+    out: list[tuple[str, str, str]] = []
+    for idx, (kind, val) in enumerate(body):
+        if kind not in ("word", "ident"):
+            continue
+        column = val.strip('"`[]')
+        if not column or column.upper() in _SQL_CLAUSE_WORDS:
+            continue
+        j = idx + 1
+        if j >= len(body):
+            continue
+        k2, v2 = body[j]
+        if k2 == "other" and v2 in _PRED_OPS and j + 1 < len(body):
+            k3, v3 = body[j + 1]
+            if k3 == "string":
+                out.append((column, v2, v3.strip("'")))
+        elif k2 == "word" and v2.upper() in ("LIKE", "GLOB", "IS") and j + 1 < len(body):
+            k3, v3 = body[j + 1]
+            if k3 == "string":
+                out.append((column, v2.upper(), v3.strip("'")))
+        elif k2 == "word" and v2.upper() == "IN" and j + 1 < len(body):
+            m = j + 1
+            if body[m][0] == "other" and body[m][1] == "(":
+                m += 1
+                while m < len(body) and not (body[m][0] == "other" and body[m][1] == ")"):
+                    if body[m][0] == "string":
+                        out.append((column, "IN", body[m][1].strip("'")))
+                    m += 1
+    return out
+
+
+def _name_tokens(text: str) -> set[str]:
+    return {t for t in re.findall(r"[a-z0-9]{3,}", str(text or "").casefold())}
+
+
+def _token_matches(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    return len(a) >= 5 and len(b) >= 5 and (a.startswith(b[:5]) or b.startswith(a[:5]))
+
+
+def _query_grounded(question: str, empty: EmptyResult, cards: Sequence[Mapping[str, Any]]) -> bool:
+    """True when the empty query reads a table the question is grounded in
+    (file/table name or a column the question names)."""
+    q_tokens = _name_tokens(question)
+    if not q_tokens:
+        return False
+    table_keys = {t.casefold() for t in empty.tables}
+    names: list[str] = list(empty.tables)
+    for card in cards:
+        tname = str(card.get("table_name") or "")
+        if tname and tname.casefold() in table_keys:
+            names.append(tname)
+            names.append(str(card.get("rel_key") or card.get("file") or ""))
+            for col in card.get("columns") or ():
+                if isinstance(col, Mapping):
+                    names.append(str(col.get("column") or ""))
+                    names.append(str(col.get("original_header") or ""))
+    for column, _op, _lit in empty.predicates:
+        names.append(column)
+    name_tokens = _name_tokens(" ".join(n for n in names if n))
+    return any(_token_matches(a, b) for a in q_tokens for b in name_tokens)
+
+
+def _table_for_column(
+    column: str, tables: Sequence[str], cards: Sequence[Mapping[str, Any]]
+) -> str:
+    """The query table that owns ``column`` (else the first read table)."""
+    wanted = column.casefold()
+    allowed = {t.casefold() for t in tables}
+    for card in cards:
+        tname = str(card.get("table_name") or "")
+        if not tname or (allowed and tname.casefold() not in allowed):
+            continue
+        for col in card.get("columns") or ():
+            if isinstance(col, Mapping) and str(col.get("column") or "").casefold() == wanted:
+                return tname
+    return tables[0] if tables else ""
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _value_exists(db: str | Path | None, table: str, column: str, literal: str) -> bool:
+    """Whether ``literal`` occurs in ``table.column`` (True when it cannot be checked)."""
+    if db is None or not table or not column:
+        return True
+    path = Path(db)
+    if not path.is_file():
+        return True
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+        conn.execute("PRAGMA query_only = ON")
+        query = f'SELECT 1 FROM "{table}" WHERE "{column}" = ? LIMIT 1'
+        return conn.execute(query, (literal,)).fetchone() is not None
+    except sqlite3.Error:
+        return True
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _suspect_predicates(
+    empty: EmptyResult, db: str | Path | None, cards: Sequence[Mapping[str, Any]]
+) -> list[tuple[str, str, str]]:
+    """WHERE literals that appear in no value of their column (typo/absent filter)."""
+    out: list[tuple[str, str, str]] = []
+    for column, op, literal in empty.predicates:
+        if op not in ("=", "==", "IS") or not literal:
+            continue
+        if "%" in literal or "_" in literal or "*" in literal or "?" in literal:
+            continue
+        table = _table_for_column(column, empty.tables, cards)
+        if table and not _value_exists(db, table, column, literal):
+            out.append((column, op, literal))
+    return out
+
+
+def _is_zero_claim(answer_text: str) -> bool:
+    """A negative/zero final answer: a negative phrase or only the number 0."""
+    text = recap_mod.strip_citations(answer_text)
+    if not text.strip():
+        return False
+    if _NEGATIVE_CLAIM_RE.search(text):
+        return True
+    numbers = _numbers_in(text)
+    return bool(numbers) and numbers <= {"0"}
+
+
+def _checked_clause(empty: EmptyResult) -> str:
+    """The code-appended ``I checked <table> for <columns> and found none.`` clause
+    (table and column names only - never row data)."""
+    table = empty.tables[0] if empty.tables else "the table"
+    columns: list[str] = []
+    for column, _op, _lit in empty.predicates:
+        if column not in columns:
+            columns.append(column)
+    if not columns:
+        return f"I checked {table} and found none."
+    summary = columns[0] if len(columns) == 1 else ", ".join(columns[:-1]) + " and " + columns[-1]
+    return f"I checked {table} for {summary} and found none."
+
+
+def _empty_quote_line(empty: EmptyResult) -> str:
+    """A verbatim line of the empty result that backs the negative answer."""
+    for line in str(empty.text or "").splitlines():
+        stripped = line.strip()
+        if stripped.lower().startswith("row_count: 0"):
+            return stripped
+        if "Exported 0 rows" in stripped:
+            return stripped
+    for line in str(empty.text or "").splitlines():
+        stripped = line.strip()
+        if not _RESULT_PIPE_RE.match(stripped) or "---" in stripped:
+            continue
+        cells = [c.strip() for c in stripped.strip("|").split("|")]
+        if cells and all(_cell_is_zero_or_null(c) for c in cells):
+            return stripped
+    return ""
 
 
 def _adopt_sql_result_quote(

@@ -79,6 +79,9 @@ class Contract:
     attempt_calls: list[int] = field(default_factory=list)
     #: the model's reason when blocked
     reason: str = ""
+    #: ticket 435: how the contract was confirmed ("empty" when an EmptyResult
+    #: proved a negative/zero answer); additive, "" for a normal confirmation.
+    evidence_kind: str = ""
 
 
 @dataclass
@@ -368,9 +371,16 @@ def apply_answer_claims(
         if contract is None or contract.id in blocked_ids or contract.status == "met":
             continue
         calls = _calls_for(entry)
-        if confirm(contract, answer_numbers, [ev_by_call[n] for n in calls]):
+        evs = [ev_by_call[n] for n in calls]
+        zero_answer = bool(answer_numbers) and answer_numbers <= {"0"}
+        empty_evidence = any(is_empty_result(ev.text) for ev in evs)
+        if confirm(contract, answer_numbers, evs) or (zero_answer and empty_evidence):
             contract.status = "met"
             contract.attempt_calls = calls
+            # ticket 435: a negative/zero answer confirmed by an empty tool result
+            # is evidence of kind "empty" (never a positive-number confirmation).
+            if empty_evidence and (not answer_numbers or answer_numbers <= {"0"}):
+                contract.evidence_kind = "empty"
     for a_id in data.get("verified") or ():
         assumption = _find(recap.assumptions, str(a_id).strip())
         if assumption is not None:
