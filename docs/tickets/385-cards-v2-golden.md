@@ -50,3 +50,18 @@ The same model behind OpenRouter loses 5 rows to the 10 s cap (timeouts on gld-0
 a hosted call with reasoning takes 3 to 4 s, so a 2 to 3 step loop does not fit. It gains gld-011 and gld-013. So the loop's value
 depends on per-call latency of the provider; the local relay flatters it. A production budget decision (6 s today) is needed
 before the loop can be judged on Gemini.
+
+## Alignment check: local Qwen vs Gemini (2026-12-04) and the tuning (commit b603777)
+Row agreement on the 65 answerable rows (loop stack, 10 s, fixed scorer): 44 both right, 9 only Qwen, 3 only Gemini, 9 neither
+(81.5%). Reply tracing (`CI_GATE_TRACE_REPLIES`, `CI_GATE_ROW_IDS` hooks in `ci_gate.py`) showed why Gemini lost rows:
+- loop `args` was a bare object schema, so Gemini returned empty tool args -> schema now spells out `query`/`file`/`expr` and
+  allows `status: "tool"`; the prompt says the first reply must be a tool call.
+- Gemini filled the calc name `expr` for search/read calls -> `parse_tool_reply` maps `expr` to `query` for those tools.
+- reasoning tokens ate the output cap on calc questions (reply cut at ~200 chars, gld-083) -> `READER_MAX_OUTPUT_TOKENS_CALC` 6000.
+- Gemini request errors on gld-003/081 were intermittent (right on re-run), cause unknown.
+8-row Gemini diagnostic (about $0.1): gld-005, 012, 083 recovered across runs; gld-010 and gld-014 still abstain (Gemini answers
+"none" instead of searching for the second file; forcing it through the schema did not help and was reverted).
+Local Qwen after the tuning (`out/gate-full-on2`): 83.1% accuracy, regressions 0 vs `gate-full-on`, decoys 0/11, WAR_clean 0.053,
+p95 9.3 s. Proposed ticket 386: a code-driven bridge hop for `multi_hop` questions (code does the second search; the model
+only extracts the bridge entity), since Gemini does not reliably choose to call tools. A full Gemini re-run (about $0.47) on the
+tuned code needs owner approval.
