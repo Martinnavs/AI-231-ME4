@@ -1,0 +1,35 @@
+# Ticket 433: RECAP reconnaissance (code-built preliminary view + entity checks) and revisable RECAP
+
+Owner decision 2026-12-05: the RECAP must start from a PRELIMINARY VIEW of what is available, with checks, before planning, and the plan must be revisable as evidence arrives. Evidence (h7, hrd-014, DeepSeek with `DOC_HARD_RECAP=1`): the model skipped `recap`, the loop fell back to a one-contract RECAP (`assumptions: []`, no edges) and the answer was the same as without RECAP (1/7 by the Qwen judge); it also misspoke "Virginia Can 150g" as "Virginia Can 0g". Builds on ticket 420 (this branch `exp/h420`, commit e9a9e25: `recap.py`, `doc_loop.py`). Read `docs/TOMBSTONES.md`, `docs/tickets/420-hard-scratchpad.md`, `pipeline/src/voice_pipeline/recap.py`, the RECAP parts of `doc_loop.py`, and in `pipeline/src/voice_pipeline/doc_analyze_v2.py`: `corpus_catalog`, `Catalog`, `TableEntry`, `_unresolved_named_entity`, `_norm_name`, plus `src/voice_agent/rag/sheet_sql.py` (`load_sheet_cards`, `run_readonly_sql`).
+
+## Design (flag stays `DOC_HARD_RECAP`; everything below runs only when it is on; flag off byte-identical)
+1. `pipeline/src/voice_pipeline/recon.py` (new, no model call, generic: never use file/column names of any dataset): 
+   - `build_view(sheets_db, file_names, file_cards, question) -> View` with: files (name, kind, one-line title), tables (file, sheet, row count, columns with a detected ROLE per column: id/name/quantity/price/cost/date/status/category/other, using the same type/stem signals V2 uses), the report date if the corpus states one, the key-value profile facts (label/value tables, first 12), and `render(max_chars=3500)` (compact; never drops a file or table, folds column lists when over the cap).
+   - `probe_question(sheets_db, question) -> list[Probe]`: extract the question's named things (capitalised names, product-like phrases with sizes/units/numbers e.g. "Virginia Can 150", codes, quoted strings, numbers with units) and CHECK each one against the data with read-only SQL (exact and normalised LIKE over name/id-role columns, `_norm_name` on both sides, token-subset fallback, max 5 hits per probe): result per probe = `found` (file/table/column, row count, up to 3 sample rows as `col=value`), `ambiguous` (several distinct candidates, listed), `fuzzy` (nearest candidate and why, e.g. "Virginia Can 150" -> "Virginia Can 150g"), or `not_found`; plus `where` = the set of files that hold it ("only in file A", "in both A and B", "in none"). Cap 8 probes, 5 hits each, 1.5 s total.
+   - `view_text(view, probes) -> str`: a block `PRELIMINARY VIEW (built by code from the files):` + the rendered view + `CHECKS ON WHAT THE QUESTION NAMES:` one line per probe, e.g. `"Virginia Can 150" -> fuzzy match "Virginia Can 150g" in <file>/<sheet> (1 row; stock columns ...); present only in <file>`.
+2. `doc_loop.py` (RECAP mode only): 
+   - Inject `view_text` into the first loop step (before the model writes the RECAP) and instruct: "Write the RECAP from the view: every assumption must cite a check or say it is unverified; resolve each named thing to the exact record the check found; an ambiguous or not_found probe becomes an edge with its behaviour."
+   - FORCE the RECAP: if the model's first reply is not a `recap` call, re-prompt ONCE with the view and the instruction to call `recap` (instead of silently building the one-contract fallback); only after that second miss use the fallback, and mark it `fallback_recap: true` in the trace.
+   - Pre-fill: probes that resolved `found` with one candidate are written into the RECAP as verified assumptions by CODE (`A_auto_n: "<name> = <resolved record>" verified: true, evidence: the probe`), so the model cannot misname them; the answer-grounding check (420) treats the resolved record names/numbers as allowed evidence; a final answer that uses the question's raw spelling where the check resolved a different canonical name must use the canonical one (the code rewrites nothing; it rejects the answer once and names the canonical form).
+3. REVISION (the interactive notebook): `recap` becomes re-callable as `recap {"revise": true, ...}` at most 3 times per turn. The loop itself TRIGGERS a revision prompt (code, one extra model step) when: (a) an assumption's check fails or a later tool result contradicts a contract/assumption (e.g. the SQL result row shows a different store than assumed, zero rows for an assumed entity), (b) an edge fires, (c) two consecutive tool calls add no evidence for any open contract. Each revision keeps the old version in the trace (`recap_history`: list of {version, contracts, assumptions, edges, reason}); revised contracts keep their ids; met contracts stay met unless their evidence is contradicted.
+4. Trace: `recon` {probes with outcome, view_chars, forced_recap, revisions, fallback_recap} (additive keys, only when the flag is on); `scripts/ci_gate.py` copies `recon` into the row result when present (copy the `recap` plumbing pattern).
+
+## Files
+- pipeline/src/voice_pipeline/recon.py (new)
+- pipeline/src/voice_pipeline/recap.py (edit: revision support, auto-assumptions, history)
+- pipeline/src/voice_pipeline/doc_loop.py (edit: RECAP-mode injection, forced recap, revision triggers)
+- scripts/ci_gate.py (edit: `recon` trace key only)
+- pipeline/tests/test_recon_433.py (new), pipeline/tests/test_doc_loop_recon_433.py (new)
+- docs/tickets/433-recap-recon.md (append Execution Log)
+
+## Acceptance Criteria
+1. `build_view` on small workbooks built with openpyxl in tmp_path from THREE unrelated domains (a store inventory, a library loans sheet, an HR leave sheet): detects roles (quantity/price/date/status/name/id) correctly on each, never drops a file or table, stays under the char cap on a 40-table corpus.
+2. `probe_question` table (>= 14 cases): exact name; size/unit variants ("Virginia Can 150" vs "Virginia Can 150g"); a name that exists in only one of two files; in both files; ambiguous (two similar names); not found (a person/product the data lacks); a code; a quoted string; a number-with-unit that exists/doesn't; punctuation/case/plural differences; question words and dates are NOT probes; time limit respected.
+3. Loop with a fake model: (a) a model that replies with prose on step 1 is re-prompted once and then calls `recap` (no fallback used); (b) a model that never calls `recap` ends with `fallback_recap: true`; (c) auto-assumptions appear in the RECAP and in the trace; (d) a final answer that uses the raw spelling when the check resolved a canonical name is rejected once; (e) a tool result that contradicts an assumption triggers exactly one revision prompt; revisions are capped at 3; `recap_history` keeps all versions.
+4. Flag off or a normal (non-hard) turn: loop prompts, tools, schema, traces byte-identical (tests); the existing 420/419/417 and doc_loop suites untouched and green.
+5. Ruff-clean (line length 100, sorted imports, `from __future__ import annotations`).
+
+## Non-Goals
+No model calls inside `recon.py`; no web probes; no change to default (non-hard) behaviour; no new dependency; no commits by the implementer.
+
+## Execution Log
