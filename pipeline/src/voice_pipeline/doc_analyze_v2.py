@@ -434,7 +434,7 @@ _EXPLICIT_DOC_CUE_RE = re.compile(
     r"|curriculum|catalog|directory|roster|schedule)\b"
     r"|\bthe\s+(?:workbook|spreadsheet|inventory|curriculum|directory|roster|files?"
     r"|documents?|tables?|sheets?)\b"
-    r"|\bboth\s+(?:stores?|clinics?|warehouses?|branches?|locations?|sites?"
+    r"|\b(?:both|the\s+two)\s+(?:stores?|clinics?|warehouses?|branches?|locations?|sites?"
     r"|shops?|outlets?|markets?|departments?|files?|tables?|sheets?|workbooks?)\b",
     re.IGNORECASE,
 )
@@ -587,9 +587,9 @@ _COMPARE_CUE_RE = re.compile(
     r"|\s+branches|\s+departments|\s+tables|\s+bakeries|\s+shops|\s+files|\s+sheets)?"
     r"|comparison|versus|vs\.?|raise\s+prices?|price\s+gap|side\s+by\s+side)\b"
     r"|\b(?:more|less|fewer|higher|lower)\s+(?:\w+\s+){0,3}than\b"
-    r"|\bwhich\s+(?:store|clinic|warehouse|branch|site|department|team|table"
-    r"|bakery|shop|outlet|market|file|sheet|one)\b"
-    r"[^?.]{0,40}\b(?:is|has)\s+(?:more|less|fewer|cheaper|higher|lower"
+    r"|\bwhich\s+(?:store|clinic|warehouse|branch|depot|pharmacy|site|department|team"
+    r"|table|bakery|shop|outlet|market|file|sheet|one)\b"
+    r"[^?.]{0,40}\b(?:is|has|holds?|carr(?:y|ies))\s+(?:more|less|fewer|cheaper|higher|lower"
     r"|bigger|larger|smaller|better|worse)\b"
     r"|\bwhich\s+is\s+(?:bigger|larger|smaller|cheaper|more\s+expensive)\b"
     r"|\bafter\s+a\s+\d+(?:\.\d+)?\s*(?:%|percent)\s+(?:price\s+)?(?:rise|increase|hike|cut|drop)\b"
@@ -692,8 +692,136 @@ _COMPARE_GAP_CUE_RE = re.compile(
     r"|higher|lower|price|prices|cost|costs|largest|biggest)\b",
     re.IGNORECASE,
 )
+_COMPARE_PRICE_CUE_RE = re.compile(
+    r"\b(?:price|prices|pricing|cheaper|cheapest|expensive|dearer)\b",
+    re.IGNORECASE,
+)
+_COMPARE_COST_CUE_RE = re.compile(r"\b(?:cost|costs)\b", re.IGNORECASE)
+_COMPARE_VALUE_CUE_RE = re.compile(
+    r"\b(?:stock\s+value|inventory\s+value|total\s+value|worth|revenue|sales|stock|value)\b",
+    re.IGNORECASE,
+)
+_COMPARE_QTY_CUE_RE = re.compile(
+    r"\b(?:units(?!\s*(?:/|per)\s*(?:day|week|month|year|hour|wk|mo|yr|hr)\b)"
+    r"|qty|quantity|quantities|on[\s_]?hand)\b"
+    r"|\bunit\b(?!\s+(?:price|cost)\b)",
+    re.IGNORECASE,
+)
+_COMPARE_DEICTIC_CONTAINER_RE = re.compile(
+    r"\bwhich\s+(?:store|clinic|warehouse|branch|depot|pharmacy|shop|outlet|market|bakery)\b",
+    re.IGNORECASE,
+)
+_NON_ON_HAND_QTY_RE = re.compile(
+    r"\b(?:cap|capacity|per[\s_]?day|per[\s_]?week|per[\s_]?month|per[\s_]?year"
+    r"|daily|weekly|monthly|yearly|annual|turnover|velocity|lead[\s_]?(?:time|days?)"
+    r"|pack[\s_]?size|case[\s_]?size|lot[\s_]?size|batch[\s_]?size|slot|aisle"
+    r"|margin|discount|tax|weight|height|width|length|days?|hours?)\b"
+    r"|/\s*(?:day|week|month|year|hour|wk|mo|yr|hr)\b",
+    re.IGNORECASE,
+)
+_DISPLAY_EXT_RE = re.compile(
+    r"\.(?:csv|xlsx|xls|xlsm|xlsb|tsv|ods|docx|doc|pdf|txt|json|db)$",
+    re.IGNORECASE,
+)
+_DISPLAY_DATE_RE = re.compile(
+    r"(?:^|[_\-\s])(?:19|20)\d{2}(?:[-_](?:0?[1-9]|1[0-2])(?:[-_](?:0?[1-9]|[12]\d|3[01]))?)?"
+    r"(?=$|[_\-\s])"
+)
+_DISPLAY_COMPACT_DATE_RE = re.compile(
+    r"(?:^|[_\-\s])(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?=$|[_\-\s])"
+)
+_DISPLAY_TRAILING_DATE_RE = re.compile(
+    r"[_\-\s]+(?:(?:19|20)\d{2}(?:[-_](?:0?[1-9]|1[0-2])(?:[-_](?:0?[1-9]|[12]\d|3[01]))?)?"
+    r"|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))$"
+)
+_DISPLAY_TRUNCATE_RE = re.compile(
+    r"[_\-\s]+(?:v\d+(?:\.\d+)*|version|final|copy|draft|new|old|backup)"
+    r"(?=$|[_\-\s]+)",
+    re.IGNORECASE,
+)
+_DISPLAY_VERSION_RE = re.compile(r"(?:^|[_\-\s])v\d+(?:\.\d+)*(?=$|[_\-\s])", re.IGNORECASE)
+_DISPLAY_NOISE_PHRASES_RE = re.compile(
+    r"\b(?:no[\s_-]+circular[\s_-]+ref(?:erence)?s?|circular[\s_-]+ref(?:erence)?s?"
+    r"|read[\s_-]*only)\b",
+    re.IGNORECASE,
+)
+_DISPLAY_NOISE_WORDS: frozenset[str] = frozenset(
+    {
+        "inventory",
+        "inventories",
+        "workbook",
+        "workbooks",
+        "sheet",
+        "sheets",
+        "spreadsheet",
+        "spreadsheets",
+        "export",
+        "exports",
+        "data",
+        "final",
+        "draft",
+        "copy",
+        "stock",
+        "backup",
+        "bak",
+        "clean",
+        "cleaned",
+        "updated",
+        "latest",
+    }
+)
+_GENERIC_SHEET_WORDS: frozenset[str] = frozenset(
+    {
+        "inventory",
+        "inventories",
+        "sheet",
+        "data",
+        "stock",
+        "main",
+        "default",
+        "export",
+        "list",
+        "items",
+        "products",
+        "records",
+        "summary",
+        "overview",
+        "table",
+        "tab",
+        "workbook",
+    }
+)
+_GENERIC_SHEET_NUM_RE = re.compile(r"^(?:sheet|tab|table|page)\s*\d*$", re.IGNORECASE)
+_QTY_SYNONYMS: frozenset[str] = frozenset({"qty", "quantity", "quantities", "onhand"})
+_COL_GENERIC_MODIFIERS: frozenset[str] = _STOPWORDS | frozenset(
+    {"unit", "units", "total", "avg", "average", "per", "net", "gross"}
+)
+_ROLE_PRIORITY: dict[str, int] = {"price": 0, "value": 1, "cost": 2, "quantity": 3}
+
 _YEAR_RANGE_RE = re.compile(
     r"\b(?:early|mid|late|in|by|before|after|around|during|circa)[-\s]+((?:19|20)\d{2})\b",
+    re.IGNORECASE,
+)
+_DERIV_CONTEXT_WORDS: frozenset[str] = frozenset(
+    {
+        "percent",
+        "percentage",
+        "share",
+        "gap",
+        "gaps",
+        "ratio",
+        "times",
+        "higher",
+        "lower",
+        "difference",
+        "differences",
+        "diff",
+    }
+)
+_EXACT_COUNT_OF_RE = re.compile(r"^\s+(?:out\s+)?of\s+(?:the\s+)?\d", re.IGNORECASE)
+_EXACT_COUNT_ON_RE = re.compile(r"\bon\s+$", re.IGNORECASE)
+_EXACT_COUNT_UNIT_RE = re.compile(
+    r"^\s+(?:shared\s+)?(?:items?|products?|rows?)\b",
     re.IGNORECASE,
 )
 
@@ -1582,7 +1710,12 @@ def grounded(
     schema_matches = sorted((q_tokens - _GENERIC_ENTITY_WORDS) & catalog.schema_tokens)
     value_matches = _match_qualified_values(q, catalog.phrase_values, catalog.code_values)
     entity_phrase_matches = _match_entity_phrases(q, catalog.entity_phrases)
-    explicit_cue = _EXPLICIT_DOC_CUE_RE.search(q) is not None
+    explicit_cue = _EXPLICIT_DOC_CUE_RE.search(q) is not None or (
+        len(catalog.tables) >= 2
+        and _COMPARE_DEICTIC_CONTAINER_RE.search(q) is not None
+        and _COMPARE_CUE_RE.search(q) is not None
+        and bool(q_tokens & catalog.schema_tokens)
+    )
 
     rare_schema_matches = [
         tok
@@ -1677,6 +1810,233 @@ def is_open_ended(question: str) -> bool:
     return has_plan_cue or has_analysis_cue or has_multi_ask
 
 
+def _strip_stem(file_or_stem: str) -> str:
+    raw = (file_or_stem or "").strip()
+    if not raw:
+        return ""
+    if "/" in raw or "\\" in raw:
+        raw = Path(raw).name
+    return _DISPLAY_EXT_RE.sub("", raw).strip()
+
+
+def _title_token(tok: str, *, all_upper_src: bool = False) -> str:
+    if not tok:
+        return ""
+    if "-" in tok:
+        return "-".join(_title_token(part, all_upper_src=all_upper_src) for part in tok.split("-"))
+    if tok.isdigit():
+        return tok
+    if not all_upper_src and len(tok) <= 3 and tok.isupper() and tok.isalpha():
+        return tok
+    return tok[0].upper() + tok[1:].lower()
+
+
+def _clean_stem_tokens(stem: str) -> list[str]:
+    s = stem
+    m_trunc = _DISPLAY_TRUNCATE_RE.search(s)
+    if m_trunc is not None and m_trunc.start() > 0:
+        s = s[: m_trunc.start()]
+    while True:
+        next_s = _DISPLAY_TRAILING_DATE_RE.sub("", s)
+        if next_s == s:
+            break
+        s = next_s
+    s = _DISPLAY_DATE_RE.sub(" ", s)
+    s = _DISPLAY_COMPACT_DATE_RE.sub(" ", s)
+    s = _DISPLAY_VERSION_RE.sub(" ", s)
+    s = re.sub(r"[_-]+", " ", s)
+    s = _DISPLAY_NOISE_PHRASES_RE.sub(" ", s)
+    raw_toks = [t for t in s.split() if t]
+    if not raw_toks:
+        raw_toks = [t for t in re.sub(r"[_-]+", " ", stem).split() if t]
+    distinctive = [t for t in raw_toks if t.lower() not in _DISPLAY_NOISE_WORDS]
+    kept = distinctive if distinctive else raw_toks
+    merged: list[str] = []
+    i = 0
+    while i < len(kept):
+        if (
+            i + 1 < len(kept)
+            and kept[i].isdigit()
+            and kept[i + 1].isdigit()
+            and len(kept[i]) <= 2
+            and len(kept[i + 1]) <= 2
+        ):
+            merged.append(f"{kept[i]}-{kept[i + 1]}")
+            i += 2
+        else:
+            merged.append(kept[i])
+            i += 1
+    return merged
+
+
+def _format_sheet_display(sheet: str) -> str:
+    cleaned = " ".join(re.sub(r"_+", " ", (sheet or "").strip()).split())
+    if not cleaned:
+        return ""
+    words: list[str] = []
+    all_upper = cleaned.isupper()
+    for w in cleaned.split():
+        if w.islower() or all_upper:
+            words.append(_title_token(w, all_upper_src=all_upper))
+        else:
+            words.append(w)
+    return " ".join(words)
+
+
+def _is_generic_or_redundant_sheet(stem: str, sheet: str) -> bool:
+    s_clean = " ".join((sheet or "").strip().split())
+    if not s_clean:
+        return True
+    if _GENERIC_SHEET_NUM_RE.match(s_clean):
+        return True
+    s_toks = _norm_name(s_clean).split()
+    if not s_toks:
+        return True
+    if all(tok in _GENERIC_SHEET_WORDS for tok in s_toks):
+        return True
+    stem_toks = set(_norm_name(stem).split())
+    return bool(stem_toks) and set(s_toks) <= stem_toks
+
+
+def _surface_stem_tokens(text: str) -> list[str]:
+    s = (text or "").casefold()
+    s = re.sub(r"(?:'|’)s\b", "", s)
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    return [_singular_stem(tok) for tok in s.split() if tok]
+
+
+def _find_question_wording(base_disp: str, question: str) -> str:
+    if not base_disp or not question:
+        return base_disp
+    q_spans = [
+        (m.start(), m.end(), m.group(0))
+        for m in re.finditer(r"[A-Za-z0-9]+(?:[-'’][A-Za-z0-9]+)*", question)
+    ]
+    if not q_spans:
+        return base_disp
+    disp_toks = base_disp.split()
+    disp_norm_toks = _norm_name(base_disp).split()
+    if not disp_norm_toks:
+        return base_disp
+    disp_surface = _surface_stem_tokens(base_disp)
+
+    # 1. Exact full match against a contiguous question span (only when non-trivial diff)
+    max_w = min(len(q_spans), len(disp_norm_toks) + 2)
+    for w in range(max_w, 0, -1):
+        for i in range(len(q_spans) - w + 1):
+            if (
+                q_spans[i][2].casefold() in _STOPWORDS
+                or q_spans[i + w - 1][2].casefold() in _STOPWORDS
+            ):
+                continue
+            raw_span = question[q_spans[i][0] : q_spans[i + w - 1][1]]
+            if _norm_name(raw_span).split() == disp_norm_toks:
+                if _surface_stem_tokens(raw_span) == disp_surface:
+                    continue
+                if raw_span.islower() and raw_span == base_disp.lower():
+                    return base_disp
+                return raw_span
+
+    # 2. Distinctive prefix match (only when question wording differs beyond case/plural/punct)
+    for k in range(len(disp_toks) - 1, 0, -1):
+        prefix_str = " ".join(disp_toks[:k])
+        prefix_norm = _norm_name(prefix_str).split()
+        if not prefix_norm:
+            continue
+        if len(prefix_norm) == 1 and prefix_norm[0] in (
+            _GENERIC_ENTITY_WORDS | _GENERIC_SCHEMA_WORDS | _STOPWORDS
+        ):
+            continue
+        suffix_norm = _norm_name(" ".join(disp_toks[k:])).split()
+        if not all(
+            st in (_GENERIC_ENTITY_WORDS | _GENERIC_SCHEMA_WORDS | _DISPLAY_NOISE_WORDS)
+            for st in suffix_norm
+        ):
+            continue
+        prefix_surface = _surface_stem_tokens(prefix_str)
+        max_pw = min(len(q_spans), len(prefix_norm) + 2)
+        for w in range(max_pw, 0, -1):
+            for i in range(len(q_spans) - w + 1):
+                if (
+                    q_spans[i][2].casefold() in _STOPWORDS
+                    or q_spans[i + w - 1][2].casefold() in _STOPWORDS
+                ):
+                    continue
+                raw_span = question[q_spans[i][0] : q_spans[i + w - 1][1]]
+                if _norm_name(raw_span).split() == prefix_norm:
+                    if _surface_stem_tokens(raw_span) == prefix_surface:
+                        continue
+                    chosen_prefix = (
+                        prefix_str
+                        if (raw_span.islower() and raw_span == prefix_str.lower())
+                        else raw_span
+                    )
+                    return f"{chosen_prefix} {' '.join(disp_toks[k:])}"
+    return base_disp
+
+
+def display_name(file_stem: str, sheet: str = "", question: str = "") -> str:
+    """Turn a file stem and optional sheet into a speakable display name."""
+    stem = _strip_stem(file_stem)
+    if not stem:
+        return _format_sheet_display(sheet)
+    stem_toks = _clean_stem_tokens(stem)
+    all_upper = stem.isupper()
+    stem_disp = " ".join(_title_token(t, all_upper_src=all_upper) for t in stem_toks)
+    if not stem_disp:
+        stem_disp = stem
+
+    keep_sheet = not _is_generic_or_redundant_sheet(stem, sheet)
+    sheet_disp = _format_sheet_display(sheet) if keep_sheet else ""
+    if question:
+        if sheet_disp:
+            full_q = _find_question_wording(f"{stem_disp}, {sheet_disp}", question)
+            if full_q != f"{stem_disp}, {sheet_disp}":
+                return full_q
+        stem_disp = _find_question_wording(stem_disp, question)
+    if sheet_disp:
+        return f"{stem_disp}, {sheet_disp}"
+    return stem_disp
+
+
+def display_names_for(
+    sources: Sequence[tuple[str, str]],
+    question: str = "",
+) -> list[str]:
+    """Resolve distinct display names for ``(file_or_stem, sheet)`` pairs."""
+    base = [display_name(f, s, question=question) for f, s in sources]
+    counts: dict[str, int] = {}
+    for name in base:
+        counts[name] = counts.get(name, 0) + 1
+    if all(c == 1 for c in counts.values()):
+        return base
+
+    by_name: dict[str, list[int]] = {}
+    for idx, name in enumerate(base):
+        if counts[name] > 1:
+            by_name.setdefault(name, []).append(idx)
+
+    out = list(base)
+    for name, idxs in by_name.items():
+        raw_sheets: list[str] = []
+        sheets_useful = True
+        for idx in idxs:
+            f_raw, s_raw = sources[idx]
+            s_clean = " ".join((s_raw or "").strip().split())
+            f_stem = _strip_stem(f_raw)
+            if not s_clean or _norm_name(s_clean) == _norm_name(f_stem):
+                sheets_useful = False
+                break
+            raw_sheets.append(s_clean)
+        if sheets_useful and len(set(raw_sheets)) == len(idxs):
+            for idx, s_clean in zip(idxs, raw_sheets, strict=True):
+                out[idx] = f"{name} ({_format_sheet_display(s_clean)})"
+        else:
+            for pos, idx in enumerate(idxs, start=1):
+                out[idx] = f"{name} ({pos})"
+    return out
+
+
 def _table_label(file_rel: str, sheet: str, table_name: str = "") -> str:
     stem = Path(file_rel).stem.strip() if file_rel else ""
     sheet_clean = (sheet or "").strip()
@@ -1687,6 +2047,18 @@ def _table_label(file_rel: str, sheet: str, table_name: str = "") -> str:
 
 def _result_label(res: PrimitiveResult) -> str:
     return _table_label(res.file, res.sheet, res.table_name)
+
+
+def _result_display_label(res: PrimitiveResult, question: str = "") -> str:
+    if res.primitive == "table_compare_join":
+        ta = res.metrics.get("table_a") if isinstance(res.metrics, Mapping) else None
+        tb = res.metrics.get("table_b") if isinstance(res.metrics, Mapping) else None
+        if isinstance(ta, Mapping) and isinstance(tb, Mapping):
+            da = str(ta.get("display_name") or "").strip()
+            db = str(tb.get("display_name") or "").strip()
+            if da and db:
+                return f"{da} vs {db}"
+    return display_name(res.file or res.table_name, res.sheet, question=question)
 
 
 def _quote_ident(name: str) -> str:
@@ -1797,7 +2169,7 @@ def _pick_threshold_qty_column(qty_cols: Sequence[ColumnInfo]) -> ColumnInfo | N
     scored: list[tuple[int, ColumnInfo]] = []
     for col in qty_cols:
         label = f"{col.column.replace('_', ' ')} {col.original_header}".lower()
-        if _PARTIAL_QTY_RE.search(label):
+        if _PARTIAL_QTY_RE.search(label) or _NON_ON_HAND_QTY_RE.search(label):
             score = 0
         elif _PREFERRED_ON_HAND_QTY_RE.search(label):
             score = 2
@@ -1864,10 +2236,10 @@ def table_rollup(
 
     q_tbl = _quote_ident(entry.table_name)
     sheet_label = entry.sheet or entry.table_name
-    table_label = _table_label(entry.file, sheet_label, entry.table_name)
+    disp_label = display_name(entry.file or entry.table_name, sheet_label, question=question)
     facts: list[Fact] = []
     dropped_facts: list[str] = []
-    metrics: dict[str, Any] = {}
+    metrics: dict[str, Any] = {"display_name": disp_label}
     lim = max(1, int(top_k))
 
     # 1. Total rows
@@ -1878,11 +2250,13 @@ def table_rollup(
     facts.append(
         Fact(
             kind="row_count",
-            text=f"{table_label} has {total_rows} rows",
+            text=f"{disp_label} has {total_rows} rows",
             numbers=(float(total_rows),),
-            entities=(table_label,),
+            entities=(disp_label,),
             relevance=count_rel,
             magnitude=float(total_rows),
+            source_file=entry.file,
+            source_label=disp_label,
         )
     )
 
@@ -2419,6 +2793,149 @@ def _resolve_value_spec(
     )
 
 
+def _is_on_hand_quantity_col(col: ColumnInfo) -> bool:
+    if "quantity" not in col.roles:
+        return False
+    label = f"{col.column.replace('_', ' ')} {col.original_header}"
+    return not (_PARTIAL_QTY_RE.search(label) or _NON_ON_HAND_QTY_RE.search(label))
+
+
+def _effective_gap_role(col: ColumnInfo, matched_role: str) -> str:
+    label = f"{col.column.replace('_', ' ')} {col.original_header}"
+    if matched_role == "price" or "price" in col.roles:
+        return "price"
+    if _EXPLICIT_VALUE_COL_RE.search(label) and not re.search(r"\bunit\b", label, re.I):
+        return "value"
+    if matched_role == "cost" or "cost" in col.roles:
+        return "cost"
+    if _is_on_hand_quantity_col(col):
+        return "quantity"
+    return "other"
+
+
+def _compare_role_priority(eff_role: str, question: str) -> int:
+    q = question or ""
+    has_price = _COMPARE_PRICE_CUE_RE.search(q) is not None
+    has_cost = _COMPARE_COST_CUE_RE.search(q) is not None
+    has_value = _COMPARE_VALUE_CUE_RE.search(q) is not None
+    has_qty = _COMPARE_QTY_CUE_RE.search(q) is not None
+
+    if has_price:
+        order = {"price": 0, "cost": 1, "value": 2, "quantity": 3}
+    elif has_cost:
+        order = {"cost": 0, "price": 1, "value": 2, "quantity": 3}
+    elif has_value:
+        order = {
+            "value": 0,
+            "quantity": 1 if has_qty else 3,
+            "price": 2 if has_qty else 1,
+            "cost": 3 if has_qty else 2,
+        }
+    elif has_qty:
+        order = {"quantity": 0, "price": 1, "cost": 2, "value": 3}
+    else:
+        order = {"price": 0, "cost": 1, "value": 2, "quantity": 3}
+    return order.get(eff_role, 9)
+
+
+def _humanize_column_header(header: str) -> str:
+    raw = re.sub(r"[_\-]+", " ", (header or "").strip())
+    tokens = [t for t in raw.split() if t]
+    if not tokens:
+        return "value"
+    out = [t if (t.isupper() and len(t) <= 4 and t.isalpha()) else t.lower() for t in tokens]
+    return " ".join(out)
+
+
+def _format_compare_gap_text(
+    eff_role: str,
+    col_header: str,
+    disp_a: str,
+    disp_b: str,
+    a_lt_b: int,
+    b_lt_a: int,
+    equal: int,
+    n_shared: int,
+    median_gap: float,
+) -> tuple[str, str]:
+    """Build metric-specific compare_gap sentence and humanized column name."""
+    eq_part = f", with {equal} equal" if equal > 0 else ""
+    med_str = _fmt_num(abs(median_gap))
+    col_disp = _humanize_column_header(col_header)
+
+    if eff_role in ("price", "cost"):
+        if b_lt_a > a_lt_b:
+            win_lbl, win_cnt, lose_lbl, lose_cnt = disp_b, b_lt_a, disp_a, a_lt_b
+        else:
+            win_lbl, win_cnt, lose_lbl, lose_cnt = disp_a, a_lt_b, disp_b, b_lt_a
+        metric_word = "price" if eff_role == "price" else "cost"
+        text = (
+            f"{win_lbl} is cheaper on {win_cnt} of the {n_shared} products "
+            f"both carry, {lose_lbl} on {lose_cnt}{eq_part}; "
+            f"the typical {metric_word} gap is about {med_str}%"
+        )
+        return text, col_disp
+
+    # For non-price/cost roles, va > vb (b_lt_a) means side A holds more / is higher.
+    if a_lt_b > b_lt_a:
+        hi_lbl, hi_cnt, lo_lbl, lo_cnt = disp_b, a_lt_b, disp_a, b_lt_a
+    else:
+        hi_lbl, hi_cnt, lo_lbl, lo_cnt = disp_a, b_lt_a, disp_b, a_lt_b
+
+    if eff_role == "value":
+        text = (
+            f"{hi_lbl} holds more stock value on {hi_cnt} of the {n_shared} shared products, "
+            f"{lo_lbl} on {lo_cnt}{eq_part}; the typical gap is about {med_str}%"
+        )
+    elif eff_role == "quantity":
+        text = (
+            f"{hi_lbl} holds more units on {hi_cnt} of the {n_shared} shared products, "
+            f"{lo_lbl} on {lo_cnt}{eq_part}; the typical gap is about {med_str}%"
+        )
+    else:
+        text = (
+            f"{hi_lbl} is higher on {hi_cnt} of the {n_shared} shared products for {col_disp}, "
+            f"{lo_lbl} on {lo_cnt}{eq_part}; the typical gap is about {med_str}%"
+        )
+    return text, col_disp
+
+
+def _gap_col_overlap_count(
+    ca: ColumnInfo,
+    cb: ColumnInfo,
+    eff_role: str,
+    question: str,
+) -> int:
+    if not question:
+        return 0
+    q_stems = _content_stems(question, exclude=_STOPWORDS)
+    if not q_stems:
+        return 0
+    col_text = (
+        f"{ca.original_header} {ca.column.replace('_', ' ')} "
+        f"{cb.original_header} {cb.column.replace('_', ' ')}"
+    )
+    col_stems_full = _content_stems(col_text, exclude=_STOPWORDS)
+    col_stems = _content_stems(col_text, exclude=_COL_GENERIC_MODIFIERS)
+    if not col_stems:
+        col_stems = col_stems_full
+    hits = set(q_stems & col_stems)
+    if eff_role == "quantity":
+        q_has_qty = (
+            bool(q_stems & _QTY_SYNONYMS)
+            or ("on hand" in _norm_name(question))
+            or (_COMPARE_QTY_CUE_RE.search(question) is not None)
+        )
+        c_has_qty = bool(col_stems_full & _QTY_SYNONYMS) or ("on hand" in _norm_name(col_text))
+        if q_has_qty and c_has_qty:
+            hits.add("quantity")
+    elif eff_role == "value" and _COMPARE_VALUE_CUE_RE.search(question) is not None:
+        hits.add("value")
+    if hits:
+        hits |= q_stems & col_stems_full
+    return len(hits)
+
+
 def _match_comparison_columns(
     db: Path | str,
     entry_a: TableEntry,
@@ -2445,6 +2962,9 @@ def _match_comparison_columns(
     for role in ("price", "cost", "quantity"):
         ra = [c for c in nums_a if role in c.roles and c.column not in used_a]
         rb = [c for c in nums_b if role in c.roles and c.column not in used_b]
+        if role == "quantity":
+            ra = [c for c in ra if _is_on_hand_quantity_col(c)]
+            rb = [c for c in rb if _is_on_hand_quantity_col(c)]
         if not ra or not rb:
             continue
         if role == "quantity" and (len(ra) > 1 or len(rb) > 1):
@@ -2485,7 +3005,7 @@ def _match_comparison_columns(
             None,
         )
         if cb is not None:
-            role = next((r for r in ca.roles if r in ("price", "cost", "quantity")), "value")
+            role = _effective_gap_role(ca, "")
             pairs.append((ca, cb, role))
             used_a.add(ca.column)
             used_b.add(cb.column)
@@ -2720,6 +3240,13 @@ def table_compare_join(
     sheet_b = entry_b.sheet or entry_b.table_name
     label_a = _table_label(entry_a.file, sheet_a, entry_a.table_name)
     label_b = _table_label(entry_b.file, sheet_b, entry_b.table_name)
+    disp_a, disp_b = display_names_for(
+        [
+            (entry_a.file or entry_a.table_name, sheet_a),
+            (entry_b.file or entry_b.table_name, sheet_b),
+        ],
+        question=question,
+    )
     both_files = tuple(dict.fromkeys(f for f in (entry_a.file, entry_b.file) if f))
 
     q_tokens = _domain_tokens(question)
@@ -2745,7 +3272,7 @@ def table_compare_join(
     facts: list[Fact] = []
     dropped_facts: list[str] = [*roll_a.dropped_facts, *roll_b.dropped_facts]
 
-    def _append_side_facts(roll: PrimitiveResult, entry: TableEntry, label: str) -> None:
+    def _append_side_facts(roll: PrimitiveResult, entry: TableEntry, disp: str) -> None:
         for f in roll.facts:
             if f.kind == "group_rollup" and not want_cat:
                 continue
@@ -2759,13 +3286,27 @@ def table_compare_join(
                     magnitude=f.magnitude,
                     role=f.role,
                     source_file=entry.file,
-                    source_label=label,
+                    source_label=disp,
                     covered_files=(entry.file,) if entry.file else (),
                 )
             )
 
-    _append_side_facts(roll_a, entry_a, label_a)
-    _append_side_facts(roll_b, entry_b, label_b)
+    _append_side_facts(roll_a, entry_a, disp_a)
+    _append_side_facts(roll_b, entry_b, disp_b)
+
+    facts.append(
+        Fact(
+            kind="compare_sizes",
+            text=f"{disp_a} lists {roll_a.row_count} items, {disp_b} {roll_b.row_count}",
+            numbers=(float(roll_a.row_count), float(roll_b.row_count)),
+            entities=(disp_a, disp_b),
+            relevance=3.6,
+            magnitude=float(roll_a.row_count + roll_b.row_count),
+            role="compare",
+            source_label=f"{disp_a} vs {disp_b}",
+            covered_files=both_files,
+        )
+    )
 
     metrics: dict[str, Any] = {
         "table_a": {
@@ -2773,6 +3314,7 @@ def table_compare_join(
             "file": entry_a.file,
             "sheet": sheet_a,
             "label": label_a,
+            "display_name": disp_a,
             "row_count": roll_a.row_count,
         },
         "table_b": {
@@ -2780,15 +3322,17 @@ def table_compare_join(
             "file": entry_b.file,
             "sheet": sheet_b,
             "label": label_b,
+            "display_name": disp_b,
             "row_count": roll_b.row_count,
         },
     }
 
     key_pair = _discover_join_key(db, entry_a, entry_b)
     if key_pair is None:
-        for side_key, entry, label, val_spec in (
-            ("table_a", entry_a, label_a, val_spec_a),
-            ("table_b", entry_b, label_b, val_spec_b),
+        side_totals: list[tuple[str, str, float]] = []
+        for side_key, entry, disp, val_spec in (
+            ("table_a", entry_a, disp_a, val_spec_a),
+            ("table_b", entry_b, disp_b, val_spec_b),
         ):
             if val_spec is None:
                 continue
@@ -2804,18 +3348,40 @@ def table_compare_join(
             _, v_rows = _run_sql(db, sql_v)
             tot_v = float(v_rows[0][0] or 0.0) if v_rows else 0.0
             metrics[side_key]["total_value"] = tot_v
+            side_totals.append((entry.file, disp, tot_v))
+        if len(side_totals) == 2:
+            tot_a_v = side_totals[0][2]
+            tot_b_v = side_totals[1][2]
             facts.append(
                 Fact(
                     kind="side_total_value",
-                    text=f"{label} total value: {_fmt_num(tot_v)}",
+                    text=(
+                        f"{disp_a} holds about {_fmt_num(tot_a_v)} in stock value "
+                        f"against {disp_b}'s {_fmt_num(tot_b_v)}"
+                    ),
+                    numbers=(tot_a_v, tot_b_v),
+                    entities=(disp_a, disp_b),
+                    relevance=2.2,
+                    magnitude=max(abs(tot_a_v), abs(tot_b_v)),
+                    role="cost",
+                    source_label=f"{disp_a} vs {disp_b}",
+                    covered_files=both_files,
+                )
+            )
+        elif len(side_totals) == 1:
+            f_path, disp_s, tot_v = side_totals[0]
+            facts.append(
+                Fact(
+                    kind="side_total_value",
+                    text=f"{disp_s} holds about {_fmt_num(tot_v)} in stock value",
                     numbers=(tot_v,),
-                    entities=(label,),
+                    entities=(disp_s,),
                     relevance=2.1,
                     magnitude=abs(tot_v),
                     role="cost",
-                    source_file=entry.file,
-                    source_label=label,
-                    covered_files=(entry.file,) if entry.file else (),
+                    source_file=f_path,
+                    source_label=disp_s,
+                    covered_files=(f_path,) if f_path else (),
                 )
             )
         metrics["key_discovery"] = {"found": False}
@@ -2869,36 +3435,57 @@ def table_compare_join(
     side_b = _fetch_compare_side(db, entry_b, key_b, cols_b_fetch, date_b, val_spec_b)
 
     if val_spec_a is not None:
+        metrics["table_a"]["total_value"] = float(side_a["total_value"])
+    if val_spec_b is not None:
+        metrics["table_b"]["total_value"] = float(side_b["total_value"])
+    if val_spec_a is not None and val_spec_b is not None:
         tot_a = float(side_a["total_value"])
-        metrics["table_a"]["total_value"] = tot_a
+        tot_b = float(side_b["total_value"])
         facts.append(
             Fact(
                 kind="side_total_value",
-                text=f"{label_a} total value: {_fmt_num(tot_a)}",
+                text=(
+                    f"{disp_a} holds about {_fmt_num(tot_a)} in stock value "
+                    f"against {disp_b}'s {_fmt_num(tot_b)}"
+                ),
+                numbers=(tot_a, tot_b),
+                entities=(disp_a, disp_b),
+                relevance=2.2,
+                magnitude=max(abs(tot_a), abs(tot_b)),
+                role="cost",
+                source_label=f"{disp_a} vs {disp_b}",
+                covered_files=both_files,
+            )
+        )
+    elif val_spec_a is not None:
+        tot_a = float(side_a["total_value"])
+        facts.append(
+            Fact(
+                kind="side_total_value",
+                text=f"{disp_a} holds about {_fmt_num(tot_a)} in stock value",
                 numbers=(tot_a,),
-                entities=(label_a,),
+                entities=(disp_a,),
                 relevance=2.1,
                 magnitude=abs(tot_a),
                 role="cost",
                 source_file=entry_a.file,
-                source_label=label_a,
+                source_label=disp_a,
                 covered_files=(entry_a.file,) if entry_a.file else (),
             )
         )
-    if val_spec_b is not None:
+    elif val_spec_b is not None:
         tot_b = float(side_b["total_value"])
-        metrics["table_b"]["total_value"] = tot_b
         facts.append(
             Fact(
                 kind="side_total_value",
-                text=f"{label_b} total value: {_fmt_num(tot_b)}",
+                text=f"{disp_b} holds about {_fmt_num(tot_b)} in stock value",
                 numbers=(tot_b,),
-                entities=(label_b,),
+                entities=(disp_b,),
                 relevance=2.1,
                 magnitude=abs(tot_b),
                 role="cost",
                 source_file=entry_b.file,
-                source_label=label_b,
+                source_label=disp_b,
                 covered_files=(entry_b.file,) if entry_b.file else (),
             )
         )
@@ -2918,19 +3505,31 @@ def table_compare_join(
         "exclusive_b": exclusive_b,
         "comparisons": {},
     }
+    if exclusive_a > 0 and exclusive_b > 0:
+        antijoin_text = (
+            f"{disp_a} carries {exclusive_a} products {disp_b} does not, "
+            f"and {disp_b} carries {exclusive_b} {disp_a} does not ({shared_count} shared)"
+        )
+    elif exclusive_a > 0:
+        antijoin_text = (
+            f"{disp_a} carries {exclusive_a} products {disp_b} does not ({shared_count} shared)"
+        )
+    elif exclusive_b > 0:
+        antijoin_text = (
+            f"{disp_b} carries {exclusive_b} products {disp_a} does not ({shared_count} shared)"
+        )
+    else:
+        antijoin_text = f"{disp_a} and {disp_b} share {shared_count} products with none exclusive"
     facts.append(
         Fact(
             kind="compare_counts",
-            text=(
-                f"{label_a} vs {label_b}: {shared_count} shared {key_a.original_header} "
-                f"({exclusive_a} exclusive to {label_a}, {exclusive_b} to {label_b})"
-            ),
+            text=antijoin_text,
             numbers=(float(shared_count), float(exclusive_a), float(exclusive_b)),
-            entities=(label_a, label_b, key_a.original_header),
+            entities=(disp_a, disp_b, key_a.original_header),
             relevance=3.2,
             magnitude=float(shared_count),
             role="compare",
-            source_label=f"{label_a} vs {label_b}",
+            source_label=f"{disp_a} vs {disp_b}",
             covered_files=both_files,
         )
     )
@@ -2945,7 +3544,7 @@ def table_compare_join(
             join_metrics["exclusive_value_a"] = excl_val_a
             join_metrics["exclusive_value_share_a_pct"] = share_a
             share_parts.append(
-                f"{label_a} {_fmt_num(excl_val_a)} ({_fmt_num(share_a)}% of {_fmt_num(tot_a)})"
+                f"{disp_a} {_fmt_num(excl_val_a)} ({_fmt_num(share_a)}% of {_fmt_num(tot_a)})"
             )
             share_nums.extend([excl_val_a, share_a, tot_a])
         if val_spec_b is not None:
@@ -2955,24 +3554,24 @@ def table_compare_join(
             join_metrics["exclusive_value_b"] = excl_val_b
             join_metrics["exclusive_value_share_b_pct"] = share_b
             share_parts.append(
-                f"{label_b} {_fmt_num(excl_val_b)} ({_fmt_num(share_b)}% of {_fmt_num(tot_b)})"
+                f"{disp_b} {_fmt_num(excl_val_b)} ({_fmt_num(share_b)}% of {_fmt_num(tot_b)})"
             )
             share_nums.extend([excl_val_b, share_b, tot_b])
         facts.append(
             Fact(
                 kind="compare_antijoin_share",
-                text=f"Exclusive value share ({label_a} vs {label_b}): {'; '.join(share_parts)}",
+                text=f"Exclusive value share ({disp_a} vs {disp_b}): {'; '.join(share_parts)}",
                 numbers=tuple(share_nums),
-                entities=(label_a, label_b),
+                entities=(disp_a, disp_b),
                 relevance=2.4,
                 magnitude=max(share_nums, default=0.0),
                 role="compare",
-                source_label=f"{label_a} vs {label_b}",
+                source_label=f"{disp_a} vs {disp_b}",
                 covered_files=both_files,
             )
         )
 
-    primary_comp: tuple[ColumnInfo, ColumnInfo, str, list[tuple[float, float]]] | None = None
+    comp_records: list[dict[str, Any]] = []
     for idx, (ca, cb, role) in enumerate(comp_pairs):
         a_lt_b = 0
         b_lt_a = 0
@@ -3010,9 +3609,6 @@ def table_compare_join(
 
         if not raw_pairs:
             continue
-        if primary_comp is None:
-            primary_comp = (ca, cb, role, raw_pairs)
-            join_metrics["primary_column"] = ca.column
 
         mean_gap = sum(gaps) / len(gaps) if gaps else 0.0
         median_gap = statistics.median(gaps) if gaps else 0.0
@@ -3039,30 +3635,126 @@ def table_compare_join(
         }
         join_metrics["comparisons"][ca.column] = comp_entry
 
-        rel_gap = 3.5 if idx == 0 else 2.2
+        eff_role_a = _effective_gap_role(ca, role)
+        eff_role_b = _effective_gap_role(cb, role)
+        eff_role = (
+            eff_role_a
+            if eff_role_a == eff_role_b
+            else (eff_role_a if eff_role_a in ("price", "value", "cost") else "other")
+        )
+        overlap = _gap_col_overlap_count(ca, cb, eff_role, question)
+        comp_records.append(
+            {
+                "idx": idx,
+                "ca": ca,
+                "cb": cb,
+                "role": role,
+                "eff_role": eff_role,
+                "overlap": overlap,
+                "max_abs_diff": float(top_gaps[0]["abs_diff"]) if top_gaps else 0.0,
+                "raw_pairs": raw_pairs,
+                "a_lt_b": a_lt_b,
+                "b_lt_a": b_lt_a,
+                "equal": equal,
+                "mean_gap": mean_gap,
+                "median_gap": median_gap,
+                "min_gap": min_gap,
+                "max_gap": max_gap,
+                "top_gaps": top_gaps,
+            }
+        )
+
+    eligible_comps = [
+        c for c in comp_records if c["eff_role"] in ("price", "cost", "value", "quantity")
+    ]
+    overlapping_comps = [c for c in eligible_comps if c["overlap"] > 0]
+    if overlapping_comps:
+        selected_gap_comps = sorted(
+            overlapping_comps,
+            key=lambda c: (
+                _compare_role_priority(str(c["eff_role"]), question),
+                -int(c["overlap"]),
+                -float(c["max_abs_diff"]),
+                int(c["idx"]),
+            ),
+        )[:3]
+    else:
+        fallback_comps = [c for c in eligible_comps if c["eff_role"] in ("price", "value")]
+        if not fallback_comps:
+            fallback_comps = [c for c in eligible_comps if c["eff_role"] in ("cost", "quantity")]
+        selected_gap_comps = sorted(
+            fallback_comps,
+            key=lambda c: (
+                _compare_role_priority(str(c["eff_role"]), question),
+                -float(c["max_abs_diff"]),
+                int(c["idx"]),
+            ),
+        )[:3]
+
+    primary_comp: tuple[ColumnInfo, ColumnInfo, str, list[tuple[float, float]]] | None = None
+    fallback_rec = comp_records[0] if comp_records else None
+    primary_rec = next(
+        (c for c in selected_gap_comps if c["eff_role"] in ("price", "cost", "value")),
+        selected_gap_comps[0] if selected_gap_comps else fallback_rec,
+    )
+    if primary_rec is not None:
+        primary_comp = (
+            primary_rec["ca"],
+            primary_rec["cb"],
+            str(primary_rec["eff_role"]),
+            primary_rec["raw_pairs"],
+        )
+        join_metrics["primary_column"] = primary_rec["ca"].column
+
+    for rank_idx, rec in enumerate(selected_gap_comps):
+        ca = rec["ca"]
+        cb = rec["cb"]
+        eff_role = str(rec["eff_role"])
+        raw_pairs = rec["raw_pairs"]
+        a_lt_b = int(rec["a_lt_b"])
+        b_lt_a = int(rec["b_lt_a"])
+        equal = int(rec["equal"])
+        mean_gap = float(rec["mean_gap"])
+        median_gap = float(rec["median_gap"])
+        min_gap = float(rec["min_gap"])
+        max_gap = float(rec["max_gap"])
+        top_gaps = rec["top_gaps"]
+
+        gap_text, col_disp = _format_compare_gap_text(
+            eff_role,
+            ca.original_header or ca.column,
+            disp_a,
+            disp_b,
+            a_lt_b,
+            b_lt_a,
+            equal,
+            len(raw_pairs),
+            median_gap,
+        )
+        gap_entities = [disp_a, disp_b, ca.original_header, cb.original_header]
+        if col_disp and col_disp not in gap_entities:
+            gap_entities.append(col_disp)
+
+        rel_gap = 3.5 if rank_idx == 0 else 2.4
         facts.append(
             Fact(
                 kind="compare_gap",
-                text=(
-                    f"{label_a} vs {label_b} {ca.original_header}: "
-                    f"a<b {a_lt_b}, b<a {b_lt_a}, equal {equal}; "
-                    f"mean gap {_fmt_num(mean_gap)}%, median {_fmt_num(median_gap)}% "
-                    f"(min {_fmt_num(min_gap)}%, max {_fmt_num(max_gap)}%)"
-                ),
+                text=gap_text,
                 numbers=(
                     float(a_lt_b),
                     float(b_lt_a),
                     float(equal),
+                    float(len(raw_pairs)),
                     mean_gap,
                     median_gap,
                     min_gap,
                     max_gap,
                 ),
-                entities=(label_a, label_b, ca.original_header, cb.original_header),
+                entities=tuple(gap_entities),
                 relevance=rel_gap,
                 magnitude=float(len(raw_pairs)),
-                role=role,
-                source_label=f"{label_a} vs {label_b}",
+                role=eff_role,
+                source_label=f"{disp_a} vs {disp_b}",
                 covered_files=both_files,
             )
         )
@@ -3077,14 +3769,14 @@ def table_compare_join(
             facts.append(
                 Fact(
                     kind="compare_top_gaps",
-                    text=f"Largest {ca.original_header} gaps ({label_a} vs {label_b}): "
+                    text=f"Largest {ca.original_header} gaps ({disp_a} vs {disp_b}): "
                     + ", ".join(top_parts),
                     numbers=tuple(top_nums),
-                    entities=tuple([label_a, label_b, ca.original_header, *top_ents]),
-                    relevance=2.3 if idx == 0 else 1.6,
+                    entities=tuple([disp_a, disp_b, ca.original_header, *top_ents]),
+                    relevance=2.3 if rank_idx == 0 else 1.6,
                     magnitude=float(top_gaps[0]["abs_diff"]),
-                    role=role,
-                    source_label=f"{label_a} vs {label_b}",
+                    role=eff_role,
+                    source_label=f"{disp_a} vs {disp_b}",
                     covered_files=both_files,
                 )
             )
@@ -3102,12 +3794,12 @@ def table_compare_join(
                 side_a["display_names"].get(k_norm) or side_b["display_names"].get(k_norm) or k_norm
             )
             lookup_nums: list[float] = []
-            lookup_ents: list[str] = [disp, label_a, label_b]
+            lookup_ents: list[str] = [disp, disp_a, disp_b]
             sum_a, info_a, nums_a_l, ents_a_l = _lookup_side_summary(
-                k_norm, in_a, side_a, label_a, qty_a, price_a, date_a
+                k_norm, in_a, side_a, disp_a, qty_a, price_a, date_a
             )
             sum_b, info_b, nums_b_l, ents_b_l = _lookup_side_summary(
-                k_norm, in_b, side_b, label_b, qty_b, price_b, date_b
+                k_norm, in_b, side_b, disp_b, qty_b, price_b, date_b
             )
             lookup_nums.extend(nums_a_l)
             lookup_nums.extend(nums_b_l)
@@ -3131,7 +3823,7 @@ def table_compare_join(
                     relevance=4.0,
                     magnitude=max((abs(x) for x in lookup_nums), default=1.0),
                     role="compare",
-                    source_label=f"{label_a} vs {label_b}",
+                    source_label=f"{disp_a} vs {disp_b}",
                     covered_files=both_files,
                 )
             )
@@ -3160,8 +3852,8 @@ def table_compare_join(
             Fact(
                 kind="compare_sensitivity",
                 text=(
-                    f"Sensitivity ({sign}{_fmt_num(shift_pct)}% on {label_a} "
-                    f"vs +{_fmt_num(cap_pct)}% cap on {label_b}): "
+                    f"With {sign}{_fmt_num(shift_pct)}% on {disp_a} "
+                    f"vs +{_fmt_num(cap_pct)}% cap on {disp_b}, "
                     f"{exceed_cnt} of {len(raw_pairs)} shared items exceed cap"
                 ),
                 numbers=(
@@ -3171,11 +3863,11 @@ def table_compare_join(
                     float(len(raw_pairs)),
                     float(base_exceed),
                 ),
-                entities=(label_a, label_b, ca.original_header),
+                entities=(disp_a, disp_b, ca.original_header),
                 relevance=3.8,
                 magnitude=float(exceed_cnt),
                 role="compare",
-                source_label=f"{label_a} vs {label_b}",
+                source_label=f"{disp_a} vs {disp_b}",
                 covered_files=both_files,
             )
         )
@@ -3288,7 +3980,7 @@ def _fact_matches_question(
         cue_hit = True
     elif fact.kind == "compare_sensitivity":
         cue_hit = _parse_sensitivity_cues(q) is not None
-    elif fact.kind in ("compare_counts", "compare_gap"):
+    elif fact.kind in ("compare_sizes", "compare_counts", "compare_gap"):
         cue_hit = (route_class == "compare") or (_COMPARE_CUE_RE.search(q) is not None)
     elif fact.kind == "compare_antijoin_share":
         cue_hit = (
@@ -3340,6 +4032,7 @@ def _fact_matches_question(
     if fact.kind in (
         "entity_lookup",
         "compare_sensitivity",
+        "compare_sizes",
         "compare_gap",
         "compare_counts",
         "compare_antijoin_share",
@@ -3371,8 +4064,54 @@ def _plan_priority(fact: Fact) -> int:
     return 0
 
 
-def _fact_label(res: PrimitiveResult, fact: Fact) -> str:
-    return fact.source_label or _result_label(res)
+def _fact_label(
+    res: PrimitiveResult,
+    fact: Fact,
+    *,
+    display_labels: Mapping[int, str] | None = None,
+    question: str = "",
+) -> str:
+    if fact.source_label:
+        return fact.source_label
+    if display_labels is not None and id(res) in display_labels:
+        return display_labels[id(res)]
+    return _result_display_label(res, question=question)
+
+
+def _compute_render_labels(
+    primitive_results: Sequence[PrimitiveResult],
+    question: str = "",
+) -> tuple[dict[int, str], dict[int, str]]:
+    """Return ``(headline_labels_by_id, section_labels_by_id)``."""
+    non_cmp = [r for r in primitive_results if r.primitive != "table_compare_join"]
+    cmp_res = [r for r in primitive_results if r.primitive == "table_compare_join"]
+    headline_labels: dict[int, str] = {}
+    if non_cmp:
+        resolved = display_names_for(
+            [(r.file or r.table_name, r.sheet) for r in non_cmp],
+            question=question,
+        )
+        for r, name in zip(non_cmp, resolved, strict=True):
+            headline_labels[id(r)] = name
+    for r in cmp_res:
+        headline_labels[id(r)] = _result_display_label(r, question=question)
+
+    sheets_by_file: dict[str, set[str]] = {}
+    for r in primitive_results:
+        if r.file:
+            sheets_by_file.setdefault(r.file, set()).add(r.sheet)
+
+    section_labels: dict[int, str] = {}
+    for r in primitive_results:
+        if (
+            r.file
+            and len(sheets_by_file.get(r.file, set())) > 1
+            and r.primitive != "table_compare_join"
+        ):
+            section_labels[id(r)] = _result_label(r)
+        else:
+            section_labels[id(r)] = headline_labels[id(r)]
+    return headline_labels, section_labels
 
 
 def _fact_file_key(res: PrimitiveResult, fact: Fact) -> str:
@@ -3459,6 +4198,8 @@ def _compact_fact_clause(clause: str, max_list_items: int) -> str:
 def _deduplicate_headline_pairs(
     ranked: Sequence[tuple[PrimitiveResult, Fact]],
     question: str = "",
+    *,
+    display_labels: Mapping[int, str] | None = None,
 ) -> list[tuple[PrimitiveResult, Fact]]:
     """Merge identical facts across sheets of one file, keeping the best sheet match."""
     kept: list[
@@ -3477,15 +4218,18 @@ def _deduplicate_headline_pairs(
             kept.append((res, fact, (0, 0, 0), "", "", (), ()))
             continue
         file_key = _fact_file_key(res, fact)
-        label = _fact_label(res, fact)
+        label = _fact_label(res, fact, display_labels=display_labels, question=question)
+        raw_label = _result_label(res)
         body = fact.text.strip()
-        if body.startswith(label):
-            body = body[len(label) :].lstrip(" :,-")
+        for pfx in (label, raw_label):
+            if pfx and body.startswith(pfx):
+                body = body[len(pfx) :].lstrip(" :,-")
+                break
         norm_body = _norm_name(body)
         sig_nums = tuple(round(n, 6) for n in fact.numbers)
-        label_norm = _norm_name(label)
+        label_norms = {_norm_name(label), _norm_name(raw_label)}
         sig_ents = tuple(
-            sorted(_norm_name(e) for e in fact.entities if e and _norm_name(e) != label_norm)
+            sorted(_norm_name(e) for e in fact.entities if e and _norm_name(e) not in label_norms)
         )
         sh_score = _sheet_match_score(res.sheet, question)
         dup_idx: int | None = None
@@ -3509,8 +4253,10 @@ def _deduplicate_headline_pairs(
 def _pick_headline_pairs(
     ranked: Sequence[tuple[PrimitiveResult, Fact]],
     question: str = "",
+    *,
+    display_labels: Mapping[int, str] | None = None,
 ) -> list[tuple[PrimitiveResult, Fact]]:
-    deduped = _deduplicate_headline_pairs(ranked, question)
+    deduped = _deduplicate_headline_pairs(ranked, question, display_labels=display_labels)
     if not deduped:
         return []
     in_scope_files: list[str] = []
@@ -3540,17 +4286,94 @@ def _pick_headline_pairs(
     return chosen
 
 
+def _build_compare_headline(
+    ranked: Sequence[tuple[PrimitiveResult, Fact]],
+    budget_words: int,
+    question: str = "",
+) -> str:
+    sizes_pair = next(((r, f) for r, f in ranked if f.kind == "compare_sizes"), None)
+    others = [(r, f) for r, f in ranked if f.kind != "compare_sizes"]
+    ordered: list[tuple[PrimitiveResult, Fact]] = []
+    if sizes_pair is not None:
+        ordered.append(sizes_pair)
+    # Prioritize primary compare_gap (price/cost unless cued) + at most one secondary compare_gap
+    entity_pairs = [(r, f) for r, f in others if f.kind == "entity_lookup"]
+    gap_pairs = [(r, f) for r, f in others if f.kind == "compare_gap"]
+    sens_pairs = [(r, f) for r, f in others if f.kind == "compare_sensitivity"]
+    rest_pairs = [
+        (r, f)
+        for r, f in others
+        if f.kind not in ("entity_lookup", "compare_gap", "compare_sensitivity")
+    ]
+    selected_gaps: list[tuple[PrimitiveResult, Fact]] = []
+    if gap_pairs:
+        q_stems = _content_stems(question or "", exclude=_STOPWORDS)
+
+        def _col_overlap(fact: Fact) -> int:
+            col_stems = _content_stems(" ".join(fact.entities[2:]), exclude=_STOPWORDS)
+            return len(q_stems & col_stems)
+
+        ordered_gaps = sorted(
+            gap_pairs,
+            key=lambda rf: (
+                _compare_role_priority(rf[1].role, question),
+                -_col_overlap(rf[1]),
+                -float(rf[1].relevance),
+            ),
+        )
+        selected_gaps.append(ordered_gaps[0])
+        if len(ordered_gaps) > 1:
+            sec_prio = {"value": 0, "quantity": 1, "price": 2, "cost": 3}
+            best_sec = min(
+                ordered_gaps[1:],
+                key=lambda rf: (
+                    -_col_overlap(rf[1]),
+                    sec_prio.get(rf[1].role, 9),
+                    -float(rf[1].relevance),
+                ),
+            )
+            selected_gaps.append(best_sec)
+
+    ordered.extend([*entity_pairs, *selected_gaps, *sens_pairs, *rest_pairs])
+
+    sentences: list[str] = []
+    for _res, fact in ordered:
+        sent = fact.text.strip().rstrip(".")
+        if not sent:
+            continue
+        sent += "."
+        cand = " ".join([*sentences, sent])
+        if len(cand.split()) <= budget_words:
+            sentences.append(sent)
+        elif not sentences:
+            return _truncate_words(cand, budget_words)
+        elif fact.kind == "compare_gap" and len(sentences) == 1 and sizes_pair is not None:
+            # Ensure primary gap line is not skipped just because an earlier sentence ran long
+            continue
+    return " ".join(sentences)
+
+
 def _build_headline_from_facts(
     ranked: Sequence[tuple[PrimitiveResult, Fact]],
     budget_words: int = 45,
     *,
     question: str = "",
+    display_labels: Mapping[int, str] | None = None,
+    route_class: str | None = None,
 ) -> str:
     if not ranked:
         return ""
-    selected = _pick_headline_pairs(ranked, question=question)
+    is_compare = route_class == "compare" or any(
+        f.kind in ("compare_sizes", "compare_gap", "compare_counts") for _, f in ranked
+    )
+    if is_compare:
+        cmp_headline = _build_compare_headline(ranked, budget_words, question=question)
+        if cmp_headline:
+            return cmp_headline
+
+    selected = _pick_headline_pairs(ranked, question=question, display_labels=display_labels)
     lead_res, lead_fact = selected[0]
-    lead_label = _fact_label(lead_res, lead_fact)
+    lead_label = _fact_label(lead_res, lead_fact, display_labels=display_labels, question=question)
     lead_clause = lead_fact.text.strip().rstrip(".")
     multi_file_lead = len(lead_fact.covered_files) > 1 or lead_clause.startswith(lead_label)
     prefix = "From your files, " if multi_file_lead else f"From your files, in {lead_label}: "
@@ -3570,7 +4393,7 @@ def _build_headline_from_facts(
             seen_req_files.update(fact.covered_files)
         else:
             fk = _fact_file_key(res, fact)
-            lbl = _fact_label(res, fact)
+            lbl = _fact_label(res, fact, display_labels=display_labels, question=question)
             if fk not in seen_req_files:
                 seen_req_files.add(fk)
                 if lbl not in required_labels:
@@ -3592,7 +4415,7 @@ def _build_headline_from_facts(
                 "compare_top_gaps",
             ):
                 clause = _compact_fact_clause(clause, list_cap)
-            res_label = _fact_label(res, fact)
+            res_label = _fact_label(res, fact, display_labels=display_labels, question=question)
             need_label = (
                 len(fact.covered_files) <= 1
                 and res_label != lead_label
@@ -3643,9 +4466,34 @@ def render(
     if not primitive_results:
         return Rendered(headline="", sections=(), sources=())
 
+    headline_labels, section_labels = _compute_render_labels(primitive_results, question=question)
     ranked = _rank_facts(primitive_results, question, route_class=route_class)
-    headline = _build_headline_from_facts(ranked, budget_words=budget_words, question=question)
-    sections = tuple(f"- {_fact_label(res, fact)}: {fact.text}" for res, fact in ranked)
+    headline = _build_headline_from_facts(
+        ranked,
+        budget_words=budget_words,
+        question=question,
+        display_labels=headline_labels,
+        route_class=route_class,
+    )
+    sections_list: list[str] = []
+    for res, fact in ranked:
+        if fact.kind in (
+            "compare_sizes",
+            "compare_counts",
+            "compare_gap",
+            "compare_top_gaps",
+            "compare_antijoin_share",
+            "compare_sensitivity",
+            "entity_lookup",
+        ) or (fact.kind == "side_total_value" and len(fact.covered_files) > 1):
+            sections_list.append(f"- {fact.text}")
+        else:
+            sec_lbl = _fact_label(res, fact, display_labels=section_labels, question=question)
+            if fact.text.startswith(sec_lbl):
+                sections_list.append(f"- {fact.text}")
+            else:
+                sections_list.append(f"- {sec_lbl}: {fact.text}")
+    sections = tuple(sections_list)
     sources = tuple(
         dict.fromkeys(
             f
@@ -3675,6 +4523,31 @@ def _extract_dates_and_numbers(text: str) -> tuple[list[str], list[float]]:
         with contextlib.suppress(ValueError):
             nums.append(float(raw.replace(",", "")))
     return dates, nums
+
+
+def _extract_numbers_with_deriv_context(text: str) -> list[tuple[float, bool, bool]]:
+    stripped = _ISO_DATE_RE.sub(" ", text or "")
+    stripped = _HYPHEN_CODE_RE.sub(" ", stripped)
+    stripped = _CODE_ENTITY_RE.sub(" ", stripped)
+    out: list[tuple[float, bool, bool]] = []
+    for m in _NUMBER_RE.finditer(stripped):
+        with contextlib.suppress(ValueError):
+            raw = m.group(0)
+            val = float(raw.replace(",", ""))
+            after_tail = stripped[m.end() :]
+            after = after_tail[:2].lstrip()
+            has_pct_sign = after.startswith("%")
+            win = stripped[max(0, m.start() - 24) : min(len(stripped), m.end() + 24)]
+            win_words = {w.lower() for w in re.findall(r"[A-Za-z]+", win)}
+            in_ctx = has_pct_sign or bool(win_words & _DERIV_CONTEXT_WORDS)
+            is_plain_int = "." not in raw and not raw.startswith("-") and not has_pct_sign
+            require_exact_int = is_plain_int and (
+                _EXACT_COUNT_OF_RE.match(after_tail) is not None
+                or _EXACT_COUNT_ON_RE.search(stripped[: m.start()]) is not None
+                or _EXACT_COUNT_UNIT_RE.match(after_tail) is not None
+            )
+            out.append((val, in_ctx and not require_exact_int, require_exact_int))
+    return out
 
 
 def _collect_numbers_recursive(obj: Any, out: list[float]) -> None:
@@ -3726,6 +4599,7 @@ def _matches_with_tolerance(val: float, ref: float) -> bool:
 class _ResTracePool:
     deriv_pairs: tuple[tuple[float, float, tuple[float, ...]], ...]
     fact_entries: tuple[tuple[frozenset[str], tuple[float, ...]], ...]
+    add_diff_entries: tuple[tuple[frozenset[str], tuple[float, ...]], ...]
 
 
 def _pair_derivations(a: float, b: float) -> tuple[float, ...]:
@@ -3742,6 +4616,8 @@ def _build_res_trace_pool(
     allowed_dates: set[str],
     allowed_strings: list[str],
     global_direct_nums: list[float],
+    *,
+    question: str = "",
 ) -> _ResTracePool:
     res_direct: list[float] = []
     deriv_base: list[float] = []
@@ -3753,14 +4629,17 @@ def _build_res_trace_pool(
             deriv_base.append(val)
 
     fact_entries: list[tuple[frozenset[str], tuple[float, ...]]] = []
+    add_diff_entries: list[tuple[frozenset[str], tuple[float, ...]]] = []
     for fact in res.facts:
         f_dates, f_text_nums = _extract_dates_and_numbers(fact.text)
         allowed_dates.update(f_dates)
         explicit_nums = [float(n) for n in fact.numbers if math.isfinite(n)]
         f_nums_all = list(explicit_nums)
         for tn in f_text_nums:
-            f_nums_all.append(tn)
-        res_direct.extend(f_nums_all)
+            if not any(abs(tn - en) <= 0.005 for en in explicit_nums):
+                f_nums_all.append(tn)
+        res_direct.extend(explicit_nums)
+        res_direct.extend(f_text_nums)
         for n in explicit_nums:
             _add_deriv(n)
         for tn in f_text_nums:
@@ -3768,12 +4647,46 @@ def _build_res_trace_pool(
                 _add_deriv(tn)
         f_stems = frozenset(_content_stems(fact.text, exclude=_STOPWORDS))
         fact_entries.append((f_stems, tuple(f_nums_all)))
+        # Never mix compare percentages with counts in 1-step add/diff tracing (e.g. 100% - 1 = 99)
+        if fact.kind == "compare_sensitivity":
+            sens_counts = tuple(float(n) for n in fact.numbers[2:] if math.isfinite(n))
+            if sens_counts:
+                add_diff_entries.append((f_stems, sens_counts))
+        elif fact.kind not in ("compare_gap", "compare_antijoin_share"):
+            add_diff_entries.append((f_stems, tuple(f_nums_all)))
         allowed_strings.append(fact.text)
         allowed_strings.extend(fact.entities)
 
     res_label = _result_label(res)
     file_stem = Path(res.file).stem if res.file else ""
     allowed_strings.extend([res.sheet, res.file, file_stem, res_label, res.table_name])
+    # Map display names <-> raw labels so display-form entities always trace
+    sheet_parts = [s.strip() for s in (res.sheet or "").split(" vs ") if s.strip()]
+    files_all = [f for f in (res.file, *res.extra_files) if f]
+    for f_item in files_all or [res.table_name]:
+        f_stem = Path(f_item).stem if f_item else ""
+        allowed_strings.extend(
+            [
+                f_item,
+                f_stem,
+                display_name(f_item, ""),
+                display_name(f_item, "", question=question),
+            ]
+        )
+        for sp in sheet_parts or [res.sheet]:
+            allowed_strings.extend(
+                [
+                    sp,
+                    display_name(f_item, sp),
+                    display_name(f_item, sp, question=question),
+                ]
+            )
+    allowed_strings.extend(
+        [
+            display_name(res.file or res.table_name, res.sheet),
+            display_name(res.file or res.table_name, res.sheet, question=question),
+        ]
+    )
     lbl_dates, lbl_nums = _extract_dates_and_numbers(res_label)
     allowed_dates.update(lbl_dates)
     res_direct.extend(lbl_nums)
@@ -3799,6 +4712,7 @@ def _build_res_trace_pool(
     return _ResTracePool(
         deriv_pairs=tuple(deriv_pairs),
         fact_entries=tuple(fact_entries),
+        add_diff_entries=tuple(add_diff_entries),
     )
 
 
@@ -3807,10 +4721,23 @@ def _number_traces(
     text_stems: frozenset[str],
     base_nums: Sequence[float],
     res_pools: Sequence[_ResTracePool],
+    *,
+    allow_ratio_deriv: bool = True,
 ) -> bool:
     if any(_matches_with_tolerance(val, ref) for ref in base_nums):
         return True
     for pool in res_pools:
+        if not allow_ratio_deriv:
+            if not text_stems:
+                continue
+            for f_stems, f_nums in pool.add_diff_entries:
+                if not (text_stems & f_stems):
+                    continue
+                for i, a in enumerate(f_nums):
+                    for b in f_nums[i + 1 :]:
+                        if any(_matches_with_tolerance(val, d) for d in (a + b, a - b, b - a)):
+                            return True
+            continue
         matched_pairs: dict[tuple[float, float], tuple[float, float]] = {}
         for a, b, dvals in pool.deriv_pairs:
             if any(_matches_with_tolerance(val, d) for d in dvals):
@@ -3850,14 +4777,21 @@ def _text_is_faithful(
     allowed_blob_norm: str,
     allowed_years: set[int] | frozenset[int] = frozenset(),
 ) -> bool:
-    dates, nums = _extract_dates_and_numbers(text)
+    dates, _ = _extract_dates_and_numbers(text)
     for d in dates:
         if d not in allowed_dates:
             return False
     range_years = {int(m.group(1)) for m in _YEAR_RANGE_RE.finditer(text or "")}
     text_stems = frozenset(_content_stems(text, exclude=_STOPWORDS))
-    for n in nums:
-        if _number_traces(n, text_stems, base_nums, res_pools):
+    exact_prim_ints = {
+        int(round(ref)) for ref in base_nums if math.isfinite(ref) and abs(ref - round(ref)) <= 1e-9
+    }
+    for n, in_deriv_ctx, require_exact_int in _extract_numbers_with_deriv_context(text):
+        if require_exact_int:
+            if n.is_integer() and int(round(n)) in exact_prim_ints:
+                continue
+            return False
+        if _number_traces(n, text_stems, base_nums, res_pools, allow_ratio_deriv=in_deriv_ctx):
             continue
         if allowed_years and n.is_integer() and int(n) in allowed_years and int(n) in range_years:
             continue
@@ -3894,6 +4828,9 @@ def _has_question_overlap(
         file_stem = Path(res.file).stem if res.file else ""
         if _name_match_tokens(res.sheet, question) or _name_match_tokens(file_stem, question):
             return True
+        for ef in res.extra_files:
+            if _name_match_tokens(Path(ef).stem, question):
+                return True
     if not q_tokens:
         return (
             _EXPLICIT_DOC_CUE_RE.search(question) is not None
@@ -3904,6 +4841,8 @@ def _has_question_overlap(
         res_toks.update(_domain_tokens(res.sheet))
         res_toks.update(_domain_tokens(Path(res.file).stem if res.file else ""))
         res_toks.update(_domain_tokens(res.table_name.replace("_", " ")))
+        for ef in res.extra_files:
+            res_toks.update(_domain_tokens(Path(ef).stem))
         for fact in res.facts:
             res_toks.update(_domain_tokens(fact.text))
             for ent in fact.entities:
@@ -3957,7 +4896,15 @@ def verify(
     for res in primitive_results:
         if res.report_date:
             allowed_dates.add(res.report_date)
-        res_pools.append(_build_res_trace_pool(res, allowed_dates, allowed_strings, prim_nums))
+        res_pools.append(
+            _build_res_trace_pool(res, allowed_dates, allowed_strings, prim_nums, question=question)
+        )
+    headline_labels, section_labels = _compute_render_labels(primitive_results, question=question)
+    for lbl in (*headline_labels.values(), *section_labels.values()):
+        if lbl:
+            allowed_strings.append(lbl)
+            _, lbl_n = _extract_dates_and_numbers(lbl)
+            prim_nums.extend(lbl_n)
 
     allowed_years: set[int] = set()
     parsed_dates: list[dt.date] = []
@@ -4002,7 +4949,13 @@ def verify(
         allowed_years=allowed_years,
     )
     if not headline_ok:
-        fallback = _build_headline_from_facts(ranked_eligible, budget_words=45, question=question)
+        fallback = _build_headline_from_facts(
+            ranked_eligible,
+            budget_words=45,
+            question=question,
+            display_labels=headline_labels,
+            route_class=route_class,
+        )
         if fallback and _text_is_faithful(
             fallback,
             base_nums=prim_nums,
