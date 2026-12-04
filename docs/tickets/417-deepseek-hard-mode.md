@@ -32,3 +32,19 @@ Owner decision 2026-12-05: a user who says "use DeepSeek" in the prompt signals 
 No change to the default model/budget/failover order; no cost UI; no new secrets handling (the key is read only by `provider_failover.read_openrouter_key`); no Gemini changes; no commits; no web/gate changes.
 
 ## Execution Log
+
+### 2026-12-05 — agy
+- Implemented `pipeline/src/voice_pipeline/hard_mode.py`:
+  - `detect_hard_mode(said)` matching `use|using|with|via|ask|try|switch to|go with` + `deep seek|deepseek|deep-seek` (optional `v4.1|4.1|flash|mode`) plus bare `deepseek mode` / `hard mode with deepseek`, stripping the cue and connecting comma/`and`/`please` while returning non-cues byte-identical with `False`.
+  - `HARD_MODE_MODEL` (default `deepseek/deepseek-v4.1-flash`), `HARD_MODE_BUDGET_S` (default `900.0`, `<= 0` -> `3600.0`), `HARD_MODE_WEB_MAX_CALLS` (default `6`) plus runtime env helpers.
+  - `make_hard_json_request()` over `provider_failover.openrouter_call(..., model=HARD_MODE_MODEL, spend_tag="hard-mode")` with `MEDIUM` default reasoning effort when `thinking is None`, no Gemini failover.
+  - `make_hard_web(today)` via `<HARD_MODE_MODEL>:online` (`max_tokens=3000`, `reasoning.effort="low"`), deduped source hosts appended (`Sources: ...`), `None` on failure or after `HARD_MODE_WEB_MAX_CALLS`.
+- Updated `pipeline/src/voice_pipeline/provider_failover.py`:
+  - Added optional `model: str | None = None` and `spend_tag: str | None = None` to `openrouter_call`, wired `model` into `_response_format` and `_record_spend`, and scrubbed `or_key` from error previews.
+- Updated `pipeline/src/voice_pipeline/agent_server.py` (`_ask_docs` + `hard_mode` import only):
+  - Calls `hard_mode.detect_hard_mode(said)` at the top of `_ask_docs`.
+  - When `hard` is True and `provider_failover.read_openrouter_key()` is present: switches step 0 (`read_documents`), `doc_loop.cascade`, and legacy `ask_documents` to `make_hard_json_request()`, `make_hard_web(...)`, and `hard_mode_budget_s()`, and emits `Thinking this through with DeepSeek.` once via `on_say` if provided.
+  - When `hard` is True without a key: logs one warning (without key or key path) and runs the default path on the cleaned question.
+  - When `hard` is False: unchanged `request`, `_web`, `DOCS_READER_BUDGET_S`, and kwargs.
+- Added offline tests in `pipeline/tests/test_hard_mode_417.py` covering AC 1-4.
+- Per AC 6, no `python`/`pytest`/`ruff` commands were executed by this agent; all files were verified by static inspection (line length <= 100, sorted imports, `from __future__ import annotations`) and handed back for orchestrator suite execution.
