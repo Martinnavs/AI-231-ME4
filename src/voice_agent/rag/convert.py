@@ -217,6 +217,69 @@ def _attach_pdf_diagrams(
     return page_list, converter
 
 
+def diagrams_active() -> bool:
+    """True when per-page diagram text would be attached to PDF pages (flag + pypdfium2)."""
+    try:
+        from voice_agent.rag import pdf_diagram
+
+        return pdf_diagram.enabled()
+    except Exception:
+        return False
+
+
+def attach_diagrams_to_pdf_pages(
+    pdf_pages: Sequence[tuple[int, str]],
+    raw_bytes: bytes,
+) -> list[tuple[int, str]]:
+    """Prepend each diagram page's connections text to the ``(page_num, text)`` units.
+
+    The default PDF converter is ``legacy`` (``docindex.load_pdf_pages``), which never goes
+    through :func:`convert_pdf`; without this call the diagram hook (tickets 391/409/411) did
+    not run in a default ingest. A page that has a diagram but no native text (below the
+    20-character floor of ``load_pdf_pages``) gets the diagram text as its only content.
+    Returns the pages unchanged when diagrams are disabled, absent or extraction fails.
+    """
+    pages = list(pdf_pages)
+    if not diagrams_active():
+        return pages
+    try:
+        from voice_agent.rag import pdf_diagram
+
+        use_v2 = os.environ.get("VOICE_AGENT_RAG_PDF_DIAGRAM_V2", "1").strip().lower() not in (
+            "0",
+            "false",
+            "no",
+            "off",
+        )
+        diagrams = None
+        if use_v2:
+            try:
+                from voice_agent.rag import pdf_diagram_v2
+
+                diagrams = pdf_diagram_v2.extract_diagram_v2(raw_bytes)
+            except Exception:
+                diagrams = None
+        if diagrams is None:
+            diagrams = pdf_diagram.extract_diagram(raw_bytes)
+    except Exception:
+        return pages
+    by_page = dict(pages)
+    changed = False
+    for diag in diagrams:
+        try:
+            diag_text = diag.to_text()
+        except Exception:
+            continue
+        if not diag_text or diag.page < 1:
+            continue
+        existing = by_page.get(diag.page, "")
+        by_page[diag.page] = f"{diag_text}\n\n{existing}" if existing else diag_text
+        changed = True
+    if not changed:
+        return pages
+    return sorted(by_page.items())
+
+
 def _finalize_pdf_pages(
     pages: Sequence[str],
     *,

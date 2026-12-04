@@ -2360,7 +2360,8 @@ def _load_legacy(
             file_sha256,
             kind,
             "legacy-parse",
-            _legacy_parser_version(kind),
+            _legacy_parser_version(kind)
+            + ("+diag" if kind == "pdf" and convert.diagrams_active() else ""),
             LEGACY_PARSE_VERSION,
         )
         cached_payload = cache.get(key)
@@ -2372,6 +2373,10 @@ def _load_legacy(
     if not hit:
         if kind == "pdf":
             pdf_pages, status, error = load_pdf_pages(raw_bytes)
+            if status == "ok" and pdf_pages is not None:
+                # tickets 391/409/411: the default (legacy) PDF path never reached the
+                # diagram hook of convert_pdf; attach the diagram text here too
+                pdf_pages = convert.attach_diagrams_to_pdf_pages(pdf_pages, raw_bytes)
             loaded_text = "\n\n".join(page_text for _, page_text in pdf_pages)
         else:
             loaded_text, status, error = decode_and_load(raw_bytes, kind)
