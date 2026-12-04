@@ -71,7 +71,9 @@ for _p in (REPO_ROOT / "src", REPO_ROOT / "pipeline" / "src", SCRIPTS_DIR):
 
 DEFAULT_BASE_URL = os.environ.get("JUDGE_BASE_URL", "http://127.0.0.1:18080/v1")
 DEFAULT_MODEL = "Qwen/Qwen3.8-27B"
-DEFAULT_TODAY = "2026-11-28"
+# $CI_GATE_TODAY overrides the fixed clock (the me4.zip sets are dated 2026-12-04: a week-relative
+# question such as "expiring within a week" is answered against the dataset date, not 2026-11-28)
+DEFAULT_TODAY = os.environ.get("CI_GATE_TODAY", "2026-11-28")
 DEFAULT_BUDGET_S = float(os.environ.get("CI_GATE_BUDGET_S", "60"))
 #: answerers that spend money: both need --max-usd and run under the SpendLedger cap
 PAID_ANSWERERS = ("gemini", "openrouter")

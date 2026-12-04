@@ -1506,6 +1506,104 @@ def is_pure_aggregate_sql(sql: str) -> bool:
     return has_agg
 
 
+def _catalog_columns(
+    conn: sqlite3.Connection, tables: Sequence[str]
+) -> dict[str, list[tuple[str, str]]]:
+    """``{table: [(column, original_header), ...]}`` from ``sheet_columns`` ({} when absent)."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    with contextlib.suppress(sqlite3.Error):
+        for tbl in tables:
+            rows = conn.execute(
+                'SELECT "column", original_header FROM sheet_columns WHERE "table" = ?', (tbl,)
+            ).fetchall()
+            if rows:
+                out[tbl] = [(str(c), str(h)) for c, h in rows]
+    return out
+
+
+def _tables_in_sql(conn: sqlite3.Connection, sql: str) -> list[str]:
+    """The side-table names that appear as words in ``sql`` (case-insensitive)."""
+    lowered = sql.lower()
+    names: list[str] = []
+    with contextlib.suppress(sqlite3.Error):
+        for (name,) in conn.execute("SELECT table_name FROM sheet_cards").fetchall():
+            if str(name).lower() in lowered:
+                names.append(str(name))
+    return names
+
+
+def _resolve_header_identifiers(conn: sqlite3.Connection, sql: str) -> str:
+    """Rewrite a double-quoted ORIGINAL spreadsheet header to the real column name.
+
+    A model that saw the header ``Item Status`` writes ``WHERE "Item Status" = 'Reorder'``;
+    the real column is ``item_status`` (Gemini sealed run, sl-008: the same wrong query was
+    repeated until the loop stopped). A double-quoted name that is NOT a column of any
+    table in the query but matches exactly one original header (case-insensitive) is
+    replaced; everything else (real columns, ambiguous or unknown names, single-quoted
+    strings) is left untouched. Returns ``sql`` unchanged when nothing matched.
+    """
+    if '"' not in sql:
+        return sql
+    cols = _catalog_columns(conn, _tables_in_sql(conn, sql))
+    if not cols:
+        return sql
+    real = {c.casefold() for pairs in cols.values() for c, _ in pairs}
+    by_header: dict[str, set[str]] = {}
+    for pairs in cols.values():
+        for col, header in pairs:
+            by_header.setdefault(header.casefold().strip(), set()).add(col)
+    out: list[str] = []
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            j = i + 1
+            while j < n:
+                if sql[j] == "'":
+                    if j + 1 < n and sql[j + 1] == "'":
+                        j += 2
+                        continue
+                    break
+                j += 1
+            out.append(sql[i : j + 1])
+            i = j + 1
+            continue
+        if ch == '"':
+            j = i + 1
+            while j < n:
+                if sql[j] == '"':
+                    if j + 1 < n and sql[j + 1] == '"':
+                        j += 2
+                        continue
+                    break
+                j += 1
+            name = sql[i + 1 : j].replace('""', '"')
+            key = name.casefold().strip()
+            cand = by_header.get(key, set())
+            if key not in real and len(cand) == 1:
+                out.append(quote_identifier(next(iter(cand))))
+            else:
+                out.append(sql[i : j + 1])
+            i = j + 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _column_hint(conn: sqlite3.Connection, sql: str, limit: int = 60) -> str:
+    """One line naming the real columns (with the original header) of the tables in ``sql``."""
+    parts: list[str] = []
+    for tbl, pairs in _catalog_columns(conn, _tables_in_sql(conn, sql)).items():
+        cols = ", ".join(
+            c if c.replace("_", " ") == h.casefold().strip() else f"{c} (header: {h})"
+            for c, h in pairs[:limit]
+        )
+        parts.append(f"{tbl}: {cols}")
+    return " | ".join(parts)
+
+
 def run_readonly_sql(
     db_path: Path | str,
     sql: str,
@@ -1525,6 +1623,7 @@ def run_readonly_sql(
     if agg_route_enabled() and is_pure_aggregate_sql(cleaned):
         effective_max_rows = max(max_rows, AGGREGATE_MAX_SQL_ROWS)
     conn = open_readonly_connection(db_path)
+    cleaned = _resolve_header_identifiers(conn, cleaned)
     deadline = time.monotonic() + max(0.05, float(timeout_s))
 
     def _progress() -> int:
@@ -1532,7 +1631,15 @@ def run_readonly_sql(
 
     conn.set_progress_handler(_progress, _PROGRESS_STEP_INTERVAL)
     try:
-        cur = conn.execute(cleaned)
+        try:
+            cur = conn.execute(cleaned)
+        except sqlite3.OperationalError as exc:
+            hint = _column_hint(conn, cleaned) if "no such column" in str(exc) else ""
+            if hint:
+                raise sqlite3.OperationalError(
+                    f"{exc}. Use these exact column names: {hint}"
+                ) from exc
+            raise
         columns = [str(d[0]) for d in (cur.description or ())]
         fetched = cur.fetchmany(effective_max_rows)
         rows = [tuple(r) for r in fetched]
