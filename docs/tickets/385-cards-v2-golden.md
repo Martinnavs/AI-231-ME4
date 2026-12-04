@@ -34,3 +34,19 @@ p50 2.0 s, p95 6.7 s, 13 rows below the Qwen loop-stack run. Reading the rows:
   fail the verified-quote check, cause unknown), 3 rows end `error` (gld-003/081/083; reason not recorded before commit aae4e71),
   aggregate wrongs gld-047/082, multi-file wrongs gld-004/008.
 - No Gemini default-config run exists yet, so the paired effect of the loop stack on Gemini is not measured.
+
+## OpenRouter Qwen on the full tier (2026-12-04, owner-approved, cap $0.60; spent $0.264, ledger 1.8969)
+`--answerer openrouter --or-model qwen/qwen3.8-27b` (ci_gate commit da0aaf4; reuses `bench_baselines.make_openrouter_doc_request`,
+reasoning effort low), loop stack, 10 s budget, `out/gate-full-or`. Gate: accuracy 73.9%, right-file 78.5% (twins), decoys 0/11,
+WAR_clean 0.053, p50 3.0 s, p95 10.0 s, 9 rows timed out at the 10 s cap. Rescored (new scorer), 65 answerable rows:
+
+| Answerer (loop stack, 10 s) | right | wrong | abstain | error | timeouts |
+|---|---|---|---|---|---|
+| Qwen, local relay (`gate-full-on`) | 53 | 3 | 9 | 0 | 3 |
+| Qwen, OpenRouter (`gate-full-or`) | 48 | 4 | 13 | 0 | 9 |
+| Gemini 3.1 Flash-Lite (`gate-full-gemini`) | 47 | 5 | 10 | 3 | 0 |
+
+The same model behind OpenRouter loses 5 rows to the 10 s cap (timeouts on gld-043, 069, 071; loop `wall_clock` on gld-005, 083):
+a hosted call with reasoning takes 3 to 4 s, so a 2 to 3 step loop does not fit. It gains gld-011 and gld-013. So the loop's value
+depends on per-call latency of the provider; the local relay flatters it. A production budget decision (6 s today) is needed
+before the loop can be judged on Gemini.

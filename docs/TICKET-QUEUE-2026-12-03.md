@@ -27,6 +27,7 @@ Golden core gate (Qwen, free; `scripts/ci_gate.py`, 68 active rows): merged stac
 | 384 no-file rows | **merged** | flat tool args, content-aware re-read dedupe, `hours_between`, version-comparison rule. 60 s gate: 52 -> 58, 0 regressions. gld-048 stays negative (needs file cards). |
 | 10 s latency check for 366 + 384 | **done** | Merged head at a 10 s budget: 56 right vs 52, p95 9.26 s, decoys 0/10, `WAR_clean` 0.0735. gld-053 is flaky at the budget boundary (right 2 of 3 repeats, never wrong); see `docs/tickets/384-no-file-rows.md`. |
 | 385 cards v2 on the golden corpus + full Qwen eval | **done** | Cards: negative (55 vs 56, right-file unchanged); full eval default 61.5% -> loop stack 78.5%, 0 regressions, decoys 0/11, p95 9.26 s (`docs/tickets/385-cards-v2-golden.md`). |
+| 385b Gemini + OpenRouter-Qwen full-tier runs | **done, loop stack** | Rescored: local Qwen 53/65, OpenRouter Qwen 48/65, Gemini 47/65 (3 errors, 4 loop abstains). Spend $0.466 + $0.264. The loop needs per-call latency near the local relay's; open: Gemini diagnostic (error rows + loop abstains) and a Gemini default-config baseline, both need approval. |
 | 381 neon: advanced-RAG repo for right-file | report done | `docs/research/RAG-TECHNIQUES-RIGHTFILE-NEON-2026-12-04.md`; routing v2 alone tested: no gain (47 vs 49, 2 timeouts). Cards v2 need generation first. |
 | 357, 353, 355, 356, 358, 361 to 365 | queued | not started. |
 | Gemini promotions P1 to P4 and the golden core Gemini run | **waiting for owner approval** | golden core estimate $0.53 to $0.76, cap $1.10. |
