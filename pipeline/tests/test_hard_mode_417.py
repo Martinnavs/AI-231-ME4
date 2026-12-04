@@ -477,3 +477,21 @@ async def test_ask_docs_cue_without_key_uses_default_path(
     assert said == []
     assert any("OpenRouter key" in r.message for r in caplog.records)
     assert str(missing_key) not in caplog.text
+
+
+@pytest.fixture(autouse=True)
+def _hard_mode_on_for_these_tests(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    if "default_off" not in request.node.name:
+        monkeypatch.setenv("DOC_HARD_MODE", "1")
+
+
+def test_hard_mode_default_off_until_the_recap_ships(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DOC_HARD_MODE", raising=False)
+    assert hard_mode.hard_mode_enabled() is False
+    for truthy in ("1", "true", "ON", "yes"):
+        monkeypatch.setenv("DOC_HARD_MODE", truthy)
+        assert hard_mode.hard_mode_enabled() is True
+    monkeypatch.setenv("DOC_HARD_MODE", "0")
+    assert hard_mode.hard_mode_enabled() is False
