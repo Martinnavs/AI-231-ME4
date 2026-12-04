@@ -115,6 +115,10 @@ V2_TITLE_CHUNKS = 4
 #: v2 fuzzy rescue: how many candidate lines the title scan keeps.
 V2_TITLE_MAX_LINES = 16
 
+#: Context budget for a page-less file above ``whole_max_chars`` in ``doc_context`` (the best
+#: chunks for the query, merged into windows): the order of size of a 20-page window.
+PAGELESS_WINDOW_CHARS = 60_000
+
 _FUZZY_ALPHA = "abcdefghijklmnopqrstuvwxyz0123456789"
 _FUZZY_BIT: dict[str, int] = {ch: 1 << i for i, ch in enumerate(_FUZZY_ALPHA)}
 
@@ -1328,6 +1332,20 @@ class DbIndex:
                     "part": "whole",
                 }
             ]
+
+        if not pages:
+            # A PAGE-LESS file above the budget (a large spreadsheet, CSV or JSON dump; the
+            # real test zip's two inventory workbooks are ~1 MB of text each): there are no
+            # pages to window, so the page branch below kept nothing and the lane returned NO
+            # context at all (rank_files had the right file first; the reader then abstained
+            # in 0.1 s). Take the file's best chunks for this query instead: the same
+            # chunk-level window the multi-file path uses (``_windowed_file``).
+            # Budget: a window the size of whole_max_chars (550k chars = ~140k tokens) would
+            # take a model many seconds to read (the first fix did exactly that and jammed the
+            # relay); page windows are ~20 pages (~60k chars), so use the same order of size.
+            return self._windowed_file(
+                f, min(whole_max_chars, PAGELESS_WINDOW_CHARS), term_hits, idf
+            )
 
         # Big file: pinned statement pages + IDF-weighted page window (OP-RAG
         # style). term_hits/idf were computed once per query in ``doc_context``.
