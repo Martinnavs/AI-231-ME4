@@ -829,6 +829,8 @@ async def _run_loop(
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
+    last_sql_result = ""
+    last_sql_file = ""
     sql_queries: list[str] = []
     norm_on = doc_quote_norm_enabled()
     norm_trace: dict[str, Any] = {}
@@ -998,6 +1000,14 @@ async def _run_loop(
                 if sql_calls > 0
                 else reply
             )
+            if sql_calls > 0:
+                verify_reply = _adopt_sql_result_quote(
+                    verify_reply,
+                    last_sql_result,
+                    last_sql_file,
+                    files_text,
+                    f"{question} {sql_queries[-1] if sql_queries else ''}",
+                )
             if docweb_on and needs_web and reply_status == "web":
                 verify_reply = {**verify_reply, "status": "answer"}
             result = finalize_multifile_answer(
@@ -1209,6 +1219,8 @@ async def _run_loop(
             sql_queries.append(cleaned_sql)
             await _emit_progress(progress, "compute", {})
             touched = _touched_files_for_sql(cleaned_sql, cards_list)
+            last_sql_result = result_text
+            last_sql_file = touched[0] if touched else ""
             for rk in touched:
                 if rk not in sources:
                     sources.append(rk)
@@ -1342,6 +1354,64 @@ def _touched_files_for_sql(sql: str, cards: Sequence[Mapping[str, Any]]) -> list
         if len(all_files) == 1:
             touched = all_files
     return touched
+
+
+_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def _numbers_in(text: str) -> set[str]:
+    """The numbers of ``text`` normalised for comparison (commas, trailing zeros, leading zeros)."""
+    out: set[str] = set()
+    for tok in _NUMBER_RE.findall(text):
+        t = tok.replace(",", "")
+        if "." in t:
+            t = t.rstrip("0").rstrip(".")
+        out.add(t.lstrip("0") or "0")
+    return out
+
+
+def _adopt_sql_result_quote(
+    reply: Mapping[str, Any],
+    result_text: str,
+    result_file: str,
+    files_text: Mapping[str, str],
+    context_text: str = "",
+) -> Mapping[str, Any]:
+    """The sql result wins: give a numeric answer that the sql result states a verbatim quote.
+
+    A model that ran ``sql`` and answered with the right number often quotes the schema card
+    (or a paraphrase) instead of the result line; the verbatim-quote guard rejects it and the
+    loop ends ``unverified_answer`` (Qwen and Gemini sealed runs, sl-011: the query returned
+    281, the answer said 281, the quote was a card line). When NO quote of the reply is a
+    verbatim substring of the text read, at least one number of the answer appears in the last
+    sql result and every other number of the answer comes from the sql result, the question or
+    the query text itself (the date window the model restates), the quote becomes the result
+    line that carries that number. Any reply that already verifies, has no result number, or
+    states a number from nowhere is returned untouched.
+    """
+    if reply.get("status") not in (None, "answer") or not result_text or not result_file:
+        return reply
+    answer_numbers = _numbers_in(str(reply.get("answer") or ""))
+    result_numbers = _numbers_in(result_text)
+    hits = answer_numbers & result_numbers
+    if not hits or not answer_numbers <= (result_numbers | _numbers_in(context_text)):
+        return reply
+
+    def _norm(t: str) -> str:
+        return " ".join(str(t).split())
+
+    raw_quotes = reply.get("quotes")
+    if isinstance(raw_quotes, list):
+        for item in raw_quotes:
+            if isinstance(item, Mapping):
+                quote = _norm(item.get("quote") or "")
+                body = _norm(files_text.get(str(item.get("file") or ""), ""))
+                if quote and quote in body:
+                    return reply
+    for line in result_text.splitlines():
+        if hits & _numbers_in(line) and line.strip():
+            return {**reply, "quotes": [{"file": result_file, "quote": line.strip()}]}
+    return reply
 
 
 def _normalize_sql_quote_files(

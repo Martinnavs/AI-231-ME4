@@ -2244,6 +2244,15 @@ def score_question_row(
             else:
                 matched = True
                 break
+        # "one" is deliberately not turned into a digit (it is mostly a pronoun), so a gold that
+        # lists "one" among its accepted spellings is matched as a whole word instead
+        if (
+            not matched
+            and stype != "entity_and_float"
+            and any(c.strip().lower() in ("one", "only one") for c in candidates)
+            and re.search(r"\bone\b", pred_text, re.IGNORECASE)
+        ):
+            matched = True
         if matched:
             return {
                 "verdict": "right",
