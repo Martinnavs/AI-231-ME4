@@ -2841,6 +2841,7 @@ def _make_default_ask_fn(
     doc_bridge: bool = False,
     web: Callable[[str], Awaitable[str | None]] | None = None,
     doc_analyze_v2: bool = False,
+    doc_conflict: bool = False,
     doc_sql_dedup: bool | None = None,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
     """Build real-lane or transport-backed ask_fn(row) -> result dict.
@@ -3011,6 +3012,12 @@ def _make_default_ask_fn(
                     "doc_analyze_v2": True,
                     "sheets_db": sheets_db_path,
                     "file_cards": cards,
+                }
+            if doc_conflict and sheets_db_path is not None:
+                analyze_kwargs = {
+                    **analyze_kwargs,
+                    "doc_conflict": True,
+                    "sheets_db": sheets_db_path,
                 }
             res = await read_documents(
                 question,
