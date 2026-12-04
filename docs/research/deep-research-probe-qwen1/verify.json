@@ -1,0 +1,41 @@
+{
+  "code_issues": [
+    {
+      "kind": "unsupported",
+      "claim": "the number 22456 matches no number in the evidence",
+      "fix": "correct it to the evidence value or remove it"
+    },
+    {
+      "kind": "unsupported",
+      "claim": "the number 9657 matches no number in the evidence",
+      "fix": "correct it to the evidence value or remove it"
+    }
+  ],
+  "model_issues": [
+    {
+      "kind": "contradicted",
+      "claim": "India ... Highest internet penetration (55.9%) among the four countries",
+      "fix": "Correct the claim to state that Brazil has the highest internet penetration (80.5%), while India (55.9%) is third, behind Brazil and Kenya (29.4% is actually lower than India, wait: Kenya 29.4, Pakistan 18.9, India 55.9, Brazil 80.5. So India is second highest, not highest)."
+    },
+    {
+      "kind": "contradicted",
+      "claim": "Kenya ... Lowest internet penetration (29.4%)",
+      "fix": "Correct the claim to state that Pakistan has the lowest internet penetration (18.9%), while Kenya (29.4%) is second lowest."
+    },
+    {
+      "kind": "contradicted",
+      "claim": "Pakistan ... Lowest internet penetration (18.9%) and adult literacy (58.9%)",
+      "fix": "The claim that Pakistan has the lowest internet penetration is correct, but the phrasing implies it is the lowest in both metrics compared to the others; however, the previous error regarding Kenya being 'lowest' is the primary contradiction. Actually, looking at the data: Pakistan 18.9% is indeed the lowest. The error in the previous item was calling Kenya the lowest. This item is factually correct regarding Pakistan being the lowest. No issue here."
+    },
+    {
+      "kind": "unsupported",
+      "claim": "India ... faces high competition and market saturation",
+      "fix": "Remove this claim or support it with evidence, as the provided web evidence (W7) mentions market size and adoption rates but does not explicitly state 'high competition' or 'market saturation'."
+    },
+    {
+      "kind": "unsupported",
+      "claim": "Brazil ... mature digital health market could offer easier integration",
+      "fix": "Remove this claim or support it with evidence, as the provided web evidence (W8) discusses market value and penetration but does not explicitly claim 'easier integration'."
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "question": "We're thinking of piloting a health app for young kids. Which should we start with, Kenya, Pakistan, India or Brazil?",
+  "today": "Friday, December 4, 2026",
+  "backend": "qwen",
+  "calls": [
+    {
+      "name": "plan",
+      "tokens_in": 3862,
+      "tokens_out": 354,
+      "seconds": 6.63
+    },
+    {
+      "name": "report",
+      "tokens_in": 68929,
+      "tokens_out": 7000,
+      "seconds": 120.99
+    },
+    {
+      "name": "verify",
+      "tokens_in": 75265,
+      "tokens_out": 498,
+      "seconds": 16.83
+    },
+    {
+      "name": "repair",
+      "tokens_in": 75700,
+      "tokens_out": 6647,
+      "seconds": 106.75
+    }
+  ],
+  "issues_found": 7,
+  "total_seconds": 251.2
+}

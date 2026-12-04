@@ -83,3 +83,24 @@ def test_numbers_apply_scale_words() -> None:
     assert 93e6 in d._numbers("93 million")
     assert 1.04e9 in d._numbers("1.04 billion")
     json.dumps(d._numbers("2.5 crore"))  # serialisable
+
+
+def test_split_report_removes_the_internal_coverage_check() -> None:
+    raw = (
+        "<coverage_check>W1 USED [W1]</coverage_check>\n<report>\n## Summary\nText [W1]\n</report>"
+    )
+    check, body = d.split_report(raw)
+    assert "W1 USED" in check
+    assert "coverage_check" not in body and "<report>" not in body
+    assert body.startswith("## Summary")
+
+
+def test_a_use_only_inside_the_coverage_check_does_not_count() -> None:
+    web = [{"n": 1, "query": "q", "answer": "a"}]
+    check, body = d.split_report("<coverage_check>[W1] USED</coverage_check><report>Body.</report>")
+    assert "W1" in check
+    assert [i["kind"] for i in d.code_checks(body, [], web)] == ["missing_item"]
+
+
+def test_clean_strips_angle_brackets_and_newlines() -> None:
+    assert d._clean("a<b>\nc\x00d") == "a b  c d"

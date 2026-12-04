@@ -1,0 +1,24 @@
+{
+  "assumed_scope": "The target user is 'young kids' (assumed 0-5 years old) and the ranking criterion is a balance of health need (under-5 mortality, adult literacy) and digital readiness (internet penetration, electric power, GDP). The timeframe is the current status (2025-2026) for the four specified countries: Kenya, Pakistan, India, and Brazil.",
+  "local_queries": [
+    "under5_mortality Kenya Pakistan India Brazil",
+    "adult_literacy Kenya Pakistan India Brazil",
+    "internet_users_pct Kenya Pakistan India Brazil",
+    "electric_power_use Kenya Pakistan India Brazil",
+    "gdp_current_usd Kenya Pakistan India Brazil",
+    "population_total Kenya Pakistan India Brazil",
+    "co2_per_capita Kenya Pakistan India Brazil"
+  ],
+  "web_queries": [
+    "Kenya under-5 mortality rate 2025",
+    "Pakistan under-5 mortality rate 2025",
+    "India under-5 mortality rate 2025",
+    "Brazil under-5 mortality rate 2025",
+    "Kenya internet penetration and mobile health adoption 2025",
+    "Pakistan internet penetration and mobile health adoption 2025",
+    "India internet penetration and mobile health adoption 2025",
+    "Brazil internet penetration and mobile health adoption 2025",
+    "Kenya government digital health initiatives for children 2025",
+    "India government digital health initiatives for children 2025"
+  ]
+}
