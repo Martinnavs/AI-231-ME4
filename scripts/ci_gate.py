@@ -1,4 +1,4 @@
-"""Ticket 371: End-to-end CI gate runner (parse, ocr, questions; answerer = qwen or gemini).
+"""Ticket 371: End-to-end CI gate runner (parse, ocr, questions; answerer qwen|gemini|openrouter).
 
 Runs the three gate stages against a golden fixture directory (``eval/golden/``)
 and a corpus source (stand-in corpus + ``corpus_extra/``):
@@ -11,7 +11,8 @@ and a corpus source (stand-in corpus + ``corpus_extra/``):
                   ceilings; list pages/images that produced no text.
   * ``questions`` Answer golden questions via ``qwen`` (free local relay) or
                   ``gemini`` (spend-capped via ``scripts/spend_ledger.py``,
-                  ``--max-usd`` required), score with golden ``scoring`` rules,
+                  ``--max-usd`` required) or ``openrouter`` (same cap/ledger; model
+                  ``--or-model``, default qwen/qwen3.8-27b), score with golden ``scoring`` rules,
                   report per-stratum accuracy + right-file rate + safety sub-gate,
                   and compare against ``--baseline`` when provided.
 
@@ -72,6 +73,9 @@ DEFAULT_BASE_URL = os.environ.get("JUDGE_BASE_URL", "http://127.0.0.1:18080/v1")
 DEFAULT_MODEL = "Qwen/Qwen3.8-27B"
 DEFAULT_TODAY = "2026-11-28"
 DEFAULT_BUDGET_S = float(os.environ.get("CI_GATE_BUDGET_S", "60"))
+#: answerers that spend money: both need --max-usd and run under the SpendLedger cap
+PAID_ANSWERERS = ("gemini", "openrouter")
+DEFAULT_OR_MODEL = "qwen/qwen3.8-27b"
 DEFAULT_GOLDEN = REPO_ROOT / "eval" / "golden"
 DEFAULT_CORPUS_SRC = Path("/tmp/standin/corpus")
 DEFAULT_LEDGER = REPO_ROOT / "out" / "spend_ledger.csv"
@@ -2444,6 +2448,35 @@ def _read_qwen_key() -> str:
     return ""
 
 
+def _build_openrouter_request(
+    *, max_usd: float, ledger: Any, guard: dict[str, Any]
+) -> Callable[..., Awaitable[str]]:
+    """OpenRouter answerer (model from $CI_GATE_OR_MODEL, default ``DEFAULT_OR_MODEL``; reasoning
+    effort from $CI_GATE_OR_EFFORT, default "low"): the SAME request builder the benchmark
+    scripts use (``bench_baselines.make_openrouter_doc_request``: refuse before a call that would
+    pass the cap, record real usage after), initialised on the first call and mirrored into the
+    gate's per-row guard counters."""
+    state: dict[str, Any] = {}
+
+    async def request(*args: Any, **kwargs: Any) -> str:
+        if "req" not in state:
+            bb = load_baselines_mod()
+            state["guard"], state["req"] = await bb.make_openrouter_doc_request(
+                max_usd,
+                ledger,
+                os.environ.get("CI_GATE_OR_MODEL") or DEFAULT_OR_MODEL,
+                os.environ.get("CI_GATE_OR_EFFORT") or "low",
+            )
+        inner = state["guard"]
+        try:
+            return await state["req"](*args, **kwargs)
+        finally:
+            for key in ("refused", "in", "out", "calls"):
+                guard[key] = inner[key]
+
+    return request
+
+
 def _build_spend_guarded_gemini_request(
     *,
     max_usd: float,
@@ -2635,7 +2668,10 @@ def _make_default_ask_fn(
     finally:
         conn.close()
 
-    if answerer == "gemini":
+    if answerer == "openrouter":
+        assert max_usd is not None and ledger is not None
+        doc_request = _build_openrouter_request(max_usd=max_usd, ledger=ledger, guard=guard)
+    elif answerer == "gemini":
         assert max_usd is not None and ledger is not None
         doc_request = _build_spend_guarded_gemini_request(
             max_usd=max_usd,
@@ -2824,10 +2860,10 @@ def run_questions_stage(
     active rows to the given strata (e.g. the single-file strata for the
     DOC_LOOP_FORCE stop measurement); None answers every stratum.
     """
-    if answerer not in ("qwen", "gemini"):
+    if answerer not in ("qwen", *PAID_ANSWERERS):
         raise ValueError(f"unsupported answerer {answerer!r}")
-    if answerer == "gemini" and max_usd is None:
-        raise ValueError("--max-usd is required when --answerer gemini")
+    if answerer in PAID_ANSWERERS and max_usd is None:
+        raise ValueError(f"--max-usd is required when --answerer {answerer}")
     if limit is not None and limit < 0:
         raise ValueError(f"limit must be >= 0 (got {limit})")
 
@@ -2866,7 +2902,7 @@ def run_questions_stage(
     ledger: Any = None
     est_usd_before = 0.0
     prior_ledger_usd = 0.0
-    if answerer == "gemini":
+    if answerer in PAID_ANSWERERS:
         assert max_usd is not None
         # Measurement runs must disable OpenRouter failover unless explicitly testing failover
         if "PROVIDER_FAILOVER" not in (flags or {}):
@@ -2874,8 +2910,10 @@ def run_questions_stage(
         ledger = sl_mod.SpendLedger(
             ledger_path,
             tag=f"ci-gate-{tier}-{lane}",
-            backend="gemini",
-            model="gemini",
+            backend=answerer,
+            model=(os.environ.get("CI_GATE_OR_MODEL") or DEFAULT_OR_MODEL)
+            if answerer == "openrouter"
+            else "gemini",
         )
         prior_ledger_usd = round(ledger.total_usd(), 6)
         est_usd_before = round(
@@ -3008,7 +3046,7 @@ def run_questions_stage(
         with run_jsonl.open("w", encoding="utf-8") as fh:
             for row in active_rows:
                 if (
-                    answerer == "gemini"
+                    answerer in PAID_ANSWERERS
                     and ledger is not None
                     and max_usd is not None
                     and not ledger.fits(1, max_usd)
@@ -3026,7 +3064,7 @@ def run_questions_stage(
 
                 # Record usage when custom ask_fn did not write to ledger
                 if (
-                    answerer == "gemini"
+                    answerer in PAID_ANSWERERS
                     and ledger is not None
                     and ledger.total_usd() == ledger_before
                 ):
@@ -3381,15 +3419,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--answerer",
-        choices=["qwen", "gemini"],
+        choices=["qwen", "gemini", "openrouter"],
         default="qwen",
-        help="Model that answers questions: qwen|gemini (default: qwen)",
+        help="Model that answers questions: qwen|gemini (default: qwen); openrouter is "
+        "spend-capped, model from --or-model",
+    )
+    parser.add_argument(
+        "--or-model",
+        default=DEFAULT_OR_MODEL,
+        help=f"OpenRouter model id for --answerer openrouter (default: {DEFAULT_OR_MODEL})",
+    )
+    parser.add_argument(
+        "--or-effort",
+        default="low",
+        help="OpenRouter reasoning effort for --answerer openrouter (default: low)",
     )
     parser.add_argument(
         "--max-usd",
         type=float,
         default=None,
-        help="Hard USD spend cap (ledger total + run budget). REQUIRED with --answerer gemini",
+        help="Hard USD spend cap (ledger total + run budget). "
+        "REQUIRED with --answerer gemini|openrouter",
     )
     parser.add_argument(
         "--tier",
@@ -3534,12 +3584,16 @@ def main(argv: list[str] | None = None) -> int:
             setattr(args, _attr, Path(_val).resolve())
 
     # Validate --answerer gemini requires --max-usd BEFORE any call or work
-    if args.answerer == "gemini" and args.max_usd is None:
+    if args.answerer in PAID_ANSWERERS and args.max_usd is None:
         print(
-            "error: --max-usd is required when --answerer gemini (hard cap, no default)",
+            f"error: --max-usd is required when --answerer {args.answerer} (hard cap, no default)",
             file=sys.stderr,
         )
         return 2
+    if args.answerer == "openrouter":
+        # read by _build_openrouter_request in this process or in the questions child
+        os.environ["CI_GATE_OR_MODEL"] = args.or_model
+        os.environ["CI_GATE_OR_EFFORT"] = args.or_effort
 
     try:
         flags = parse_flags(args.flags)

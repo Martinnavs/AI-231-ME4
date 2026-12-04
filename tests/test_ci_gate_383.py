@@ -131,3 +131,47 @@ def test_token_subset_skips_long_gold() -> None:
     long_gold = "alpha beta gamma delta epsilon zeta eta theta iota kappa"
     row = _free_row(long_gold, [])
     assert _score(row, "alpha beta gamma")["verdict"] == "wrong"
+
+
+def test_openrouter_answerer_requires_a_cap() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="--max-usd is required when --answerer openrouter"):
+        cg.run_questions_stage(
+            questions_path=Path("x"),
+            db_path=None,
+            corpus_dir=None,
+            out_dir=Path("y"),
+            answerer="openrouter",
+        )
+
+
+def test_openrouter_request_mirrors_the_bench_guard(monkeypatch) -> None:
+    import asyncio
+
+    seen: dict = {}
+
+    async def fake_make(cap, ledger, model, effort):
+        seen.update(cap=cap, model=model, effort=effort)
+        inner = {"refused": False, "in": 0, "out": 0, "calls": 0}
+
+        async def req(system, content, schema=None, **kw):
+            inner["in"] += 120
+            inner["out"] += 30
+            inner["calls"] += 1
+            return '{"status":"none"}'
+
+        return inner, req
+
+    class FakeBench:
+        make_openrouter_doc_request = staticmethod(fake_make)
+
+    monkeypatch.setattr(cg, "load_baselines_mod", lambda: FakeBench)
+    monkeypatch.setenv("CI_GATE_OR_MODEL", "qwen/test-model")
+    monkeypatch.delenv("CI_GATE_OR_EFFORT", raising=False)
+    guard = {"refused": False, "in": 0, "out": 0, "calls": 0}
+    req = cg._build_openrouter_request(max_usd=2.0, ledger=object(), guard=guard)
+    out = asyncio.run(req("sys", "content"))
+    assert out == '{"status":"none"}'
+    assert (guard["in"], guard["out"], guard["calls"]) == (120, 30, 1)
+    assert seen == {"cap": 2.0, "model": "qwen/test-model", "effort": "low"}
