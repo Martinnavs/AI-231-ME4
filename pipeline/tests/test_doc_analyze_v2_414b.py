@@ -267,7 +267,7 @@ def test_table_compare_join_clinics_and_bakeries_hand_computed(tmp_path: Path) -
     lookup_facts_one = [f for f in res_lookup_one.facts if f.kind == "entity_lookup"]
     assert len(lookup_facts_one) == 1
     assert "Sterile Forceps" in lookup_facts_one[0].text
-    assert "not found in south_clinic_supplies" in lookup_facts_one[0].text
+    assert "not found in South Clinic Supplies" in lookup_facts_one[0].text
 
     # Uniform-shift sensitivity: +10% against 12% policy band -> 1; against 5% cap -> 2
     res_sens_band = v2.table_compare_join(
@@ -337,8 +337,8 @@ def test_analyze_executes_compare_and_preserves_414a_behavior(tmp_path: Path) ->
     assert res.calls == 0
     assert res.spoken is not None
     assert len(res.spoken.split()) <= 45
-    assert "north_clinic_supplies" in res.spoken
-    assert "south_clinic_supplies" in res.spoken
+    assert "North Clinic Supplies" in res.spoken
+    assert "South Clinic Supplies" in res.spoken
     assert set(res.sources) == {"north_clinic_supplies.csv", "south_clinic_supplies.csv"}
     assert len(res.analysis_sections) >= 4
 
@@ -354,8 +354,8 @@ def test_analyze_executes_compare_and_preserves_414a_behavior(tmp_path: Path) ->
     assert res_b.status == "accepted"
     assert res_b.spoken is not None
     assert len(res_b.spoken.split()) <= 45
-    assert "bakery_seven_prices" in res_b.spoken
-    assert "bakery_two_prices" in res_b.spoken
+    assert "Bakery 7 Prices" in res_b.spoken
+    assert "Bakery Two Prices" in res_b.spoken
 
     # One-source question returns None
     assert (
@@ -478,8 +478,8 @@ def test_headline_dedup_identical_sheets_and_entity_balance(tmp_path: Path) -> N
     assert res_bal is not None
     assert res_bal.spoken is not None
     assert len(res_bal.spoken.split()) <= 45
-    assert "mega_depot_stock / Inventory" in res_bal.spoken
-    assert "mini_shop_stock / Inventory" in res_bal.spoken
+    assert "Mega Depot" in res_bal.spoken
+    assert "Mini Shop" in res_bal.spoken
 
 
 # --- 5. Faithfulness gate extensions & zero-overlap abstention ----------------

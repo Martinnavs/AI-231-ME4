@@ -1083,9 +1083,10 @@ def test_scope_relevance_labels_qty_barcode_and_crosscheck(
     )
     assert lbl_res is not None
     assert lbl_res.spoken is not None
-    assert "north_clinic_stock / Inventory" in lbl_res.spoken
-    assert any("north_clinic_stock / Inventory" in s for s in lbl_res.analysis_sections)
-    assert any("south_clinic_stock / Inventory" in s for s in lbl_res.analysis_sections)
+    assert "North Clinic" in lbl_res.spoken
+    assert any("North Clinic" in s for s in lbl_res.analysis_sections)
+    assert any("South Clinic" in s for s in lbl_res.analysis_sections)
+    assert set(lbl_res.sources) == {"north_clinic_stock.csv", "south_clinic_stock.csv"}
 
     # (e) Quantity column choice: shelf_qty vs total_qty prefers total_qty & names it
     qty_dir = tmp_path / "qty_corpus"
@@ -1311,7 +1312,7 @@ def test_entity_scoping_name_normalisation_and_section_hygiene(tmp_path: Path) -
         assert north_res is not None
         assert north_res.status == "accepted"
         assert north_res.spoken is not None
-        assert "north_clinic_stock / Inventory" in north_res.spoken
+        assert "North Clinic" in north_res.spoken
         assert "south_clinic_stock" not in north_res.spoken
         assert not any("south_clinic_stock" in s for s in north_res.analysis_sections)
         assert north_res.sources == ["north_clinic_stock.csv"]
@@ -1329,8 +1330,9 @@ def test_entity_scoping_name_normalisation_and_section_hygiene(tmp_path: Path) -
     )
     assert both_res is not None
     assert both_res.spoken is not None
-    assert any("north_clinic_stock / Inventory" in s for s in both_res.analysis_sections)
-    assert any("south_clinic_stock / Inventory" in s for s in both_res.analysis_sections)
+    assert any("North Clinic" in s for s in both_res.analysis_sections)
+    assert any("South Clinic" in s for s in both_res.analysis_sections)
+    assert set(both_res.sources) == {"north_clinic_stock.csv", "south_clinic_stock.csv"}
 
     # (d) Number-word entity scoping: Seven-Eleven depot vs 7_11_depot_stock.csv
     num_dir = tmp_path / "num_corpus"
@@ -1374,7 +1376,7 @@ def test_entity_scoping_name_normalisation_and_section_hygiene(tmp_path: Path) -
         assert seven_res is not None
         assert seven_res.status == "accepted"
         assert seven_res.spoken is not None
-        assert "7_11_depot_stock" in seven_res.spoken
+        assert "Seven-Eleven" in seven_res.spoken
         assert "west_depot_stock" not in seven_res.spoken
         assert not any("west_depot_stock" in s for s in seven_res.analysis_sections)
         assert seven_res.sources == ["7_11_depot_stock.csv"]
@@ -1517,12 +1519,12 @@ def test_fix_request_5_collective_scoping_flag_hygiene_and_plan_headline(tmp_pat
     assert res_both.status == "accepted"
     assert res_both.spoken is not None
     assert len(res_both.spoken.split()) <= 45
-    assert "north_shop_stock / Inventory" in res_both.spoken
-    assert "east_market_stock / Inventory" in res_both.spoken
+    assert "North Shop" in res_both.spoken
+    assert "East Market" in res_both.spoken
     assert "at or below reorder_level" in res_both.spoken.lower()
     assert set(res_both.sources) == {"north_shop_stock.csv", "east_market_stock.csv"}
-    assert any("north_shop_stock / Inventory" in s for s in res_both.analysis_sections)
-    assert any("east_market_stock / Inventory" in s for s in res_both.analysis_sections)
+    assert any("North Shop" in s for s in res_both.analysis_sections)
+    assert any("East Market" in s for s in res_both.analysis_sections)
     assert "active?" not in res_both.spoken.lower()
     assert "top category" not in res_both.spoken.lower()
 
@@ -1533,7 +1535,7 @@ def test_fix_request_5_collective_scoping_flag_hygiene_and_plan_headline(tmp_pat
     assert res_plan.status == "accepted"
     assert res_plan.spoken is not None
     assert len(res_plan.spoken.split()) <= 45
-    assert "north_shop_stock / Inventory" in res_plan.spoken
+    assert "North Shop" in res_plan.spoken
     assert "east_market_stock" not in res_plan.spoken
     assert not any("east_market_stock" in s for s in res_plan.analysis_sections)
     assert "active?" not in res_plan.spoken.lower()
