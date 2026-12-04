@@ -1414,3 +1414,151 @@ def test_entity_scoping_name_normalisation_and_section_hygiene(tmp_path: Path) -
     assert active_res.spoken is not None
     assert "active? counts:" in active_res.spoken.lower()
     assert "south_clinic_stock" not in active_res.spoken
+
+
+# --- 10. Fix-request 5: collective cues, generic entity words, Active? leak, plan headline -
+def test_fix_request_5_collective_scoping_flag_hygiene_and_plan_headline(tmp_path: Path) -> None:
+    sheet_sql = _sheet_sql()
+    fr5_dir = tmp_path / "fr5_corpus"
+    fr5_dir.mkdir(parents=True, exist_ok=True)
+    fr5_db = tmp_path / "fr5.db.sheets.db"
+
+    north_shop_csv = fr5_dir / "north_shop_stock.csv"
+    east_market_csv = fr5_dir / "east_market_stock.csv"
+    _write_csv(
+        north_shop_csv,
+        [
+            "sku",
+            "item_name",
+            "category",
+            "qty",
+            "reorder_level",
+            "expiry_date",
+            "Active?",
+            "item_status",
+        ],
+        [
+            ["N-1", "Oat Drink", "Beverage", 0, 10, "2026-11-15", "Active", "Reorder"],
+            ["N-2", "Green Juice", "Beverage", 3, 10, "2026-12-06", "Active", "Reorder"],
+            ["N-3", "Rice Cake", "Snacks", 25, 10, "2026-12-08", "Active", "Active"],
+            ["N-4", "Chili Oil", "Condiments", 30, 10, "2026-12-18", "Active", "Active"],
+            ["N-5", "Seaweed Pack", "Snacks", 40, 10, "2027-02-01", "Active", "Active"],
+            ["N-6", "Herbal Tea", "Beverage", 50, 10, "2026-11-25", "Discontinued", "Active"],
+        ],
+    )
+    _write_csv(
+        east_market_csv,
+        ["sku", "item_name", "category", "qty", "reorder_level", "expiry_date", "Active?"],
+        [
+            ["E-1", "Soy Sauce", "Condiments", 1, 12, "2026-12-05", "Active"],
+            ["E-2", "Corn Chips", "Snacks", 4, 12, "2026-12-09", "Active"],
+            ["E-3", "Honey Jar", "Pantry", 5, 10, "2027-01-15", "Active"],
+            ["E-4", "Olive Oil", "Pantry", 35, 10, "2027-03-01", "Active"],
+            ["E-5", "Black Pepper", "Spices", 45, 10, "2027-04-01", "Active"],
+            ["E-6", "Curry Powder", "Spices", 55, 10, "2027-05-01", "Discontinued"],
+        ],
+    )
+    sheet_sql.ingest_spreadsheet_file(
+        fr5_db, north_shop_csv, "north_shop_stock.csv", normalize_dates=True
+    )
+    sheet_sql.ingest_spreadsheet_file(
+        fr5_db, east_market_csv, "east_market_stock.csv", normalize_dates=True
+    )
+    conn = sqlite3.connect(str(fr5_db))
+    conn.execute("UPDATE sheet_cards SET sheet_name = 'Inventory'")
+    conn.commit()
+    conn.close()
+
+    fr5_cat = v2.corpus_catalog(None, fr5_db)
+    assert len(fr5_cat.tables) == 2
+
+    # 1(a) Generic container/place words never ground or scope by themselves
+    for generic_q in (
+        "Where is the nearest shop?",
+        "Which shop has stock?",
+        "Show me the warehouse inventory list",
+        "Which store branch has the best depot location?",
+    ):
+        assert v2.grounded(generic_q, fr5_cat) is None, f"Generic-word leak: {generic_q}"
+
+    assert v2._name_match_tokens("north_shop_stock", "What should I reorder at the shop?") == set()
+    assert "north shop" in v2._name_match_tokens(
+        "north_shop_stock", "What should I reorder at North Shop?"
+    )
+    assert v2.grounded("What is in North Shop?", fr5_cat) is not None
+
+    # 1(b) Collective cues ALWAYS disable scoping and keep every table
+    for coll_q in (
+        "I run both stores. What should I reorder first?",
+        "Check all shops for low stock.",
+        "Review each branch before Monday.",
+        "Audit every store inventory.",
+        "Is either shop running low?",
+        "Compare the two stores.",
+        "What needs attention across stores?",
+        "What needs attention across clinics?",
+        "What needs attention across branches?",
+        "What needs attention across shops?",
+        "What needs attention across sites?",
+    ):
+        assert len(v2._scope_tables(fr5_cat, coll_q)) == 2, f"Collective cue scoped: {coll_q}"
+
+    # Generic word "shop" alone also never narrows away east_market_stock
+    assert len(v2._scope_tables(fr5_cat, "What should I reorder first at the shop?")) == 2
+    assert len(v2._scope_tables(fr5_cat, "What should I reorder first at North Shop?")) == 1
+
+    # Exact sh-001 shape over north_shop_stock.csv (contains "shop") & east_market_stock.csv
+    q_both = (
+        "I run both stores. Based on stock, reorder points and expiry dates, "
+        "what should I reorder first, move between stores, or pull off the shelf?"
+    )
+    res_both = v2.analyze(q_both, sheets_db=fr5_db, now=NOW, budget_s=10.0)
+    assert res_both is not None
+    assert res_both.status == "accepted"
+    assert res_both.spoken is not None
+    assert len(res_both.spoken.split()) <= 45
+    assert "north_shop_stock / Inventory" in res_both.spoken
+    assert "east_market_stock / Inventory" in res_both.spoken
+    assert "at or below reorder_level" in res_both.spoken.lower()
+    assert set(res_both.sources) == {"north_shop_stock.csv", "east_market_stock.csv"}
+    assert any("north_shop_stock / Inventory" in s for s in res_both.analysis_sections)
+    assert any("east_market_stock / Inventory" in s for s in res_both.analysis_sections)
+    assert "active?" not in res_both.spoken.lower()
+    assert "top category" not in res_both.spoken.lower()
+
+    # 2 & 3. Section hygiene (Active? with Active/Discontinued) + plan headline ordering
+    q_plan = "I'm taking over North Shop on Monday, what should I do in my first week?"
+    res_plan = v2.analyze(q_plan, sheets_db=fr5_db, now=NOW, budget_s=10.0)
+    assert res_plan is not None
+    assert res_plan.status == "accepted"
+    assert res_plan.spoken is not None
+    assert len(res_plan.spoken.split()) <= 45
+    assert "north_shop_stock / Inventory" in res_plan.spoken
+    assert "east_market_stock" not in res_plan.spoken
+    assert not any("east_market_stock" in s for s in res_plan.analysis_sections)
+    assert "active?" not in res_plan.spoken.lower()
+    assert "discontinued" not in res_plan.spoken.lower()
+    assert not any(
+        "active?" in s.lower() or "discontinued" in s.lower() for s in res_plan.analysis_sections
+    )
+    assert "top category" not in res_plan.spoken.lower()
+    assert not any("top category" in s.lower() for s in res_plan.analysis_sections)
+
+    # Actionable ordering: threshold (reorder) first, then past-due/expiring, never status mix
+    spoken_low = res_plan.spoken.lower()
+    idx_thr = spoken_low.index("at or below reorder_level")
+    idx_dw = spoken_low.index("past due")
+    assert idx_thr < idx_dw
+    assert "item_status counts" not in spoken_low
+
+    # Explicit Active?/Discontinued cues DO surface flag counts
+    for flag_q in (
+        "How many items are discontinued in North Shop?",
+        "What is the status of items in North Shop?",
+    ):
+        flag_res = v2.analyze(flag_q, sheets_db=fr5_db, now=NOW, budget_s=10.0)
+        assert flag_res is not None
+        assert flag_res.status == "accepted"
+        assert flag_res.spoken is not None
+        assert "active? counts:" in flag_res.spoken.lower()
+        assert "east_market_stock" not in flag_res.spoken
