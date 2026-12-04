@@ -851,6 +851,12 @@ def doc_docweb_enabled() -> bool:
     return _env_flag("DOC_DOCWEB")
 
 
+def doc_quote_norm_enabled() -> bool:
+    """Format-tolerant quote guard normalization (ticket 412): env
+    ``DOC_QUOTE_NORM``, default OFF. Flag off = current behaviour byte-identical."""
+    return _env_flag("DOC_QUOTE_NORM")
+
+
 def doc_analyze_enabled() -> bool:
     """Bounded open-ended analysis mode (ticket 407c): env ``DOC_ANALYZE``,
     default OFF. Flag off = current behaviour byte-identical."""
@@ -1275,6 +1281,47 @@ def _parse_multifile_quotes(reply: Mapping[str, Any]) -> list[tuple[str, str]]:
     return out[:4]
 
 
+_QUOTE_DASH_TRANS = str.maketrans(
+    {
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2012": "-",
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2015": "-",
+        "\u2212": "-",
+        "\ufe63": "-",
+        "\uff0d": "-",
+    }
+)
+_QUOTE_ISO_DATETIME_RE = re.compile(
+    r"\b(\d{4})-(\d{1,2})-(\d{1,2})"
+    r"(?:[tT ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[zZ]|[+-]\d{2}:?\d{2})?)?\b"
+)
+_QUOTE_NUM_NORM_RE = re.compile(r"(?<![\d.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?!(?:\.\d|\d))")
+
+
+def _normalize_quote_num(match: re.Match[str]) -> str:
+    whole = match.group(1).replace(",", "")
+    frac = match.group(2)
+    if frac is None:
+        return whole
+    trimmed = frac.rstrip("0")
+    return f"{whole}.{trimmed}" if trimmed else whole
+
+
+def _normalize_quote(text: str) -> str:
+    """Format-tolerant normalizer for ``multifile_guard`` behind ``DOC_QUOTE_NORM``."""
+    s = str(text or "").casefold().translate(_QUOTE_DASH_TRANS)
+    s = _QUOTE_ISO_DATETIME_RE.sub(
+        lambda m: f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}",
+        s,
+    )
+    s = s.replace("|", " ")
+    s = _QUOTE_NUM_NORM_RE.sub(_normalize_quote_num, s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def multifile_guard(
     question: str,
     answer: str,
@@ -1284,6 +1331,7 @@ def multifile_guard(
     *,
     file_names: Sequence[str],
     now: datetime | None = None,
+    trace: dict[str, Any] | None = None,
 ) -> tuple[str | None, str]:
     """The ticket-349 multi-file verification (arm A; the tool loop reuses it).
     Returns ``(veto, corrected_answer)`` exactly like :func:`l1b_guard`: ``veto`` is
@@ -1299,17 +1347,30 @@ def multifile_guard(
     4. the calc is the ticket 281 safe-AST arithmetic and every non-constant operand
        appears in the QUOTES (the quote digits, not the whole document - the quote
        cap of four quotes of 3-30 words is the raised cap the operands need)."""
+    norm_on = doc_quote_norm_enabled()
+    if norm_on and trace is not None:
+        trace["quote_norm_used"] = False
     if not quotes:
         return "quote_grounding", answer
     for file_, _quote in quotes:
         if resolve_file_name(file_, file_names) is None:
             return "quote_file_unknown", answer
+    norm_used = False
     for file_, quote in quotes:
         text = files_text.get(resolve_file_name(file_, file_names) or "")
         if text is None:
             return "quote_file_not_loaded", answer
-        if not quote or _fold(quote) not in _fold(text):
+        if not quote:
             return "quote_not_verbatim", answer
+        if _fold(quote) not in _fold(text):
+            if not norm_on:
+                return "quote_not_verbatim", answer
+            norm_quote = _normalize_quote(quote)
+            if not norm_quote or norm_quote not in _normalize_quote(text):
+                return "quote_not_verbatim", answer
+            norm_used = True
+    if norm_on and trace is not None:
+        trace["quote_norm_used"] = norm_used
     if (
         doc_trunc_guard_enabled()
         and any(_PARTIAL_VIEW_MARKER in text for text in files_text.values())
@@ -1356,6 +1417,7 @@ def finalize_multifile_answer(
     now: datetime,
     sources: Sequence[str],
     calls: int,
+    trace: dict[str, Any] | None = None,
 ) -> DocResult:
     """Parse and verify a multi-file reader or tool-loop reply (ticket 349) into the
     wholedoc lane's ``DocResult``. The per-file verification of :func:`multifile_guard`
@@ -1386,6 +1448,7 @@ def finalize_multifile_answer(
         files_text,
         file_names=file_names,
         now=now,
+        trace=trace,
     )
     quote_texts = [q for _, q in quotes]
     quote_files = [str(f) for f, _ in quotes]
@@ -1944,19 +2007,28 @@ async def read_documents(
                 file_cards=file_cards,
                 diagram_edges=diagram_edges,
             )
-    if not passages:
-        return DocResult("none", sources=sources, calls=0)
-    # ticket 290: the retrieval has resolved which file the lane reads - the first
-    # narration line may honestly name it (no model call: SQLite is milliseconds)
-    if sources:
-        await _emit_progress(progress, "file", {"file": sources[0]})
-
     docweb_on = doc_docweb_enabled()
     needs_web = False
     if docweb_on:
         from voice_pipeline import intent_parser
 
         needs_web = bool(intent_parser.parse_intent(question, list(file_names)).get("needs_web"))
+
+    if not passages:
+        if docweb_on and needs_web and web is not None:
+            return await _web_only_fallback(
+                web=web,
+                web_q=question,
+                sources=sources,
+                calls=0,
+                budget_s=budget_s,
+                started=started,
+            )
+        return DocResult("none", sources=sources, calls=0)
+    # ticket 290: the retrieval has resolved which file the lane reads - the first
+    # narration line may honestly name it (no model call: SQLite is milliseconds)
+    if sources:
+        await _emit_progress(progress, "file", {"file": sources[0]})
 
     document = doc_text(passages)
     files_text = doc_text_by_file(passages) if multifile else {}
@@ -2054,6 +2126,15 @@ async def read_documents(
                 calls=calls,
             )
             if local_res.status != "accepted":
+                if local_res.rejected is None and web is not None:
+                    return await _web_only_fallback(
+                        web=web,
+                        web_q=question,
+                        sources=sources,
+                        calls=calls,
+                        budget_s=budget_s,
+                        started=started,
+                    )
                 return local_res
             web_q_mf = str(reply.get("web_question") or "").strip() or question
             if web is None:
@@ -2107,6 +2188,35 @@ async def read_documents(
         # fall-through DocResult("web") stands for the caller's own web fallback/miss
         # path (the document part rides along for the logs).
         has_local_web_half = docweb_on and needs_web and bool(answer)
+        if docweb_on and needs_web and not answer:
+            if file_ and not _file_known(file_, file_names):
+                return DocResult("none", sources=sources, calls=calls)
+            if web is not None:
+                return await _web_only_fallback(
+                    web=web,
+                    web_q=question,
+                    sources=sources,
+                    calls=calls,
+                    budget_s=budget_s,
+                    started=started,
+                )
+            return (
+                DocResult(
+                    "web",
+                    answer=None,
+                    file=file_ or None,
+                    quotes=[quote] if quote else [],
+                    web_question=web_q,
+                    calc=calc_expr,
+                    sources=sources,
+                    calls=calls,
+                    cited_pages=pages,
+                    quote_found=_quote_found(quote, document),
+                    quote_files=[file_] if file_ else [],
+                )
+                if web_q
+                else DocResult("none", sources=sources, calls=calls)
+            )
         if not web_q and not has_local_web_half:
             return DocResult("none", sources=sources, calls=calls)
         if file_ and not _file_known(file_, file_names):
@@ -2213,6 +2323,15 @@ async def read_documents(
         )
 
     if status != "answer" or not answer:
+        if docweb_on and needs_web and web is not None:
+            return await _web_only_fallback(
+                web=web,
+                web_q=question,
+                sources=sources,
+                calls=calls,
+                budget_s=budget_s,
+                started=started,
+            )
         # "none" (or an "answer" with no answer text): the documents do not state it -
         # exactly the lane's honest miss, so the web fallback runs unchanged
         return DocResult("none", sources=sources, calls=calls)
@@ -2347,7 +2466,31 @@ def _format_local_provenance(spoken: str) -> str:
     return out
 
 
-async def _attach_web_half(
+async def _call_web_within_budget(
+    web: Callable[[str], Awaitable[str | None]],
+    web_q: str,
+    *,
+    budget_s: float,
+    started: float,
+) -> str | None:
+    """Call ``web(web_q)`` inside the recomputed remaining budget; return None on miss/hedge."""
+    remaining = budget_s - (time.monotonic() - started)
+    raw_web: str | None = None
+    if remaining >= 1.5:
+        with contextlib.suppress(TimeoutError, Exception):
+            raw_web = await asyncio.wait_for(web(web_q), timeout=remaining)
+    web_clean = str(raw_web).strip() if isinstance(raw_web, str) else ""
+    if not web_clean or _is_hedged_web(web_clean):
+        return None
+    return web_clean
+
+
+def _format_web_provenance(web_clean: str) -> str:
+    """Format a confirmed web reply with an ``On the web, ...`` lead."""
+    return web_clean if web_clean.lower().startswith("on the web") else f"On the web, {web_clean}"
+
+
+async def attach_web_half(
     local_res: DocResult,
     *,
     web: Callable[[str], Awaitable[str | None]],
@@ -2357,22 +2500,13 @@ async def _attach_web_half(
 ) -> DocResult:
     """Attempt the web half inside the true remaining budget, preserving ``local_res``."""
     local_spoken = _format_local_provenance(local_res.spoken or local_res.answer or "")
-    remaining = budget_s - (time.monotonic() - started)
-    raw_web: str | None = None
-    if remaining >= 1.5:
-        with contextlib.suppress(TimeoutError, Exception):
-            raw_web = await asyncio.wait_for(web(web_q), timeout=remaining)
-    web_clean = str(raw_web).strip() if isinstance(raw_web, str) else ""
-    if web_clean and not _is_hedged_web(web_clean):
-        web_spoken = (
-            web_clean if web_clean.lower().startswith("on the web") else f"On the web, {web_clean}"
-        )
+    confirmed_web = await _call_web_within_budget(web, web_q, budget_s=budget_s, started=started)
+    if confirmed_web is not None:
+        web_spoken = _format_web_provenance(confirmed_web)
         spoken = f"{local_spoken} {web_spoken}".strip() if local_spoken else web_spoken
-        confirmed_web: str | None = web_clean
     else:
         hedge = "I couldn't confirm the rest on the web."
         spoken = f"{local_spoken} {hedge}".strip() if local_spoken else hedge
-        confirmed_web = None
     return DocResult(
         "accepted",
         spoken=spoken,
@@ -2390,6 +2524,33 @@ async def _attach_web_half(
         cited_pages=list(local_res.cited_pages),
         quote_found=local_res.quote_found,
         quote_files=list(local_res.quote_files),
+    )
+
+
+_attach_web_half = attach_web_half
+
+
+async def _web_only_fallback(
+    *,
+    web: Callable[[str], Awaitable[str | None]],
+    web_q: str,
+    sources: Sequence[str],
+    calls: int,
+    budget_s: float,
+    started: float,
+) -> DocResult:
+    """Web-only fallback behind ``DOC_DOCWEB`` when ``needs_web`` is True and
+    the local half is absent."""
+    web_clean = await _call_web_within_budget(web, web_q, budget_s=budget_s, started=started)
+    if web_clean is None:
+        return DocResult("none", sources=list(sources), calls=calls, web_question=web_q)
+    return DocResult(
+        "accepted",
+        spoken=f"Your files do not cover that. {_format_web_provenance(web_clean)}",
+        web_question=web_q,
+        web_text=web_clean,
+        sources=list(sources),
+        calls=calls,
     )
 
 

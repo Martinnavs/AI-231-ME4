@@ -100,9 +100,11 @@ from voice_pipeline.doc_reader import (
     READER_THINKING_CALC,
     _emit_progress,
     _now_stamp,
+    attach_web_half,
     doc_bridge_hop_enabled,
     doc_docweb_enabled,
     doc_loop_force,
+    doc_quote_norm_enabled,
     doc_text,
     doc_text_by_file,
     finalize_multifile_answer,
@@ -300,40 +302,69 @@ def loop_tool_names(*, sheet_sql: bool | None = None) -> tuple[str, ...]:
     return LOOP_TOOL_NAMES_SQL if on else LOOP_TOOL_NAMES
 
 
-def loop_system(*, sheet_sql: bool | None = None, sql_author_on: bool | None = None) -> str:
+def loop_system(
+    *,
+    sheet_sql: bool | None = None,
+    sql_author_on: bool | None = None,
+    docweb: bool = False,
+) -> str:
     """Return the loop system prompt (byte-identical to ``LOOP_SYSTEM`` when flag off)."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
-    if not on:
-        return LOOP_SYSTEM
-    author_on = sql_author.sql_author_enabled() if sql_author_on is None else bool(sql_author_on)
-    tool_line = _SQL_TOOL_AUTHOR_LINE if author_on else _SQL_TOOL_DIRECT_LINE
-    marker = "The document above did not hold the answer,"
-    return LOOP_SYSTEM.replace(marker, f"{tool_line}{_SQL_RULES_LINE}{marker}", 1)
+    prompt = LOOP_SYSTEM
+    if on:
+        author_on = (
+            sql_author.sql_author_enabled() if sql_author_on is None else bool(sql_author_on)
+        )
+        tool_line = _SQL_TOOL_AUTHOR_LINE if author_on else _SQL_TOOL_DIRECT_LINE
+        marker = "The document above did not hold the answer,"
+        prompt = prompt.replace(marker, f"{tool_line}{_SQL_RULES_LINE}{marker}", 1)
+    if docweb:
+        prompt = prompt.replace(
+            '(there is no "web": these are the user\'s own files)',
+            '(when the files state a local part and the rest needs the web, reply status "web" '
+            "with the local answer, verbatim quotes, and web_question)",
+        ) + (
+            ' web_question: a self-contained question for the web part when status is "web" '
+            "(null otherwise)."
+        )
+    return prompt
 
 
 def loop_schema(
-    *, sheet_sql: bool | None = None, sql_author_on: bool | None = None
+    *,
+    sheet_sql: bool | None = None,
+    sql_author_on: bool | None = None,
+    docweb: bool = False,
 ) -> dict[str, Any]:
     """Return the loop JSON schema (identical to ``LOOP_SCHEMA`` when flag off)."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
-    if not on:
+    if not on and not docweb:
         return LOOP_SCHEMA
-    author_on = sql_author.sql_author_enabled() if sql_author_on is None else bool(sql_author_on)
     arg_props: dict[str, Any] = {
         "query": {"type": "string"},
         "file": {"type": "string"},
         "expr": {"type": "string"},
     }
-    if author_on:
-        arg_props["question"] = {"type": "string"}
-        arg_props["tables"] = {"type": "string"}
+    tool_names = list(LOOP_TOOL_NAMES_SQL if on else LOOP_TOOL_NAMES)
+    if on:
+        author_on = (
+            sql_author.sql_author_enabled() if sql_author_on is None else bool(sql_author_on)
+        )
+        if author_on:
+            arg_props["question"] = {"type": "string"}
+            arg_props["tables"] = {"type": "string"}
+    extra_props: dict[str, Any] = {}
+    status_enum = ["answer", "none", "tool"]
+    if docweb:
+        extra_props["web_question"] = {"type": ["string", "null"]}
+        status_enum.append("web")
     return {
         "type": "object",
         "properties": {
             "tool": {
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string", "enum": list(LOOP_TOOL_NAMES_SQL)},
+                    "name": {"type": "string", "enum": tool_names},
                     "args": {
                         "type": "object",
                         "properties": arg_props,
@@ -342,7 +373,8 @@ def loop_schema(
                 "required": ["name", "args"],
             },
             **READER_SCHEMA_MULTIFILE["properties"],
-            "status": {"type": "string", "enum": ["answer", "none", "tool"]},
+            **extra_props,
+            "status": {"type": "string", "enum": status_enum},
         },
         "required": ["status"],
     }
@@ -540,6 +572,7 @@ async def cascade(
     sheet_dates: bool | None = None,
     agg_route: bool | None = None,
     docweb: bool | None = None,
+    web: Callable[[str], Awaitable[str | None]] | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     """The CASCADE entry (ticket 366). The caller runs step 0 - the unchanged
     single pass (``read_documents`` with its own gate) - first, and hands the
@@ -625,6 +658,9 @@ async def cascade(
     # ticket 407b (DOC_DOCWEB): a ``doc_plus_web`` ask enters the loop only when
     # the flag is on AND a local half is present.
     docweb_on = doc_docweb_enabled() if docweb is None else bool(docweb)
+    needs_web = (
+        bool(parse_intent(question, list(file_names)).get("needs_web")) if docweb_on else False
+    )
     has_local_half = bool(
         (step0.answer or "").strip() or step0.sources or step0.quotes or step0.file
     )
@@ -679,6 +715,21 @@ async def cascade(
             seed=seed,
         )
         if result is not None:
+            if (
+                docweb_on
+                and needs_web
+                and web is not None
+                and result.status == "accepted"
+                and result.web_text is None
+            ):
+                bridge_s = float(btrace.get("bridge_s") or 0.0)
+                result = await attach_web_half(
+                    result,
+                    web=web,
+                    web_q=question,
+                    budget_s=budget_s,
+                    started=time.monotonic() - (elapsed_s + bridge_s),
+                )
             # the bridge is DECISIVE (a verified answer, or the step-0 honest
             # miss standing): the free loop does not run
             return result, doc_bridge.attach_bridge_trace(
@@ -716,6 +767,9 @@ async def cascade(
             sql_author_fn=sql_author_fn,
             sheet_dates=dates_on,
             agg_forced=agg_forced,
+            web=web,
+            docweb_on=docweb_on,
+            needs_web=needs_web,
         )
         return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
@@ -739,6 +793,9 @@ async def cascade(
         sql_author_fn=sql_author_fn,
         sheet_dates=dates_on,
         agg_forced=agg_forced,
+        web=web,
+        docweb_on=docweb_on,
+        needs_web=needs_web,
     )
 
 
@@ -766,15 +823,22 @@ async def _run_loop(
     | None = None,
     sheet_dates: bool = False,
     agg_forced: bool = False,
+    web: Callable[[str], Awaitable[str | None]] | None = None,
+    docweb_on: bool = False,
+    needs_web: bool = False,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
     sql_queries: list[str] = []
+    norm_on = doc_quote_norm_enabled()
+    norm_trace: dict[str, Any] = {}
 
     def _attach_sql_trace(tr: dict[str, Any]) -> dict[str, Any]:
         if sheet_sql:
             tr["sql_calls"] = sql_calls
             tr["sql_queries"] = list(sql_queries)
+        if norm_on and "quote_norm_used" in norm_trace:
+            tr["quote_norm_used"] = bool(norm_trace["quote_norm_used"])
         return tr
 
     def _stop(stop_reason: str, loop_calls: int) -> tuple[DocResult, dict[str, Any]]:
@@ -873,8 +937,16 @@ async def _run_loop(
             return _stop("wall_clock", call_no - 1)
         calls += 1
         active_author = sheet_sql and author_flag and not author_failed
-        sys_prompt = loop_system(sheet_sql=sheet_sql, sql_author_on=active_author)
-        schema = loop_schema(sheet_sql=sheet_sql, sql_author_on=active_author)
+        sys_prompt = loop_system(
+            sheet_sql=sheet_sql,
+            sql_author_on=active_author,
+            docweb=docweb_on and needs_web,
+        )
+        schema = loop_schema(
+            sheet_sql=sheet_sql,
+            sql_author_on=active_author,
+            docweb=docweb_on and needs_web,
+        )
         try:
             raw = await asyncio.wait_for(
                 request(
@@ -920,11 +992,14 @@ async def _run_loop(
                     )
                     continue
                 return _stop("unverified_answer", call_no)
+            reply_status = reply.get("status")
             verify_reply = (
                 _normalize_sql_quote_files(reply, table_to_file, file_names)
                 if sql_calls > 0
                 else reply
             )
+            if docweb_on and needs_web and reply_status == "web":
+                verify_reply = {**verify_reply, "status": "answer"}
             result = finalize_multifile_answer(
                 verify_reply,
                 question,
@@ -934,8 +1009,35 @@ async def _run_loop(
                 now=now,
                 sources=sources,
                 calls=calls,
+                trace=norm_trace if norm_on else None,
             )
             if result.status == "accepted":
+                if docweb_on and needs_web:
+                    web_q = str(reply.get("web_question") or "").strip() or question
+                    if web is not None:
+                        result = await attach_web_half(
+                            result,
+                            web=web,
+                            web_q=web_q,
+                            budget_s=budget_s,
+                            started=started - elapsed_s,
+                        )
+                    elif reply_status == "web":
+                        result = DocResult(
+                            "web",
+                            answer=result.answer,
+                            file=result.file,
+                            quotes=list(result.quotes),
+                            web_question=web_q,
+                            calc=result.calc,
+                            sources=list(result.sources),
+                            calls=result.calls,
+                            source_year=result.source_year,
+                            date_min=result.date_min,
+                            date_max=result.date_max,
+                            quote_found=result.quote_found,
+                            quote_files=list(result.quote_files),
+                        )
                 return result, _attach_sql_trace(
                     _trace(
                         step0,
