@@ -1810,7 +1810,9 @@ _NUMBER_WORD_RE = re.compile(r"\b(" + "|".join(_NUMBER_WORDS) + r")\b", re.IGNOR
 def _words_to_digits(s: str) -> str:
     """Spoken answers say "four turbines" where the gold says "4" (or "Four"): both sides are
     compared in digits. "one" is left alone (it is mostly the pronoun/determiner)."""
-    return _NUMBER_WORD_RE.sub(lambda m: _NUMBER_WORDS[m.group(1).lower()], s)
+    s = _NUMBER_WORD_RE.sub(lambda m: _NUMBER_WORDS[m.group(1).lower()], s)
+    # "4th floor" / "January 4th" -> "4": the gold writes the bare number
+    return re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", r"\1", s, flags=re.IGNORECASE)
 
 
 def _norm_text(s: str) -> str:
@@ -1975,7 +1977,7 @@ def check_spoken_hygiene(spoken: str) -> list[str]:
 def _match_entity_tokens(pred: str, candidate: str) -> bool:
     """Check non-numeric entity tokens from candidate appear in pred."""
     # Remove numbers/units/filler from candidate to get entity words
-    cand_clean = _norm_text(re.sub(r"[-+]?\d[\d,]*(?:\.\d+)?%?", " ", candidate))
+    cand_clean = _norm_text(re.sub(r"[-+]?\d[\d,]*(?:\.\d+)?%?", " ", _words_to_digits(candidate)))
     pred_clean = _norm_text(pred)
     words = [
         w

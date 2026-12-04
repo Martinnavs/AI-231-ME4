@@ -175,3 +175,9 @@ def test_openrouter_request_mirrors_the_bench_guard(monkeypatch) -> None:
     assert out == '{"status":"none"}'
     assert (guard["in"], guard["out"], guard["calls"]) == (120, 30, 1)
     assert seen == {"cap": 2.0, "model": "qwen/test-model", "effort": "low"}
+
+
+def test_ordinal_suffix_matches_bare_number_gold() -> None:
+    row = _entity_row("Floor 4", [])
+    assert _score(row, "Ines Karrow is on the 4th floor.")["verdict"] == "right"
+    assert _score(row, "Ines Karrow is on the 5th floor.")["verdict"] == "wrong"
