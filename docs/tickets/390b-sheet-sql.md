@@ -51,3 +51,26 @@ before the page-less window fix; the remaining misses are aggregates and formula
 - No change to the answer prompt or lanes beyond the `sql` tool; no writes to the main corpus DB; no new dependency (sqlite3 stdlib); no pivot/array formulas; no routing/cards v2.
 - No clarification questions; no security hardening beyond read-only + validator (Pi only talks to the laptop).
 - No commits.
+
+## Execution Log
+
+### 2026-12-04 (agy)
+- Created `src/voice_agent/rag/sheet_sql.py`:
+  - Side DB `<corpus_db>.sheets.db` (`sheets_db_path`) with `sheet_cards` and `sheet_columns("table", "column", original_header, sqltype, sample_values, distinct_values)`; never writes to the main corpus DB.
+  - Extracts tables (`header row + >= 5 data rows`) from `.xlsx`/`.xlsm` (merging 390a `xlsx_formulas.evaluate_workbook` overlay when uncached formulas exist), `.csv`/`.tsv`, and `.xls`.
+  - Collision-safe table names `t_<file_stem>__<sheet>` (`make_table_name`), snake_case column sanitiser (`Stock Value (PHP)` -> `stock_value_php`, duplicate headers -> `_2`/`_3`, empty headers -> `col_<n>`), SQLite keyword quoting (`quote_identifier`), and column type inference (`INTEGER`/`REAL`/`DATE`-as-ISO-`TEXT`/`TEXT`, treating `"N/A"`/`"-"`/`#N/A` sentinels as `NULL` in numeric/date columns so comparisons and aggregates remain numeric).
+  - SQL lexer validator (`validate_readonly_sql`) rejecting multiple statements, non-`SELECT`/`WITH`, `PRAGMA`, `ATTACH`, writes/DDL/DML, and comments hiding a second statement while allowing `WITH`/`JOIN`/`GROUP BY`/subqueries and keywords inside string literals or double-quoted identifiers.
+  - `run_readonly_sql` opens `mode=ro` with `PRAGMA query_only = ON`, enforces a 2 s progress-handler timeout, caps returned rows at 50 while counting full `row_count`, and formats `matched_names` when `1 <= row_count <= 10`.
+- Edited `src/voice_agent/rag/ingest.py`:
+  - Added `_maybe_ingest_sheet_sql` behind `VOICE_AGENT_RAG_SHEET_SQL` (default ON; `"0"`/`"false"`/`"off"`/`"no"` disables) after `load_file` in both zip ingest (before staged workbook cleanup) and folder ingest (plus incremental rebuild/delete cleanup), leaving `files`/`chunk_data`/`file_cards`/`fts` untouched.
+- Created `pipeline/src/voice_pipeline/sql_author.py`:
+  - Optional OpenRouter SQL author behind `DOC_SQL_AUTHOR=openrouter` (default OFF), building a prompt of ONLY schema cards + question (zero raw row data), calling `DOC_SQL_OPENROUTER_MODEL` via `provider_failover` with a 5 s timeout, validating one read-only `SELECT`/`WITH`, and never logging or exposing the API key.
+- Edited `pipeline/src/voice_pipeline/doc_loop.py`:
+  - Gated behind `DOC_SHEET_SQL` (default OFF; when unset, `LOOP_TOOL_NAMES`, `LOOP_SYSTEM`, `LOOP_SCHEMA`, `_loop_content`, `loop_eligible`, and `trace` keys remain byte-identical to today).
+  - When `DOC_SHEET_SQL` is ON: adds `"sql"` to `loop_tool_names()`, prompt instructions ("tool result WINS over your own arithmetic", abstain when a filter value is missing from distinct values, cite source file + verbatim tool line), schema card injection into the loop transcript, ONE repair turn on SQL error, `sql_author` execution with fallback to the loop model on timeout/invalid SQL, grounding of SQL result text in `files_text[rel_key]`, and additive `sql_calls`/`sql_queries` trace fields.
+  - `make_index_tools` keeps its 2-tuple signature while attaching `_sheets_db` when `<corpus_db>.sheets.db` exists so `ci_gate.py`/`bench_baselines.py` also pick it up automatically without modifying those files.
+- Edited `pipeline/src/voice_pipeline/agent_server.py`:
+  - Only in the `_ask_docs` loop wiring block (`_loop_search`/`_loop_read` -> `doc_loop.cascade`): builds `_loop_sql, _sheet_cards = doc_loop.make_sql_tool(<docs_db>.sheets.db)` when `DOC_SHEET_SQL` is enabled and `self.docs_db` has a `.sheets.db` sibling, and passes `sql=_loop_sql, sheet_cards=_sheet_cards` to `doc_loop.cascade`.
+  - Production vs CI-gate wiring difference observed: `scripts/ci_gate.py` holds an in-process `DbIndex` + `db_path` directly (`doc_loop.make_index_tools(index, file_names)` + explicit `bridge_hop=doc_bridge` and captures `loop_trace`), whereas production (`AgentServer._ask_docs`) accesses retrieval via MCP (`self.call_tool("search_docs")` / `self.call_tool("doc_context")`) and only holds `self.docs_db` on the server (used read-only by `self.file_card` and now `make_sql_tool`); when running `--docs-dir` without `--docs-db` (`self.docs_db is None`), no `.sheets.db` path is passed to `AgentServer`.
+- Created `tests/test_sheet_sql_390b.py` and `pipeline/tests/test_doc_loop_sql_390b.py` (offline tests using `openpyxl` in `tmp_path` and fake model/OpenRouter callables).
+- Per Criterion 8, no `python`/`pytest`/`ruff` commands were executed in this run; awaiting orchestrator gate run.

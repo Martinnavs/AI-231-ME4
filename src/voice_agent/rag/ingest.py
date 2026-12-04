@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import collections.abc
+import contextlib
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from voice_agent.rag import sheet_sql
 from voice_agent.rag.canonical_cache import CanonicalCache
 from voice_agent.rag.docindex import (
     SUPPORTED_EXTENSIONS,
@@ -49,6 +51,7 @@ def ocr_default_on() -> bool:
     (born-digital-only), so default-on never slows such corpora down.
     """
     return os.environ.get(OCR_ENV, "").strip().lower() not in ("0", "off", "false", "no")
+
 
 # Generic OS/office junk that is never recorded in the files table, whatever the
 # extension: well-known system/office artifacts and __MACOSX (matched by name in
@@ -535,10 +538,30 @@ def _run_ocr_phase(
 
 def _remove_db(out: Path) -> None:
     """Remove the db file, its WAL sidecars, and the FTS5 sibling."""
-    for base in (out.name, out.name + ".fts"):
+    bases = [out.name, out.name + ".fts"]
+    if sheet_sql.sheet_sql_enabled():
+        bases.append(out.name + ".sheets.db")
+    for base in bases:
         for suffix in ("", "-wal", "-shm", "-journal"):
             p = out.parent / (base + suffix)
             p.unlink(missing_ok=True)
+
+
+def _maybe_ingest_sheet_sql(
+    out: Path,
+    file_path: Path | None,
+    rel_key: str,
+    lf: LoadedFile,
+) -> None:
+    """Populate ``<out>.sheets.db`` for a converted spreadsheet when enabled."""
+    if not sheet_sql.sheet_sql_enabled():
+        return
+    if lf.status != "ok" or file_path is None:
+        return
+    if file_path.suffix.lower() not in sheet_sql.SPREADSHEET_EXTENSIONS:
+        return
+    with contextlib.suppress(Exception):
+        sheet_sql.ingest_spreadsheet_file(sheet_sql.sheets_db_path(out), file_path, rel_key)
 
 
 def _init_meta(
@@ -785,6 +808,8 @@ def ingest(
         )
 
         # Record refused members
+        if sheet_sql.sheet_sql_enabled():
+            sheet_sql.sheets_db_path(out).unlink(missing_ok=True)
         zip_conn = sqlite3.connect(str(out))
         try:
             zip_conn.execute("PRAGMA journal_mode = WAL")
@@ -838,6 +863,7 @@ def ingest(
                 prev=None,
                 now_iso=now_iso,
             )
+            _maybe_ingest_sheet_sql(out, target, rel_key, lf)
             all_parsed.append((rel_key, lf))
             refs = _image_refs(rel_key, lf, lf.chunks, target)
             zip_images[rel_key] = refs
@@ -1217,6 +1243,16 @@ def ingest(
                 except Exception:
                     pass
 
+                if (
+                    sheet_sql.sheet_sql_enabled()
+                    and file_path.suffix.lower() in sheet_sql.SPREADSHEET_EXTENSIONS
+                    and not sheet_sql.has_file_tables(sheet_sql.sheets_db_path(out), rel_key)
+                ):
+                    with contextlib.suppress(Exception):
+                        sheet_sql.ingest_spreadsheet_file(
+                            sheet_sql.sheets_db_path(out), file_path, rel_key
+                        )
+
                 conn.commit()
             else:
                 parse_list.append((file_path, rel_key))
@@ -1363,6 +1399,8 @@ def ingest(
                 except Exception:
                     pass
 
+                _maybe_ingest_sheet_sql(out, rel_key_to_path.get(rel_key), rel_key, lf)
+
                 refs = _image_refs(rel_key, lf, chunks, rel_key_to_path.get(rel_key))
                 n_image_rows = _write_image_rows(conn, rel_key, refs)
 
@@ -1396,6 +1434,9 @@ def ingest(
                     conn.execute("DELETE FROM chunk_data WHERE rel_key = ?", (old_key,))
                     conn.execute("DELETE FROM images WHERE rel_key = ?", (old_key,))
                     conn.execute("DELETE FROM files WHERE rel_key = ?", (old_key,))
+                    if sheet_sql.sheet_sql_enabled():
+                        with contextlib.suppress(Exception):
+                            sheet_sql.remove_file_tables(sheet_sql.sheets_db_path(out), old_key)
         conn.commit()
 
         # Renumber ord 0..N-1 in (rel_key, ord) order. This both fills gaps
