@@ -25,21 +25,15 @@ before the page-less window fix; the remaining misses are aggregates and formula
    returned, always with `row_count` of the full result). Result text states: the SQL run, rows
    returned, and for filters the matched value list when <= 10 names. SQL error -> ONE repair turn
    with the error text. The tool result WINS over the model's own arithmetic (loop prompt line).
-5. SQL AUTHORING SUBAGENT (feasible: provider_failover already speaks OpenRouter): the loop model
-   gives `sql{question: "...", tables: [...]}`; code builds a prompt of ONLY the schema cards +
-   the user's question (no row data) and calls the configured SQL model
-   (`DOC_SQL_MODEL`, default empty = use the loop's own model; OpenRouter model id via
-   `DOC_SQL_OPENROUTER_MODEL`), asks for ONE SQLite SELECT, validates it (4), runs it, returns the
-   result. Budget: <= 5 s for the authoring call, counted inside the 15 s turn; any failure
-   falls back to the loop model writing the SQL itself (same validator). Never print keys; use the
-   existing provider-failover key loading.
+5. WHO WRITES THE SQL (owner decision 2026-12-04 after neon's latency critique): by DEFAULT the loop model itself writes the SELECT (one `sql` tool call with `query`), local and free, inside the 15 s turn. OPTIONAL authoring subagent, flag `DOC_SQL_AUTHOR=openrouter` (default OFF): the loop model gives `sql{question, tables}`; code builds a prompt of ONLY the schema cards + the question (no row data), calls `DOC_SQL_OPENROUTER_MODEL` through the existing provider-failover OpenRouter client with a 5 s timeout, validates (4), runs it; ANY failure falls back to the loop model writing the SQL. It may only be turned on after a measured latency + accuracy win on the spreadsheet rows. Never print keys.
 6. Flag `DOC_SHEET_SQL` (default OFF until the gate passes; "0" byte-identical to today).
 
 ## Files
 - src/voice_agent/rag/sheet_sql.py (new: build tables/cards from a workbook + 390a overlay, sanitise names, type inference, `run_readonly_sql`, validator)
 - src/voice_agent/rag/ingest.py (edit: ONE hook after a spreadsheet is converted, behind `VOICE_AGENT_RAG_SHEET_SQL`)
 - pipeline/src/voice_pipeline/doc_loop.py (edit: add `sql` tool + prompt lines + trace, flag `DOC_SHEET_SQL`)
-- pipeline/src/voice_pipeline/sql_author.py (new: build prompt from schema cards, call the OpenRouter/loop model, return SQL)
+- pipeline/src/voice_pipeline/sql_author.py (new, optional OpenRouter author: prompt from schema cards, call, return SQL; default OFF)
+- pipeline/src/voice_pipeline/agent_server.py (edit ONLY the place where the loop's tool closures (search_files/read_segments) are built, so the `sql` closure reaches the PRODUCTION path exactly like the CI gate's; read how production wires the loop first and report any difference in the Execution Log)
 - tests/test_sheet_sql_390b.py, pipeline/tests/test_doc_loop_sql_390b.py (new)
 - docs/tickets/390b-sheet-sql.md (this file: append your Execution Log entry)
 
@@ -48,7 +42,7 @@ before the page-less window fix; the remaining misses are aggregates and formula
 2. Validator rejects: multiple statements, non-SELECT/WITH, PRAGMA, ATTACH, writes, comments hiding a second statement; accepts WITH/JOIN/GROUP BY/subqueries. Read-only connection proved by a test that a write raises.
 3. Column sanitiser: `Stock Value (PHP)` -> `stock_value_php`, duplicate headers get `_2`, empty header -> `col_<n>`, SQL keywords quoted; catalog keeps the original header.
 4. Loop: a question with an aggregate over a sheet calls `sql`, the answer uses the tool result; row_count and matched names are in the tool text; abstain only when a filter value does not exist in the catalog's distinct values (say so, do not guess).
-5. Authoring subagent: prompt contains ONLY schema cards + question (assert no row data), one SELECT back; on timeout/invalid SQL the loop falls back to the loop model; OpenRouter key never logged.
+5. Authoring subagent (flag `DOC_SQL_AUTHOR`, default OFF): prompt contains ONLY schema cards + question (assert no row data), one SELECT back; on timeout/invalid SQL the loop falls back to the loop model; OpenRouter key never logged. With the flag off the default path (loop model writes the SQL) is the one tested end to end.
 6. Flag off (`DOC_SHEET_SQL` unset): loop prompts, tool list and ingest output byte-identical to today (test).
 7. Offline tests with small workbooks built via openpyxl in `tmp_path` and a fake model callable; ruff-clean by construction (line length 100, sorted imports, `from __future__ import annotations`).
 8. You do NOT run any test, lint or python command. Write code and tests, re-read against 1-7, STOP; the orchestrator runs pytest/ruff and sends a FIX REQUEST.
