@@ -25,6 +25,7 @@ import re
 import subprocess
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -45,6 +46,7 @@ from voice_pipeline import (
     fast_path,
     hard_mode,
     net,
+    outbox,
     provider_failover,
     question,
     search_count,
@@ -391,6 +393,11 @@ class AgentServer:
         # build a server directly.
         self.sufficiency_clock_ok = True
         self._turn_ws: Any = None  # the in-progress turn's socket (R2-5: a closed one is skipped)
+        self.outbox: outbox.Outbox | None = None
+        self.outbox_server: Any = None
+        self.outbox_url: str | None = None
+        self.outbox_notice: str | None = None
+        self._outbox_disabled = False
 
     def file_card(self, rel_key: str) -> dict[str, Any] | None:
         """The file's ingest card from the docs DB (read-only; ticket 259, R2-2): its
@@ -1142,6 +1149,40 @@ class AgentServer:
                 card=self.file_card,
                 now=now,
             )
+        if outbox.outbox_enabled() and not self._outbox_disabled and result.status == "accepted":
+            spoken_orig = result.spoken or ""
+            if outbox.needs_outbox(
+                spoken_orig, result.analysis_sections, outbox.outbox_max_words()
+            ):
+                if self.outbox is None:
+                    self.outbox = outbox.Outbox(outbox.resolve_outbox_dir(self.docs_db))
+                headline = outbox.speakable_headline(spoken_orig)
+                try:
+                    self.outbox.publish(
+                        said,
+                        headline or spoken_orig,
+                        result.answer if result.answer is not None else spoken_orig,
+                        result.analysis_sections,
+                        result.sources or ([result.file] if result.file else []),
+                    )
+                except Exception as exc:
+                    _logger.warning("outbox publish failed; keeping original spoken: %s", exc)
+                else:
+                    new_spoken = (
+                        f"{headline} {outbox.POINTER_LINE}" if headline else outbox.POINTER_LINE
+                    )
+                    result = replace(result, spoken=new_spoken)
+                    if self.outbox_notice:
+                        notice_text = self.outbox_notice
+                        self.outbox_notice = None
+                        with contextlib.suppress(Exception):
+                            await agent_tools.emit_event(
+                                {
+                                    "event": "outbox",
+                                    "url": self.outbox_url or "",
+                                    "text": notice_text,
+                                }
+                            )
         self._doc_cache[key] = result
         self._sources[session] = list(dict.fromkeys(result.sources))
         return result
@@ -2402,6 +2443,25 @@ async def warm_docs(tools: Any) -> None:
         print(f"docs warm-up skipped: {type(exc).__name__}", flush=True)
 
 
+def _start_outbox(server: AgentServer, docs_db: str | Path | None = None) -> None:
+    """Start the LAN outbox HTTP server on `server` when DOC_OUTBOX is enabled."""
+    if not outbox.outbox_enabled():
+        return
+    root = outbox.resolve_outbox_dir(docs_db)
+    httpd = outbox.serve(root, outbox.outbox_host(), outbox.outbox_port())
+    if httpd is None:
+        server.outbox = None
+        server._outbox_disabled = True
+        return
+    server.outbox = outbox.Outbox(root)
+    server.outbox_server = httpd
+    url = outbox.site_url(httpd.server_port)
+    server.outbox_url = url
+    server.outbox_notice = f"Full answers page: {url}"
+    _logger.info("outbox serving %s at %s", root, url)
+    print(f"outbox: {url} (dir {root})", flush=True)
+
+
 async def run(
     port: int,
     live: str | None,
@@ -2548,6 +2608,7 @@ async def run(
     net.prefer_ipv4()  # a broken IPv6 route made the probe call the Pi offline (8 s connects)
     server.probe = OnlineProbe()
     probe_task = asyncio.create_task(server.probe.run())
+    _start_outbox(server, docs_db)
     try:
         guard = token_guard(token) if token else None
         async with serve(server.handle, host, port, process_request=guard):
@@ -2556,6 +2617,9 @@ async def run(
             await asyncio.Future()
     finally:
         probe_task.cancel()
+        if server.outbox_server is not None:
+            server.outbox_server.shutdown()
+            server.outbox_server.server_close()
         await close_llm_sessions()
         # ticket 350: the failover's OpenRouter client (only opened when a failover ran)
         await provider_failover.close_sessions()
