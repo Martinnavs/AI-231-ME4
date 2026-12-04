@@ -110,7 +110,7 @@ from voice_pipeline.doc_reader import (
     safe_calc,
     trim_float,
 )
-from voice_pipeline.intent_parser import parse_intent
+from voice_pipeline.intent_parser import doc_agg_route_enabled, parse_intent, sheet_aggregate_cue
 
 #: The loop's tool names (the model's ``"tool"`` field must name one of these;
 #: a stray arm-B name is not a loop tool).
@@ -121,8 +121,18 @@ LOOP_TOOL_NAMES_SQL: tuple[str, ...] = (*LOOP_TOOL_NAMES, "sql")
 DOC_SHEET_SQL_ENV = "DOC_SHEET_SQL"
 _FLAG_ON = frozenset({"1", "true", "on", "yes"})
 SQL_DEFAULT_MAX_ROWS = 50
+#: ticket 406 (DOC_AGG_ROUTE): the row cap for pure aggregate SELECTs (the
+#: 50-row cap bounds row-detail reads, not aggregate results).
+SQL_AGGREGATE_MAX_ROWS = 500
 SQL_DEFAULT_TIMEOUT_S = 2.0
 _SQL_PROGRESS_INTERVAL = 10_000
+
+
+def doc_sheet_dates_enabled() -> bool:
+    """ticket 406: True when ``DOC_SHEET_DATES`` is explicitly enabled
+    (default OFF). Flag off keeps the loop prompt byte-identical."""
+    return os.environ.get("DOC_SHEET_DATES", "").strip().lower() in _FLAG_ON
+
 
 _SHEET_AGG_CUE_RE = re.compile(
     r"\b(?:how many|count|sum|total|average|avg|mean|cheaper|cheapest|expensive|"
@@ -448,10 +458,16 @@ def _loop_content(
     *,
     doc_seed: str,
     schema_cards_text: str = "",
+    date_note: str = "",
+    agg_note: str = "",
 ) -> str:
     """The loop's first user message: the SAME document the single pass saw (the
     seed), the question, and the [Now:] stamp - the loop starts where the single
-    pass left off."""
+    pass left off.
+
+    ``date_note`` (ticket 406, DOC_SHEET_DATES) and ``agg_note`` (ticket 406,
+    DOC_AGG_ROUTE) are empty unless the caller's flags say otherwise, so the
+    default message is byte-identical to the pre-406 one."""
     doc = (doc_seed or "").strip()
     doc_block = ""
     if doc:
@@ -462,13 +478,23 @@ def _loop_content(
         )
     cards_block = ""
     if schema_cards_text.strip():
-        cards_block = (
-            "Spreadsheet schema cards (use the sql tool for aggregates, counts, "
-            "filters, and joins; never guess a missing distinct value):\n"
-            f"{schema_cards_text.strip()}\n\n"
-        )
+        if date_note:
+            cards_block = (
+                "Spreadsheet schema cards (use the sql tool for aggregates, counts, "
+                "filters, and joins; never guess a missing distinct value):\n"
+                f"{schema_cards_text.strip()}\n"
+                f"{date_note}\n"
+            )
+        else:
+            cards_block = (
+                "Spreadsheet schema cards (use the sql tool for aggregates, counts, "
+                "filters, and joins; never guess a missing distinct value):\n"
+                f"{schema_cards_text.strip()}\n\n"
+            )
+    agg_block = f"{agg_note}\n" if agg_note else ""
     return (
         f"{doc_block}{cards_block}Question: {question}\n{_now_stamp(now)}\n\n"
+        f"{agg_block}"
         "The single pass over the document above did not produce a verified "
         "answer. Use the tools for what is missing, then give the final answer."
     )
@@ -496,6 +522,8 @@ async def cascade(
     sql_author_on: bool | None = None,
     sql_author_fn: Callable[[str, Sequence[Mapping[str, Any]], Sequence[str]], Awaitable[str]]
     | None = None,
+    sheet_dates: bool | None = None,
+    agg_route: bool | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     """The CASCADE entry (ticket 366). The caller runs step 0 - the unchanged
     single pass (``read_documents`` with its own gate) - first, and hands the
@@ -528,8 +556,23 @@ async def cascade(
     budget or the gate's per-row budget); ``elapsed_s`` is everything elapsed
     before the loop may start (step 0 included) - a new step is refused when
     less than :data:`LOOP_MIN_REMAINING_S` of the budget is left.
+
+    ticket 406 (``agg_route`` / ``DOC_AGG_ROUTE``, default OFF): the
+    deterministic aggregate router. When the flag is on, the question carries
+    an aggregate cue (``intent_parser.sheet_aggregate_cue``: how many / count /
+    number of / sum / total / average / per <group> / most / top N), the SQL
+    lane is on with a runnable ``sql`` tool, and one of the SELECTED files
+    (step 0's sources) has a side table in ``.sheets.db`` - the turn MUST
+    obtain the number from the ``sql`` tool: the loop runs even when step 0
+    already answered (the text window is a partial view of the table and its
+    count is not trustworthy), and the loop code-enforces that a final answer
+    without a prior ``sql`` call is not verified. If any condition is missing
+    (not a spreadsheet, the SQL lane is off, no cue, flag off) the existing
+    behaviour stands EXACTLY (flag off: byte-identical).
     """
     sheet_sql_on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
+    dates_on = doc_sheet_dates_enabled() if sheet_dates is None else bool(sheet_dates)
+    agg_route_on = doc_agg_route_enabled() if agg_route is None else bool(agg_route)
     resolved_sql = sql
     resolved_cards: list[dict[str, Any]] = [dict(c) for c in (sheet_cards or ())]
     if sheet_sql_on and resolved_sql is None:
@@ -545,9 +588,30 @@ async def cascade(
 
     has_sheets = sheet_sql_on and (resolved_sql is not None or bool(resolved_cards))
 
-    if not step0_missed(step0):
+    # ticket 406: the deterministic aggregate router (DOC_AGG_ROUTE). Fires only
+    # when EVERY condition holds: flag on, the SQL lane on with a runnable
+    # ``sql`` tool, an aggregate cue in the question, and one of the SELECTED
+    # files (step 0's sources) owning a side table in .sheets.db. Anything
+    # less falls back to the existing behaviour exactly.
+    sheet_rel_keys = {
+        str(c.get("rel_key") or c.get("file") or "")
+        for c in resolved_cards
+        if c.get("rel_key") or c.get("file")
+    }
+    agg_forced = (
+        agg_route_on
+        and sheet_sql_on
+        and resolved_sql is not None
+        and sheet_aggregate_cue(question)
+        and any(str(src) in sheet_rel_keys for src in step0.sources)
+    )
+
+    if not step0_missed(step0) and not agg_forced:
         return step0, _trace(step0, entered=False, loop_calls=0, stop_reason=None, loop_s=0.0)
-    if not loop_eligible(question, file_names, sheet_sql=sheet_sql_on, has_sheets=has_sheets):
+    if not (
+        loop_eligible(question, file_names, sheet_sql=sheet_sql_on, has_sheets=has_sheets)
+        or agg_forced
+    ):
         return step0, _trace(
             step0, entered=False, loop_calls=0, stop_reason="not_eligible", loop_s=0.0
         )
@@ -620,6 +684,8 @@ async def cascade(
             sheet_sql=sheet_sql_on,
             sql_author_on=sql_author_on,
             sql_author_fn=sql_author_fn,
+            sheet_dates=dates_on,
+            agg_forced=agg_forced,
         )
         return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
@@ -641,6 +707,8 @@ async def cascade(
         sheet_sql=sheet_sql_on,
         sql_author_on=sql_author_on,
         sql_author_fn=sql_author_fn,
+        sheet_dates=dates_on,
+        agg_forced=agg_forced,
     )
 
 
@@ -666,6 +734,8 @@ async def _run_loop(
     sql_author_on: bool | None = None,
     sql_author_fn: Callable[[str, Sequence[Mapping[str, Any]], Sequence[str]], Awaitable[str]]
     | None = None,
+    sheet_dates: bool = False,
+    agg_forced: bool = False,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
@@ -736,8 +806,35 @@ async def _run_loop(
         else ""
     )
 
+    # ticket 406 (DOC_SHEET_DATES): the report date the loop's SQL rules state.
+    # The workbook's own "Report Date" when it was captured at ingest (in the
+    # cards), else today. Empty when the flag is off (byte-identical prompt).
+    date_note = ""
+    if sheet_sql and sheet_dates and cards_list:
+        report_date = next((str(c["report_date"]) for c in cards_list if c.get("report_date")), "")
+        if not report_date:
+            report_date = now.date().isoformat()
+        date_note = (
+            f"The report date is {report_date}. Date columns are ISO YYYY-MM-DD; "
+            "compare them as ISO strings and use date() for arithmetic.\n"
+        )
+    # ticket 406 (DOC_AGG_ROUTE): the router fired - the number MUST come from
+    # the sql tool, never from the (partial) document text.
+    agg_note = (
+        "This question asks for an aggregate over the spreadsheet tables. You MUST "
+        "call the sql tool for the number and quote the sql tool result in your "
+        "final answer - do not count or total from the document text.\n"
+        if agg_forced
+        else ""
+    )
+
     transcript = _loop_content(
-        question, now, doc_seed=doc_text(seed) if seed else "", schema_cards_text=schema_cards_text
+        question,
+        now,
+        doc_seed=doc_text(seed) if seed else "",
+        schema_cards_text=schema_cards_text,
+        date_note=date_note,
+        agg_note=agg_note,
     )
 
     for call_no in range(1, total_calls + 1):
@@ -778,6 +875,21 @@ async def _run_loop(
             # the final answer (a stray unrecognised "tool" field reads as a
             # final answer where the required fields are missing: a miss)
             await _emit_progress(progress, "verify", {})
+            # ticket 406 (DOC_AGG_ROUTE): the router fired - the number MUST
+            # come from the sql tool. An answer without a prior sql call (a
+            # count from the partial document text) is not verified: one nudge,
+            # then the stop stands (the step-0 result, never a guess).
+            if agg_forced and sql_calls == 0:
+                if answer_retries < 1 and call_no < total_calls:
+                    answer_retries += 1
+                    transcript += (
+                        "\n\nThis is an aggregate over the spreadsheet tables: you "
+                        "must call the sql tool and base the answer on its result "
+                        "- the document text is only a partial view of the table "
+                        "and cannot be counted. Call the sql tool now.\n"
+                    )
+                    continue
+                return _stop("unverified_answer", call_no)
             verify_reply = (
                 _normalize_sql_quote_files(reply, table_to_file, file_names)
                 if sql_calls > 0
@@ -1286,6 +1398,11 @@ def load_sheet_cards(sheets_db: Path | str) -> list[dict[str, Any]]:
                     "row_count": int(row_count),
                     "columns": parsed.get("columns", []),
                     "card_text": str(card_text),
+                    **(
+                        {"report_date": str(parsed["report_date"])}
+                        if parsed.get("report_date")
+                        else {}
+                    ),
                 }
             )
         return cards
@@ -1308,6 +1425,150 @@ def _format_sql_val_fallback(val: Any) -> str:
     return " ".join(str(val).split())
 
 
+_SQL_AGG_FUNCS_LOCAL: frozenset[str] = frozenset({"COUNT", "SUM", "AVG", "MIN", "MAX"})
+
+
+def _is_pure_aggregate_sql_fallback(sql: str) -> bool:
+    """Local copy of ``sheet_sql.is_pure_aggregate_sql`` for the degenerate
+    environment where ``voice_agent`` is not importable (same algorithm, the
+    local tokenizer)."""
+    try:
+        tokens = _tokenize_sql_fallback(sql)
+    except ValueError:
+        return False
+    depth = 0
+    main_select = -1
+    for i, (kind, val) in enumerate(tokens):
+        if kind == "other":
+            if val == "(":
+                depth += 1
+            elif val == ")":
+                depth = max(0, depth - 1)
+            continue
+        if kind == "word" and depth == 0 and val.upper() == "SELECT":
+            main_select = i
+            break
+    if main_select < 0:
+        return False
+    j = main_select + 1
+    if j < len(tokens) and tokens[j][0] == "word" and tokens[j][1].upper() in ("DISTINCT", "ALL"):
+        j += 1
+    items: list[list[tuple[str, str]]] = [[]]
+    k = j
+    depth = 0
+    while k < len(tokens):
+        kind, val = tokens[k]
+        if kind == "other":
+            if val == "(":
+                depth += 1
+            elif val == ")":
+                depth = max(0, depth - 1)
+        if depth == 0:
+            if kind == "other" and val == ",":
+                items.append([])
+                k += 1
+                continue
+            elif kind == "word" and val.upper() == "FROM":
+                break
+        items[-1].append((kind, val))
+        k += 1
+    if not items or any(not it for it in items):
+        return False
+    group_keys: set[str] = set()
+    d = 0
+    in_group = False
+    group_items: list[list[tuple[str, str]]] = []
+    idx = k
+    while idx < len(tokens):
+        kind, val = tokens[idx]
+        if kind == "other":
+            if val == "(":
+                d += 1
+            elif val == ")":
+                d = max(0, d - 1)
+        if d == 0:
+            if in_group:
+                if kind == "word" and val.upper() in (
+                    "HAVING",
+                    "ORDER",
+                    "LIMIT",
+                    "OFFSET",
+                    "WINDOW",
+                ):
+                    in_group = False
+                elif kind == "other" and val == ",":
+                    group_items.append([])
+                    idx += 1
+                    continue
+                else:
+                    group_items[-1].append((kind, val))
+            elif (
+                kind == "word"
+                and val.upper() == "GROUP"
+                and idx + 1 < len(tokens)
+                and tokens[idx + 1][0] == "word"
+                and tokens[idx + 1][1].upper() == "BY"
+            ):
+                in_group = True
+                idx += 1
+                group_items.append([])
+        idx += 1
+    for gi in group_items:
+        names = [t[1] for t in gi if t[0] in ("word", "ident")]
+        dots = sum(1 for t in gi if t[0] == "other" and t[1] == ".")
+        if len(gi) == len(names) + dots and len(names) in (1, 2):
+            group_keys.add(names[-1].lower())
+    has_agg = False
+    for item in items:
+        it = list(item)
+        if (
+            len(it) >= 3
+            and it[-2][0] == "word"
+            and it[-2][1].upper() == "AS"
+            and it[-1][0] in ("word", "ident")
+        ):
+            it = it[:-2]  # explicit "AS alias"
+        else:
+            names = [t for t in it if t[0] in ("word", "ident")]
+            dots = sum(1 for t in it if t[0] == "other" and t[1] == ".")
+            if len(it) == len(names) + dots:  # pure name/dot sequence
+                # implicit alias: the reference is ``x`` or ``t.x`` and exactly
+                # one word follows it ("SELECT x y FROM t", "SELECT t.x y FROM t")
+                if dots == 0 and len(it) == 2:
+                    it = it[:1]
+                elif dots == 1 and len(it) == 4 and it[1][1] == ".":
+                    it = it[:3]
+        if not it:
+            return False
+        first = it[0]
+        if (
+            first[0] == "word"
+            and first[1].upper() in _SQL_AGG_FUNCS_LOCAL
+            and len(it) >= 2
+            and it[1][0] == "other"
+            and it[1][1] == "("
+        ):
+            has_agg = True
+            continue
+        names = [t[1] for t in it if t[0] in ("word", "ident")]
+        dots = sum(1 for t in it if t[0] == "other" and t[1] == ".")
+        if not (len(it) == len(names) + dots and len(names) in (1, 2)):
+            return False
+        if names[-1].lower() not in group_keys:
+            return False
+    return has_agg
+
+
+def _is_pure_aggregate_sql(sql: str) -> bool:
+    """ticket 406 (DOC_AGG_ROUTE): pure aggregate SELECT detection (see
+    ``sheet_sql.is_pure_aggregate_sql``; local fallback when voice_agent is
+    absent)."""
+    mod = _import_sheet_sql()
+    if mod is not None:
+        return bool(mod.is_pure_aggregate_sql(sql))
+    return _is_pure_aggregate_sql_fallback(sql)
+
+
 def run_readonly_sql_text(
     sheets_db: Path | str,
     sql: str,
@@ -1315,12 +1576,19 @@ def run_readonly_sql_text(
     max_rows: int = SQL_DEFAULT_MAX_ROWS,
     timeout_s: float = SQL_DEFAULT_TIMEOUT_S,
 ) -> str:
-    """Validate and run one read-only SQL query and return formatted result text."""
+    """Validate and run one read-only SQL query and return formatted result text.
+
+    ticket 406 (DOC_AGG_ROUTE, default OFF): pure aggregate SELECTs are not
+    capped at ``max_rows``. Flag off: identical to before.
+    """
     mod = _import_sheet_sql()
     if mod is not None:
         res = mod.run_readonly_sql(sheets_db, sql, max_rows=max_rows, timeout_s=timeout_s)
         return str(mod.format_sql_result(res))
     cleaned = validate_readonly_sql(sql)
+    effective_max_rows = max_rows
+    if doc_agg_route_enabled() and _is_pure_aggregate_sql(cleaned):
+        effective_max_rows = max(max_rows, SQL_AGGREGATE_MAX_ROWS)
     p = Path(sheets_db)
     if not p.is_file():
         raise FileNotFoundError(f"sheets database not found: {p}")
@@ -1335,10 +1603,10 @@ def run_readonly_sql_text(
     try:
         cur = conn.execute(cleaned)
         columns = [str(d[0]) for d in (cur.description or ())]
-        rows = [tuple(r) for r in cur.fetchmany(max_rows)]
+        rows = [tuple(r) for r in cur.fetchmany(effective_max_rows)]
         row_count = len(rows)
         truncated = False
-        if row_count == max_rows:
+        if row_count == effective_max_rows:
             while True:
                 extra = cur.fetchmany(1000)
                 if not extra:

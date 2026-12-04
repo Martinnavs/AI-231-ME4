@@ -489,6 +489,35 @@ def doc_intent_counts_enabled() -> bool:
     return os.environ.get("DOC_INTENT_COUNTS", "").strip().lower() in _FLAG_ON
 
 
+# --- spreadsheet aggregate routing (ticket 406; DOC_AGG_ROUTE) -----------------
+#: env flag: deterministic routing of SPREADSHEET aggregates to the loop's
+#: ``sql`` tool (default OFF; flag off keeps routing byte-identical).
+DOC_AGG_ROUTE_ENV = "DOC_AGG_ROUTE"
+#: The aggregate cues the router looks for (a cue alone never routes - the
+#: router also requires a spreadsheet side table for the SELECTED file, which
+#: doc_loop checks; see ``doc_loop.cascade``).
+_SHEET_AGG_ROUTE_CUE_RE = re.compile(
+    r"\b(?:how\s+many|count|number\s+of|sum|total|average|mean|avg"
+    r"|per\s+[a-z0-9_-]+|top\s+\d+|most|least)\b",
+    re.IGNORECASE,
+)
+
+
+def doc_agg_route_enabled() -> bool:
+    """Spreadsheet aggregate routing flag (ticket 406): env ``DOC_AGG_ROUTE``,
+    default OFF. Flag off keeps routing behaviour byte-identical."""
+    return os.environ.get(DOC_AGG_ROUTE_ENV, "").strip().lower() in _FLAG_ON
+
+
+def sheet_aggregate_cue(question: str) -> bool:
+    """Deterministic aggregate cue for the spreadsheet router (ticket 406):
+    ``how many`` / ``count`` / ``number of`` / ``sum`` / ``total`` /
+    ``average`` / ``per <group>`` / ``most`` / ``top N``. Cue only - the
+    routing decision (which also requires a spreadsheet side table for the
+    selected file) lives in ``voice_pipeline.doc_loop.cascade``."""
+    return _SHEET_AGG_ROUTE_CUE_RE.search(str(question or "")) is not None
+
+
 def _is_plural_noun(word: str) -> bool:
     """True when ``word`` looks like a plural/set noun rather than singular."""
     w = word.lower()

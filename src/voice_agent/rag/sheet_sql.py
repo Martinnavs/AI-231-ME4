@@ -27,6 +27,16 @@ from typing import Any
 
 SHEET_SQL_ENV = "VOICE_AGENT_RAG_SHEET_SQL"
 _OFF_VALUES = frozenset({"0", "false", "off", "no"})
+_FLAG_ON = frozenset({"1", "true", "on", "yes"})
+
+#: ticket 406 flags (both default OFF; flag-off behaviour is byte-identical).
+SHEET_DATES_ENV = "DOC_SHEET_DATES"
+AGG_ROUTE_ENV = "DOC_AGG_ROUTE"
+
+#: the row cap for pure aggregate SELECTs when ``DOC_AGG_ROUTE`` is on: the
+#: 50-row cap bounds row-DETAIL reads, not aggregate results (which are one
+#: row per group and can legitimately run past 50 groups).
+AGGREGATE_MAX_SQL_ROWS = 500
 
 SPREADSHEET_EXTENSIONS = frozenset({".xlsx", ".xlsm", ".csv", ".tsv", ".xls"})
 MIN_TABLE_DATA_ROWS = 5
@@ -54,6 +64,45 @@ _NA_SENTINELS = frozenset(
 )
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _NUM_STR_RE = re.compile(r"^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$")
+
+# ticket 406 (DOC_SHEET_DATES): common real-world date formats, normalised to
+# ISO YYYY-MM-DD at ingest.
+_SLASH_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{2,4})$")  # M/D/YY, M/D/YYYY
+_YEAR_FIRST_SLASH_DATE_RE = re.compile(r"^(\d{4})/(\d{1,2})/(\d{1,2})$")  # YYYY/M/D
+_MON_DATE_RE = re.compile(
+    r"^(\d{1,2})([- ])([A-Za-z]{3,9})\.?\2(\d{4})$"
+)  # D-Mon-YYYY / DD Mon YYYY
+_MONTH_NAMES: dict[str, int] = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
+}
+_EXCEL_EPOCH = dt.date(1899, 12, 30)
+_EXCEL_MAX_SERIAL = 2_958_465  # 9999-12-31 in the 1900 system
+#: a column of Excel serials is a date column only when the header says so
+#: (never guess a date out of a plain number column).
+_DATE_HEADER_RE = re.compile(r"\bdate(s)?\b", re.IGNORECASE)
 
 SQLITE_KEYWORDS: frozenset[str] = frozenset(
     {
@@ -251,6 +300,10 @@ class ColumnSchema:
     sqlite_type: str
     sample_values: tuple[Any, ...]
     distinct_values: tuple[str, ...] | None
+    #: ticket 406 (DOC_SHEET_DATES): min/max ISO dates of a DATE column
+    #: (both None when the flag is off, so flag-off cards are byte-identical).
+    date_min: str | None = None
+    date_max: str | None = None
 
 
 @dataclass(frozen=True)
@@ -265,6 +318,9 @@ class SheetTable:
     rows: tuple[tuple[Any, ...], ...]
     card_json: str
     card_text: str
+    #: ticket 406 (DOC_SHEET_DATES): the workbook's stated report date
+    #: (ISO YYYY-MM-DD) when it has one; None when absent or flag off.
+    report_date: str | None = None
 
 
 @dataclass(frozen=True)
@@ -282,6 +338,79 @@ class SqlResult:
 def sheet_sql_enabled() -> bool:
     """Return True unless ``VOICE_AGENT_RAG_SHEET_SQL`` explicitly disables it."""
     return os.environ.get(SHEET_SQL_ENV, "").strip().lower() not in _OFF_VALUES
+
+
+def sheet_dates_enabled() -> bool:
+    """ticket 406: True when ``DOC_SHEET_DATES`` is explicitly enabled (default OFF)."""
+    return os.environ.get(SHEET_DATES_ENV, "").strip().lower() in _FLAG_ON
+
+
+def agg_route_enabled() -> bool:
+    """ticket 406: True when ``DOC_AGG_ROUTE`` is explicitly enabled (default OFF)."""
+    return os.environ.get(AGG_ROUTE_ENV, "").strip().lower() in _FLAG_ON
+
+
+def _two_digit_year(yy: int) -> int:
+    """Excel's two-digit pivot: 30-99 -> 1930-1999, 00-29 -> 2000-2029."""
+    return 1900 + yy if yy >= 30 else 2000 + yy
+
+
+def parse_date_text(text: str) -> str | None:
+    """Normalise one text value to ISO ``YYYY-MM-DD`` (ticket 406).
+
+    Supported: ISO ``YYYY-MM-DD`` (already ok), ``M/D/YY`` and ``M/D/YYYY``
+    (month first), ``YYYY/M/D``, and ``D-Mon-YYYY`` / ``DD Mon YYYY``
+    (Jan..Dec, full or abbreviated, case-insensitive). Returns ``None`` when
+    the value is not a parseable date - the raw text is kept, never guessed.
+    """
+    t = " ".join(str(text).split())
+    if _ISO_DATE_RE.match(t):
+        try:
+            return dt.date.fromisoformat(t).isoformat()
+        except ValueError:
+            return None
+    m = _SLASH_DATE_RE.match(t)
+    if m is not None:
+        year_s = m.group(3)
+        year = _two_digit_year(int(year_s)) if len(year_s) == 2 else int(year_s)
+        try:
+            return dt.date(year, int(m.group(1)), int(m.group(2))).isoformat()
+        except ValueError:
+            return None
+    m = _YEAR_FIRST_SLASH_DATE_RE.match(t)
+    if m is not None:
+        try:
+            return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        except ValueError:
+            return None
+    m = _MON_DATE_RE.match(t)
+    if m is not None:
+        month = _MONTH_NAMES.get(m.group(3).lower())
+        if month is None:
+            return None
+        try:
+            return dt.date(int(m.group(4)), month, int(m.group(1))).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def serial_to_iso_date(val: int | float) -> str | None:
+    """Convert an Excel 1900-system date serial (epoch 1899-12-30) to ISO
+    ``YYYY-MM-DD`` (ticket 406). Returns ``None`` when the value is not a date
+    serial (out of range, non-finite, or not a number)."""
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    if not math.isfinite(float(val)):
+        return None
+    s = int(math.floor(float(val)))
+    if s < 1 or s > _EXCEL_MAX_SERIAL:
+        return None
+    if s < 60:
+        return (dt.date(1899, 12, 31) + dt.timedelta(days=s)).isoformat()
+    if s == 60:
+        return "1900-02-28"
+    return (_EXCEL_EPOCH + dt.timedelta(days=s)).isoformat()
 
 
 def sheets_db_path(corpus_db: Path | str) -> Path:
@@ -399,8 +528,14 @@ def _format_number(val: float) -> str:
     return str(cleaned)
 
 
-def _classify_cell(val: Any) -> tuple[str, Any]:
-    """Classify one raw cell as ``(kind, normalized_value)``."""
+def _classify_cell(val: Any, parse_date_texts: bool = False) -> tuple[str, Any]:
+    """Classify one raw cell as ``(kind, normalized_value)``.
+
+    ``parse_date_texts`` (ticket 406, ``DOC_SHEET_DATES``) additionally parses
+    common real-world date formats (``M/D/YY``, ``M/D/YYYY``, ``YYYY/M/D``,
+    ``D-Mon-YYYY`` / ``DD Mon YYYY``) into ISO dates; unparseable values stay
+    raw text (no guessing). Flag off: behaviour is byte-identical to before.
+    """
     if val is None:
         return ("blank", None)
     if isinstance(val, bool):
@@ -432,6 +567,10 @@ def _classify_cell(val: Any) -> tuple[str, Any]:
             return ("date", dt.date.fromisoformat(text).isoformat())
         except ValueError:
             return ("text", text)
+    if parse_date_texts:
+        iso = parse_date_text(text)
+        if iso is not None:
+            return ("date", iso)
     if _NUM_STR_RE.match(text):
         compact = text.replace(",", "")
         unsigned = compact.lstrip("+-")
@@ -493,12 +632,17 @@ def _build_card_text(
     for col in columns:
         disp = quote_identifier(col.column)
         orig = col.original_header or col.column
+        # ticket 406: date columns carry their ISO range (populated only when
+        # DOC_SHEET_DATES is on, so flag-off card text is byte-identical).
+        date_note = ""
+        if col.sqltype == "DATE" and col.date_min is not None and col.date_max is not None:
+            date_note = f"; min={col.date_min}, max={col.date_max}; dates are ISO YYYY-MM-DD"
         if col.distinct_values is not None:
             vals = ", ".join(repr(v) for v in col.distinct_values)
-            lines.append(f"  - {disp} ({orig!r}, {col.sqltype}): distinct=[{vals}]")
+            lines.append(f"  - {disp} ({orig!r}, {col.sqltype}): distinct=[{vals}]{date_note}")
         else:
             samples = ", ".join(repr(v) for v in col.sample_values)
-            lines.append(f"  - {disp} ({orig!r}, {col.sqltype}): samples=[{samples}]")
+            lines.append(f"  - {disp} ({orig!r}, {col.sqltype}): samples=[{samples}]{date_note}")
     return "\n".join(lines)
 
 
@@ -508,6 +652,8 @@ def _grid_to_sheet_table(
     rel_key: str,
     sheet_name: str,
     table_name: str,
+    normalize_dates: bool = False,
+    report_date: str | None = None,
 ) -> SheetTable | None:
     non_empty: list[list[Any]] = []
     for raw_row in raw_grid:
@@ -548,8 +694,30 @@ def _grid_to_sheet_table(
     col_schemas: list[ColumnSchema] = []
 
     for pos, c_idx in enumerate(active_cols):
-        classified = [_classify_cell(r[c_idx] if c_idx < len(r) else None) for r in data_rows]
+        classified = [
+            _classify_cell(r[c_idx] if c_idx < len(r) else None, parse_date_texts=normalize_dates)
+            for r in data_rows
+        ]
         kinds = {k for k, _ in classified if k not in ("blank", "sentinel")}
+        # ticket 406: a date-ish column of Excel serials (the header says
+        # "date") - convert the numeric values to ISO dates. A plain number
+        # column without a date header is never touched.
+        if (
+            normalize_dates
+            and kinds
+            and kinds <= {"int", "real", "date"}
+            and _DATE_HEADER_RE.search(raw_headers[pos] or "") is not None
+        ):
+            reclassified: list[tuple[str, Any]] = []
+            for kind, val in classified:
+                if kind in ("int", "real"):
+                    iso = serial_to_iso_date(val)
+                    if iso is not None:
+                        reclassified.append(("date", iso))
+                        continue
+                reclassified.append((kind, val))
+            classified = reclassified
+            kinds = {k for k, _ in classified if k not in ("blank", "sentinel")}
         if not kinds:
             sqltype = "TEXT"
             sqlite_type = "TEXT"
@@ -601,6 +769,15 @@ def _grid_to_sheet_table(
         if sqltype == "TEXT" and len(distinct_text) <= MAX_DISTINCT_VALUES:
             distinct_tuple = tuple(sorted(distinct_text))
 
+        # ticket 406: ISO min/max for DATE columns (only when the flag is on).
+        col_date_min: str | None = None
+        col_date_max: str | None = None
+        if normalize_dates and sqltype == "DATE":
+            date_vals = [str(v) for v in typed_vals if v is not None]
+            if date_vals:
+                col_date_min = min(date_vals)
+                col_date_max = max(date_vals)
+
         col_values.append(typed_vals)
         col_schemas.append(
             ColumnSchema(
@@ -610,6 +787,8 @@ def _grid_to_sheet_table(
                 sqlite_type=sqlite_type,
                 sample_values=tuple(samples),
                 distinct_values=distinct_tuple,
+                date_min=col_date_min,
+                date_max=col_date_max,
             )
         )
 
@@ -630,9 +809,18 @@ def _grid_to_sheet_table(
                 "distinct_values": list(cs.distinct_values)
                 if cs.distinct_values is not None
                 else None,
+                **(
+                    {
+                        "date_min": cs.date_min,
+                        "date_max": cs.date_max,
+                    }
+                    if normalize_dates and cs.sqltype == "DATE"
+                    else {}
+                ),
             }
             for cs in col_schemas
         ],
+        **({"report_date": report_date} if normalize_dates and report_date else {}),
     }
     card_text = _build_card_text(table_name, rel_key, sheet_name, n_rows, col_schemas)
     return SheetTable(
@@ -644,6 +832,7 @@ def _grid_to_sheet_table(
         rows=rows_out,
         card_json=json.dumps(card_payload, separators=(",", ":")),
         card_text=card_text,
+        report_date=report_date if normalize_dates else None,
     )
 
 
@@ -653,6 +842,7 @@ def _extract_xlsx_tables(
     *,
     existing_tables: set[str],
     today: dt.date | None = None,
+    normalize_dates: bool = False,
 ) -> list[SheetTable]:
     import openpyxl  # type: ignore[import-untyped]
 
@@ -677,6 +867,7 @@ def _extract_xlsx_tables(
                 wb_form.close()
                 wb_form = None
 
+        grids: dict[str, list[list[Any]]] = {}
         for ws in wb_val.worksheets:
             title = str(ws.title)
             grid: list[list[Any]] = []
@@ -693,8 +884,29 @@ def _extract_xlsx_tables(
                 while row_list and _is_blank(row_list[-1]):
                     row_list.pop()
                 grid.append(row_list)
+            grids[title] = grid
+
+        # ticket 406: the workbook's stated report date (a "Report Date" /
+        # "As of" / "Generated" label in the first 15 rows), for the loop's
+        # date prompt; None when the workbook has none or the flag is off.
+        report_date: str | None = None
+        if normalize_dates:
+            from voice_agent.rag import xlsx_formulas
+
+            detected = xlsx_formulas._detect_report_date(grids)
+            if detected is not None:
+                report_date = detected.isoformat()
+
+        for title, grid in grids.items():
             tname = make_table_name(rel_key, title, existing_tables)
-            tbl = _grid_to_sheet_table(grid, rel_key=rel_key, sheet_name=title, table_name=tname)
+            tbl = _grid_to_sheet_table(
+                grid,
+                rel_key=rel_key,
+                sheet_name=title,
+                table_name=tname,
+                normalize_dates=normalize_dates,
+                report_date=report_date,
+            )
             if tbl is not None:
                 existing_tables.add(tname)
                 tables.append(tbl)
@@ -713,12 +925,19 @@ def _extract_csv_tables(
     *,
     existing_tables: set[str],
     delimiter: str = ",",
+    normalize_dates: bool = False,
 ) -> list[SheetTable]:
     raw_text = file_path.read_text(encoding="utf-8", errors="replace")
     grid = [list(row) for row in csv.reader(io.StringIO(raw_text), delimiter=delimiter)]
     sheet_name = Path(rel_key).stem
     tname = make_table_name(rel_key, sheet_name, existing_tables)
-    tbl = _grid_to_sheet_table(grid, rel_key=rel_key, sheet_name=sheet_name, table_name=tname)
+    tbl = _grid_to_sheet_table(
+        grid,
+        rel_key=rel_key,
+        sheet_name=sheet_name,
+        table_name=tname,
+        normalize_dates=normalize_dates,
+    )
     if tbl is None:
         return []
     existing_tables.add(tname)
@@ -730,6 +949,7 @@ def _extract_xls_tables(
     rel_key: str,
     *,
     existing_tables: set[str],
+    normalize_dates: bool = False,
 ) -> list[SheetTable]:
     import xlrd  # type: ignore[import-untyped]
 
@@ -753,7 +973,13 @@ def _extract_xls_tables(
                     row.append(cell.value)
             grid.append(row)
         tname = make_table_name(rel_key, sheet.name, existing_tables)
-        tbl = _grid_to_sheet_table(grid, rel_key=rel_key, sheet_name=sheet.name, table_name=tname)
+        tbl = _grid_to_sheet_table(
+            grid,
+            rel_key=rel_key,
+            sheet_name=sheet.name,
+            table_name=tname,
+            normalize_dates=normalize_dates,
+        )
         if tbl is not None:
             existing_tables.add(tname)
             tables.append(tbl)
@@ -766,18 +992,37 @@ def extract_workbook_tables(
     *,
     existing_tables: set[str] | None = None,
     today: dt.date | None = None,
+    normalize_dates: bool = False,
 ) -> list[SheetTable]:
-    """Extract typed tables and schema cards from one spreadsheet file."""
+    """Extract typed tables and schema cards from one spreadsheet file.
+
+    ``normalize_dates`` (ticket 406, ``DOC_SHEET_DATES``) stores date-ish
+    columns in ISO ``YYYY-MM-DD`` form (text formats + date-headed serial
+    columns) and records the workbook's report date; default False keeps the
+    pre-406 behaviour byte-identical.
+    """
     used = set(existing_tables) if existing_tables is not None else set()
     ext = file_path.suffix.lower()
     if ext in (".xlsx", ".xlsm"):
-        return _extract_xlsx_tables(file_path, rel_key, existing_tables=used, today=today)
+        return _extract_xlsx_tables(
+            file_path, rel_key, existing_tables=used, today=today, normalize_dates=normalize_dates
+        )
     if ext == ".csv":
-        return _extract_csv_tables(file_path, rel_key, existing_tables=used, delimiter=",")
+        return _extract_csv_tables(
+            file_path, rel_key, existing_tables=used, delimiter=",", normalize_dates=normalize_dates
+        )
     if ext == ".tsv":
-        return _extract_csv_tables(file_path, rel_key, existing_tables=used, delimiter="\t")
+        return _extract_csv_tables(
+            file_path,
+            rel_key,
+            existing_tables=used,
+            delimiter="\t",
+            normalize_dates=normalize_dates,
+        )
     if ext == ".xls":
-        return _extract_xls_tables(file_path, rel_key, existing_tables=used)
+        return _extract_xls_tables(
+            file_path, rel_key, existing_tables=used, normalize_dates=normalize_dates
+        )
     return []
 
 
@@ -858,10 +1103,16 @@ def ingest_spreadsheet_file(
     rel_key: str,
     *,
     today: dt.date | None = None,
+    normalize_dates: bool | None = None,
 ) -> list[SheetTable]:
-    """Extract tables from ``file_path`` and write them into ``sheets_db``."""
+    """Extract tables from ``file_path`` and write them into ``sheets_db``.
+
+    ``normalize_dates`` (ticket 406): ``None`` (default) reads the
+    ``DOC_SHEET_DATES`` env flag (default OFF); an explicit bool overrides it.
+    """
     if file_path.suffix.lower() not in SPREADSHEET_EXTENSIONS:
         return []
+    dates_on = sheet_dates_enabled() if normalize_dates is None else bool(normalize_dates)
     db_path = Path(sheets_db)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     remove_file_tables(db_path, rel_key)
@@ -873,7 +1124,9 @@ def ingest_spreadsheet_file(
         existing = {
             str(r[0]) for r in conn.execute("SELECT table_name FROM sheet_cards").fetchall()
         }
-        tables = extract_workbook_tables(file_path, rel_key, existing_tables=existing, today=today)
+        tables = extract_workbook_tables(
+            file_path, rel_key, existing_tables=existing, today=today, normalize_dates=dates_on
+        )
         if not tables:
             conn.commit()
             return []
@@ -949,16 +1202,20 @@ def load_sheet_cards(sheets_db: Path | str) -> list[dict[str, Any]]:
                 loaded = json.loads(str(card_json))
                 if isinstance(loaded, dict):
                     parsed = loaded
-            cards.append(
-                {
-                    "table_name": str(table_name),
-                    "rel_key": str(rel_key),
-                    "sheet_name": str(sheet_name),
-                    "row_count": int(row_count),
-                    "columns": parsed.get("columns", []),
-                    "card_text": str(card_text),
-                }
-            )
+            entry: dict[str, Any] = {
+                "table_name": str(table_name),
+                "rel_key": str(rel_key),
+                "sheet_name": str(sheet_name),
+                "row_count": int(row_count),
+                "columns": parsed.get("columns", []),
+                "card_text": str(card_text),
+            }
+            # ticket 406: the workbook report date rides in card_json (added
+            # only when DOC_SHEET_DATES was on at ingest) - key absent below
+            # when it is not, so flag-off card dicts are unchanged.
+            if parsed.get("report_date"):
+                entry["report_date"] = str(parsed["report_date"])
+            cards.append(entry)
         return cards
     finally:
         conn.close()
@@ -1107,6 +1364,148 @@ def _extract_matched_names(columns: Sequence[str], rows: Sequence[tuple[Any, ...
     return names
 
 
+_SQL_AGG_FUNCS: frozenset[str] = frozenset({"COUNT", "SUM", "AVG", "MIN", "MAX"})
+
+
+def _bare_column_name(tokens: list[tuple[str, str]]) -> str | None:
+    """The bare name of a plain column reference (``x`` or ``t.x``), else None."""
+    names = [t[1] for t in tokens if t[0] in ("word", "ident")]
+    dots = sum(1 for t in tokens if t[0] == "other" and t[1] == ".")
+    if len(tokens) != len(names) + dots or len(names) not in (1, 2):
+        return None
+    return names[-1].lower()
+
+
+def is_pure_aggregate_sql(sql: str) -> bool:
+    """ticket 406 (DOC_AGG_ROUTE): True when the outermost SELECT projects an
+    AGGREGATE result only - every projection item is a COUNT/SUM/AVG/MIN/MAX
+    call (optionally aliased) or a plain column that is a GROUP BY key, with
+    at least one aggregate. No per-row detail: a bare ``SELECT x FROM t
+    GROUP BY x`` or a subquery projection is NOT pure aggregate."""
+    try:
+        tokens = _tokenize_sql(sql)
+    except SqlValidationError:
+        return False
+    depth = 0
+    main_select = -1
+    for i, (kind, val) in enumerate(tokens):
+        if kind == "other":
+            if val == "(":
+                depth += 1
+            elif val == ")":
+                depth = max(0, depth - 1)
+            continue
+        if kind == "word" and depth == 0 and val.upper() == "SELECT":
+            main_select = i
+            break
+    if main_select < 0:
+        return False
+    j = main_select + 1
+    if j < len(tokens) and tokens[j][0] == "word" and tokens[j][1].upper() in ("DISTINCT", "ALL"):
+        j += 1
+    items: list[list[tuple[str, str]]] = [[]]
+    k = j
+    depth = 0
+    while k < len(tokens):
+        kind, val = tokens[k]
+        if kind == "other":
+            if val == "(":
+                depth += 1
+            elif val == ")":
+                depth = max(0, depth - 1)
+        if depth == 0:
+            if kind == "other" and val == ",":
+                items.append([])
+                k += 1
+                continue
+            elif kind == "word" and val.upper() == "FROM":
+                break
+        items[-1].append((kind, val))
+        k += 1
+    if not items or any(not it for it in items):
+        return False
+    # GROUP BY keys (top level, bare or qualified names)
+    group_keys: set[str] = set()
+    d = 0
+    in_group = False
+    group_items: list[list[tuple[str, str]]] = []
+    idx = k
+    while idx < len(tokens):
+        kind, val = tokens[idx]
+        if kind == "other":
+            if val == "(":
+                d += 1
+            elif val == ")":
+                d = max(0, d - 1)
+        if d == 0:
+            if in_group:
+                if kind == "word" and val.upper() in (
+                    "HAVING",
+                    "ORDER",
+                    "LIMIT",
+                    "OFFSET",
+                    "WINDOW",
+                ):
+                    in_group = False
+                elif kind == "other" and val == ",":
+                    group_items.append([])
+                    idx += 1
+                    continue
+                else:
+                    group_items[-1].append((kind, val))
+            elif (
+                kind == "word"
+                and val.upper() == "GROUP"
+                and idx + 1 < len(tokens)
+                and tokens[idx + 1][0] == "word"
+                and tokens[idx + 1][1].upper() == "BY"
+            ):
+                in_group = True
+                idx += 1
+                group_items.append([])
+        idx += 1
+    for gi in group_items:
+        name = _bare_column_name(gi)
+        if name is not None:
+            group_keys.add(name)
+    has_agg = False
+    for item in items:
+        it = list(item)
+        if (
+            len(it) >= 3
+            and it[-2][0] == "word"
+            and it[-2][1].upper() == "AS"
+            and it[-1][0] in ("word", "ident")
+        ):
+            it = it[:-2]  # explicit "AS alias"
+        else:
+            names = [t for t in it if t[0] in ("word", "ident")]
+            dots = sum(1 for t in it if t[0] == "other" and t[1] == ".")
+            if len(it) == len(names) + dots:  # pure name/dot sequence
+                # implicit alias: the reference is ``x`` or ``t.x`` and exactly
+                # one word follows it ("SELECT x y FROM t", "SELECT t.x y FROM t")
+                if dots == 0 and len(it) == 2:
+                    it = it[:1]
+                elif dots == 1 and len(it) == 4 and it[1][1] == ".":
+                    it = it[:3]
+        if not it:
+            return False
+        first = it[0]
+        if (
+            first[0] == "word"
+            and first[1].upper() in _SQL_AGG_FUNCS
+            and len(it) >= 2
+            and it[1][0] == "other"
+            and it[1][1] == "("
+        ):
+            has_agg = True
+            continue
+        name = _bare_column_name(it)
+        if name is None or name not in group_keys:
+            return False
+    return has_agg
+
+
 def run_readonly_sql(
     db_path: Path | str,
     sql: str,
@@ -1114,8 +1513,17 @@ def run_readonly_sql(
     max_rows: int = DEFAULT_MAX_SQL_ROWS,
     timeout_s: float = DEFAULT_SQL_TIMEOUT_S,
 ) -> SqlResult:
-    """Validate and execute one read-only SQL query against ``db_path``."""
+    """Validate and execute one read-only SQL query against ``db_path``.
+
+    ticket 406 (DOC_AGG_ROUTE, default OFF): a PURE aggregate SELECT (no
+    per-row detail) is not capped at ``max_rows`` - the cap bounds row-detail
+    reads, not aggregate results. Flag off: every query is capped exactly as
+    before.
+    """
     cleaned = validate_readonly_sql(sql)
+    effective_max_rows = max_rows
+    if agg_route_enabled() and is_pure_aggregate_sql(cleaned):
+        effective_max_rows = max(max_rows, AGGREGATE_MAX_SQL_ROWS)
     conn = open_readonly_connection(db_path)
     deadline = time.monotonic() + max(0.05, float(timeout_s))
 
@@ -1126,11 +1534,11 @@ def run_readonly_sql(
     try:
         cur = conn.execute(cleaned)
         columns = [str(d[0]) for d in (cur.description or ())]
-        fetched = cur.fetchmany(max_rows)
+        fetched = cur.fetchmany(effective_max_rows)
         rows = [tuple(r) for r in fetched]
         row_count = len(rows)
         truncated = False
-        if row_count == max_rows:
+        if row_count == effective_max_rows:
             while True:
                 extra = cur.fetchmany(1000)
                 if not extra:
