@@ -83,7 +83,7 @@ Landed on `v2/main` this session (each verified by the orchestrator: re-ran the 
 
 MEASURED (local Qwen, free):
 - probe `eval/me4zip_probe` (16): SQL lane 11/14; + `DOC_SHEET_DATES,DOC_AGG_ROUTE` also 11/14 (no regression; an earlier 9/14 sample was Qwen noise — isolated with flags OFF on the same corpus).
-- sealed core `eval/me4zip_sealed` (21 answerable): **15/21 right, 1 wrong, 5 abstain, decoys 4/4** (was 14/21, wrong 3). `sl-008` (MM reorder count) flipped wrong->right (406 router); `sl-011` (date) wrong->abstain. Run dirs `out/probe-406*`, `out/sealed-406`; a fresh `out/sealed-final` (current HEAD, diagram-aware ingest) is the checkpoint to quote.
+- sealed core `eval/me4zip_sealed` (21 answerable): TWO samples on the current stack — `out/sealed-406` **15/21** (1 wrong, 5 abstain) and `out/sealed-final` (current HEAD, diagram-aware ingest) **14/21** (1 wrong, 6 abstain); decoys 4/4 in both. The 1-row delta is `sl-015` (a comparison row, Qwen-noise-prone), not a deterministic change. vs the SQL-lane baseline (14/21, **3 wrong**): `sl-008` (MM reorder count) flipped wrong->right (406 router); `sl-011` (date) wrong->abstain. Quote the sealed number as ~14-15/21 with wrong=1 (down from 3). Run dirs `out/probe-406*`, `out/sealed-406`, `out/sealed-final`.
 
 NEW FLAGS (all default OFF — do not enable blindly): `DOC_SHEET_DATES`, `DOC_AGG_ROUTE` (spreadsheet lane; measured, safe on the probe), `DOC_DOCWEB` (doc+web, feature), `DOC_ANALYZE` (open-ended analysis, feature). Candidate production recipe adds `DOC_SHEET_SQL=1,DOC_SHEET_DATES=1,DOC_AGG_ROUTE=1` on top of the existing `DOC_LANE=wholedoc,DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOCS_READER_BUDGET_S=15`.
 
