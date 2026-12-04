@@ -101,3 +101,33 @@ def test_free_form_numeric_equivalence_rejects_a_different_number() -> None:
 def test_free_form_numeric_fallback_ignores_small_numbers_and_years() -> None:
     row = _free_row("It is 2 days after 2022", ["2 days after 2022"])
     assert _score(row, "It is 5 days, counted from 2021.")["verdict"] == "wrong"
+
+
+def _entity_row(gold: str, accepted: list[str], stype: str = "entity_and_float") -> dict:
+    row = _free_row(gold, accepted)
+    row["scoring"] = {"type": stype, "refusal_expected": False}
+    return row
+
+
+def test_number_words_match_gold_words() -> None:
+    row = _entity_row("Four", [])
+    assert _score(row, "The plant has four turbines.")["verdict"] == "right"
+    assert _score(row, "The plant has five turbines.")["verdict"] == "wrong"
+
+
+def test_one_is_not_treated_as_a_number() -> None:
+    row = _entity_row("1", [])
+    assert _score(row, "It is one of the largest.")["verdict"] == "wrong"
+
+
+def test_entity_match_token_subset_ignores_order_and_sentence_punctuation() -> None:
+    row = _free_row("18 December to 4 January", ["Dec 18 through Jan 4"])
+    row["scoring"] = {"type": "entity_match", "match": "18 Dec"}
+    assert _score(row, "It closes from December 18 to January 4.")["verdict"] == "right"
+    assert _score(row, "It closes from December 20 to January 4.")["verdict"] == "wrong"
+
+
+def test_token_subset_skips_long_gold() -> None:
+    long_gold = "alpha beta gamma delta epsilon zeta eta theta iota kappa"
+    row = _free_row(long_gold, [])
+    assert _score(row, "alpha beta gamma")["verdict"] == "wrong"

@@ -1757,8 +1757,60 @@ def _unwrap_singleton(text: str) -> str:
     return s
 
 
+_NUMBER_WORDS = {
+    **{
+        w: str(n)
+        for n, w in enumerate(
+            [
+                "two",
+                "three",
+                "four",
+                "five",
+                "six",
+                "seven",
+                "eight",
+                "nine",
+                "ten",
+                "eleven",
+                "twelve",
+                "thirteen",
+                "fourteen",
+                "fifteen",
+                "sixteen",
+                "seventeen",
+                "eighteen",
+                "nineteen",
+                "twenty",
+            ],
+            start=2,
+        )
+    },
+    **{
+        w: str(n)
+        for n, w in zip(
+            range(30, 100, 10),
+            ["thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"],
+            strict=True,
+        )
+    },
+    **{
+        w: str(n)
+        for n, w in enumerate(
+            ["third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"], start=3
+        )
+    },
+}
+_NUMBER_WORD_RE = re.compile(r"\b(" + "|".join(_NUMBER_WORDS) + r")\b", re.IGNORECASE)
+
+
+def _words_to_digits(s: str) -> str:
+    """Spoken answers say "four turbines" where the gold says "4" (or "Four"): both sides are
+    compared in digits. "one" is left alone (it is mostly the pronoun/determiner)."""
+    return _NUMBER_WORD_RE.sub(lambda m: _NUMBER_WORDS[m.group(1).lower()], s)
+
+
 def _norm_text(s: str) -> str:
-    s = fold_chars(_strip_cite_prefix(s)).lower().strip()
+    s = _words_to_digits(fold_chars(_strip_cite_prefix(s))).lower().strip()
     s = re.sub(r"(\d),(?=\d{2,3}\b)", r"\1", s)
     s = re.sub(r"[^\w\s.%+-]", " ", s)
     return re.sub(r"\s+", " ", s).strip()
@@ -1766,7 +1818,7 @@ def _norm_text(s: str) -> str:
 
 def _extract_scaled_numbers(text: str) -> list[tuple[float, str | None]]:
     """Extract numbers with optional trailing scale word or % marker."""
-    s = fold_chars(text or "").replace("$", " ").replace("USD", " ")
+    s = _words_to_digits(fold_chars(text or "")).replace("$", " ").replace("USD", " ")
     # Collapse Indian and Western comma grouping: 3,02,16,492 -> 30216492
     s = re.sub(r"(?<=\d),(?=\d)", "", s)
     pat = re.compile(
@@ -1817,6 +1869,24 @@ def _numbers_match(
     for a, b in candidates:
         tol = max(abs_tol, rel_tol * abs(b))
         if abs(a - b) <= tol:
+            return True
+    return False
+
+
+def _token_subset_match(pred_text: str, candidates: Sequence[str]) -> bool:
+    """Free-form fallback (no judge model on the Qwen gate): a short gold ("The gamma team, on
+    Friday", "18 December to 4 January") matches when every content word of it appears in the
+    answer, in any order. Candidates longer than 8 content words are left to the judge."""
+    stop = {"the", "a", "an", "and", "of", "in", "to", "on", "at", "by", "for", "is", "was", "per"}
+
+    def _toks(text: str) -> list[str]:
+        # sentence punctuation clings to the last word ("friday."); numbers keep their dot
+        return [w.strip(".-+") for w in _norm_text(text).split() if w.strip(".-+")]
+
+    pred_words = set(_toks(pred_text))
+    for cand in candidates:
+        words = [w for w in _toks(cand) if w not in stop]
+        if 0 < len(words) <= 8 and all(w in pred_words for w in words):
             return True
     return False
 
@@ -2096,6 +2166,13 @@ def score_question_row(
                 "decoy_answered": False,
                 "reason": "mechanical match",
             }
+    if _token_subset_match(pred_text, candidates):
+        return {
+            "verdict": "right",
+            "score": 1.0,
+            "decoy_answered": False,
+            "reason": "entity tokens present (free-form fallback)",
+        }
     if _numeric_fallback_match(pred_text, candidates, rel_tol=rel_tol, abs_tol=abs_tol):
         return {
             "verdict": "right",
@@ -2575,6 +2652,24 @@ def _make_default_ask_fn(
         )
         doc_request = _build_qwen_request(q_transport, model)
 
+    # the reader swallows request exceptions into DocResult("error"); keep the last one so an
+    # error row says why (Gemini lane errors were unexplained in the 2026-12-04 full run)
+    last_request_error: dict[str, str] = {}
+    _inner_doc_request = doc_request
+
+    async def doc_request(*args: Any, **kwargs: Any) -> str:  # noqa: F811
+        try:
+            return await _inner_doc_request(*args, **kwargs)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            last_request_error["detail"] = f"{type(exc).__name__}: {str(exc)[:300]}"
+            raise
+
+    def _row_error_detail(res: Any) -> str | None:
+        detail = last_request_error.pop("detail", None)
+        return detail if getattr(res, "status", "") in ("error", "timeout") else None
+
     from voice_pipeline.ask_documents import ask_documents
     from voice_pipeline.doc_answer import passages_with_meta
     from voice_pipeline.doc_reader import read_documents
@@ -2689,6 +2784,7 @@ def _make_default_ask_fn(
             "tokens_in": guard["in"] - in0,
             "tokens_out": guard["out"] - out0,
             "loop": loop_trace,
+            "error_detail": _row_error_detail(res),
         }
 
     guard["_index"] = index
@@ -2970,6 +3066,7 @@ def run_questions_stage(
                     "tokens_in": int(res.get("tokens_in") or 0),
                     "tokens_out": int(res.get("tokens_out") or 0),
                     "loop": res.get("loop"),
+                    "error_detail": res.get("error_detail"),
                 }
                 scored_rows.append(rec)
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
