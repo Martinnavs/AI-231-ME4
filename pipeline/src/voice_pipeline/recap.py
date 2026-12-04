@@ -55,6 +55,8 @@ MAX_ASSUMPTIONS = 6
 MAX_EDGES = 6
 CONTRACT_SOURCES: tuple[str, ...] = ("files", "web", "both")
 CONTRACT_FORMS: tuple[str, ...] = ("number", "list", "table", "yes-no", "explanation", "file")
+#: ticket 433: at most this many RECAP revisions per turn.
+MAX_RECAP_REVISIONS = 3
 
 #: The number normalisation is the SAME rules as ``doc_loop._numbers_in``
 #: (commas, trailing zeros, leading zeros) - kept here so this module stays
@@ -131,6 +133,9 @@ class Recap:
     evidence: list[Evidence] = field(default_factory=list)
     #: True when the loop built it from the question (the model skipped recap)
     auto: bool = False
+    #: ticket 433: the question's raw spelling -> the canonical record the
+    #: reconnaissance check resolved (only single-record ``found`` probes)
+    resolved: dict[str, str] = field(default_factory=dict)
 
 
 def _norm_ws(text: str) -> str:
@@ -376,6 +381,174 @@ def apply_answer_claims(
             edge.fired = True
 
 
+_WORD_RE = re.compile(r"[A-Za-z0-9_]{3,}")
+_SIG_STOP: frozenset[str] = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "that",
+        "this",
+        "those",
+        "these",
+        "which",
+        "what",
+        "how",
+        "many",
+        "much",
+        "does",
+        "did",
+        "was",
+        "were",
+        "are",
+        "not",
+        "all",
+        "any",
+        "each",
+        "every",
+        "per",
+        "its",
+        "his",
+        "her",
+        "their",
+        "there",
+        "you",
+        "have",
+        "has",
+        "into",
+        "over",
+        "than",
+        "then",
+    }
+)
+
+
+def _sig_tokens(text: str) -> set[str]:
+    """The significant (>=3 chars, non-stopword) tokens of a text - the basis
+    for the code-side contradiction/evidence checks."""
+    return {t for t in _WORD_RE.findall(str(text or "").casefold()) if t not in _SIG_STOP}
+
+
+def is_empty_result(text: str) -> bool:
+    """True when a tool result reports nothing found (0 rows / no rows)."""
+    body = str(text or "")
+    return not body.strip() or "(no rows)" in body or "row_count: 0" in body
+
+
+def contradicted_assumption(recap: Recap, text: str) -> Assumption | None:
+    """The first unverified assumption a tool result contradicts: the result is
+    EMPTY and shares a significant token with the assumption (e.g. a zero-row
+    query for the entity the assumption names)."""
+    if not is_empty_result(text):
+        return None
+    result_tokens = _sig_tokens(text)
+    for assumption in recap.assumptions:
+        if assumption.verified:
+            continue
+        if _sig_tokens(assumption.text) & result_tokens:
+            return assumption
+    return None
+
+
+def fired_edge(recap: Recap, text: str) -> Edge | None:
+    """The first edge an EMPTY tool result fires (shares a significant token)."""
+    if not is_empty_result(text):
+        return None
+    result_tokens = _sig_tokens(text)
+    for edge in recap.edges:
+        if edge.fired:
+            continue
+        if _sig_tokens(edge.text) & result_tokens:
+            return edge
+    return None
+
+
+def adds_open_evidence(recap: Recap, text: str) -> bool:
+    """Whether a (non-empty) tool result adds evidence for any open contract."""
+    if is_empty_result(text):
+        return False
+    open_contracts = [c for c in recap.contracts if c.status == "open"]
+    if not open_contracts:
+        return True
+    result_tokens = _sig_tokens(text)
+    return any(_sig_tokens(c.ask) & result_tokens for c in open_contracts)
+
+
+def add_verified_assumptions(recap: Recap, pairs: Sequence[tuple[str, str]]) -> None:
+    """ticket 433: write the reconnaissance ``found`` resolutions into the RECAP
+    as CODE-verified assumptions, so the model cannot misname the record. Each
+    pair is ``(raw spelling the question used, canonical record)``."""
+    existing = {a.text for a in recap.assumptions}
+    for surface, canonical in pairs:
+        if not surface or not canonical:
+            continue
+        text = f"{surface} = {canonical}"
+        if text in existing:
+            continue
+        prev_auto = sum(1 for a in recap.assumptions if a.id.startswith("A_auto_"))
+        recap.assumptions.append(
+            Assumption(
+                id=f"A_auto_{prev_auto + 1}",
+                text=text,
+                verify="reconnaissance check",
+                verified=True,
+            )
+        )
+        existing.add(text)
+
+
+def merge_revision(previous: Recap, revised: Recap) -> Recap:
+    """ticket 433: fold a revised RECAP into the previous one. Revised contracts
+    keep their ids; a ``met`` contract stays met (and keeps its calls) unless the
+    revision drops it; verified assumptions and fired edges carry over by id; the
+    recorded evidence and the resolved-record map are preserved."""
+    prev_contracts = {c.id: c for c in previous.contracts}
+    for c in revised.contracts:
+        prev = prev_contracts.get(c.id)
+        if prev is not None and prev.status == "met":
+            c.status = "met"
+            c.attempt_calls = list(prev.attempt_calls)
+    prev_assumptions = {a.id: a for a in previous.assumptions}
+    for a in revised.assumptions:
+        prev = prev_assumptions.get(a.id)
+        if prev is not None and prev.verified:
+            a.verified = True
+    prev_edges = {e.id: e for e in previous.edges}
+    for e in revised.edges:
+        prev = prev_edges.get(e.id)
+        if prev is not None and prev.fired:
+            e.fired = True
+    revised.evidence = list(previous.evidence)
+    revised.resolved = dict(previous.resolved)
+    return revised
+
+
+def snapshot(recap: Recap, version: int, reason: str) -> dict[str, Any]:
+    """The trace entry kept for each RECAP version before it is revised."""
+    return {
+        "version": int(version),
+        "reason": str(reason or ""),
+        "contracts": [
+            {"id": c.id, "status": c.status, "ask": c.ask, "calls": list(c.attempt_calls)}
+            for c in recap.contracts
+        ],
+        "assumptions": [
+            {"id": a.id, "text": a.text, "verified": a.verified} for a in recap.assumptions
+        ],
+        "edges": [{"id": e.id, "text": e.text, "fired": e.fired} for e in recap.edges],
+    }
+
+
+def _mentioned(answer_text: str, name: str) -> bool:
+    """Word-boundary mention of ``name`` in ``answer_text`` (so "Widget" is not
+    counted inside "Widgets")."""
+    if not name:
+        return False
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", answer_text, re.IGNORECASE) is not None
+
+
 def answer_failures(recap: Recap, answer_text: str, question: str) -> list[str]:
     """The pre-answer RECAP check. Returns the failure reasons (empty when the
     answer may stand):
@@ -400,6 +573,10 @@ def answer_failures(recap: Recap, answer_text: str, question: str) -> list[str]:
             ev = ev_by_call.get(n)
             if ev is not None:
                 pool |= numbers_in(ev.text)
+    # ticket 433: the reconnaissance-resolved canonical records are allowed
+    # evidence (their names/numbers).
+    for _surface, canonical in recap.resolved.items():
+        pool |= numbers_in(canonical)
     answer_clean = strip_citations(answer_text)
     unsupported = numbers_in(answer_clean) - pool
     if unsupported:
@@ -407,6 +584,16 @@ def answer_failures(recap: Recap, answer_text: str, question: str) -> list[str]:
             "number(s) " + ", ".join(sorted(unsupported, key=_num_key)) + " appear in no "
             "confirmed tool result"
         )
+    # ticket 433: when the check resolved a DIFFERENT canonical record, the answer
+    # must use the canonical name, not the question's raw spelling.
+    for surface, canonical in recap.resolved.items():
+        if (
+            canonical
+            and canonical != surface
+            and _mentioned(answer_clean, surface)
+            and not _mentioned(answer_clean, canonical)
+        ):
+            failures.append(f'the record is "{canonical}", not "{surface}" - use the exact name')
     for e in recap.edges:
         if e.fired and not _edge_stated(e, answer_clean):
             failures.append(f"edge {e.id} is marked fired but the answer does not state it")

@@ -111,6 +111,7 @@ from typing import Any
 
 from voice_pipeline import doc_bridge, sql_author
 from voice_pipeline import recap as recap_mod
+from voice_pipeline import recon as recon_mod
 from voice_pipeline.ask_documents import DocResult
 from voice_pipeline.doc_reader import (
     MULTIFILE_PER_FILE_CHARS,
@@ -262,6 +263,29 @@ _RECAP_RULES_LINE = (
     "the answer must state them). A number that no cited result contains will be "
     'rejected, and an unverified assumption must be stated as "Assuming ...".\n'
 )
+
+# ticket 433 (DOC_HARD_RECAP): the reconnaissance block + the RECAP-from-the-view
+# instruction, and the forced-recap / revision prompts.
+_RECON_INSTRUCTION = (
+    "Write the RECAP from this PRELIMINARY VIEW: every assumption must cite a "
+    "check or say it is unverified; resolve each named thing to the exact record "
+    "the check found; an ambiguous or not_found probe becomes an edge with its "
+    "behaviour.\n"
+)
+_RECAP_FORCE_PROMPT = (
+    "\n\nYou have not called the recap tool. Call recap now with your structured "
+    "plan (contracts, assumptions, edges, proof) before answering.\n"
+)
+
+
+def _revision_prompt(reason: str) -> str:
+    return (
+        "\n\nRECAP revision needed: "
+        + reason
+        + '. Call recap again with {"revise": true, ...} to update the plan, keeping '
+        "the contract ids.\n"
+    )
+
 
 #: The intent kinds the loop may run for (ticket 366): the multi-file failure
 #: modes plus the computed/aggregate strata. ``single_fact`` / ``chitchat`` /
@@ -1029,6 +1053,7 @@ async def cascade(
             export_fn=export,
             export_active=export_active,
             hard_recap=recap_on,
+            recon_db=db_candidate,
         )
         return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
@@ -1059,6 +1084,7 @@ async def cascade(
         export_fn=export,
         export_active=export_active,
         hard_recap=recap_on,
+        recon_db=db_candidate,
     )
 
 
@@ -1093,6 +1119,7 @@ async def _run_loop(
     export_fn: Callable[..., Awaitable[Any]] | None = None,
     export_active: bool = False,
     hard_recap: bool = False,
+    recon_db: str | Path | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
@@ -1118,6 +1145,21 @@ async def _run_loop(
     model_wrote_recap = False
     rejected_answers = 0
     abstain_refused = 0
+    # ticket 433: reconnaissance, forced recap and revisions (all flag-gated).
+    recon_trace: dict[str, Any] | None = None
+    recon_text = ""
+    probe_pairs: list[tuple[str, str]] = []
+    revision_count = 0
+    recap_history: list[dict[str, Any]] = []
+    no_evidence_streak = 0
+    if recap_on:
+        recon_trace = {
+            "probes": [],
+            "view_chars": 0,
+            "forced_recap": False,
+            "revisions": 0,
+            "fallback_recap": False,
+        }
 
     def _record_evidence(tool_name: str, text: str) -> None:
         evidence.append(
@@ -1144,6 +1186,9 @@ async def _run_loop(
             "evidence_calls": [e.call_no for e in recap.evidence],
             "rejected_answers": rejected_answers,
             "abstain_refused": abstain_refused,
+            "recap_history": list(recap_history),
+            "fallback_recap": bool(recon_trace and recon_trace.get("fallback_recap")),
+            "revisions": revision_count,
         }
 
     def _recap_partial(stop_reason: str, loop_calls: int) -> tuple[DocResult, dict[str, Any]]:
@@ -1191,6 +1236,8 @@ async def _run_loop(
             tr["quote_norm_used"] = bool(norm_trace["quote_norm_used"])
         if recap_on and recap is not None:
             tr["recap"] = _recap_trace_obj()
+        if recon_trace is not None:
+            tr["recon"] = dict(recon_trace)
         return tr
 
     def _stop(stop_reason: str, loop_calls: int) -> tuple[DocResult, dict[str, Any]]:
@@ -1290,6 +1337,36 @@ async def _run_loop(
         agg_note=agg_note,
     )
 
+    # ticket 433: build the PRELIMINARY VIEW and check the things the question
+    # names (pure code, no model call), inject the block before the first RECAP,
+    # and write the resolved single-record probes into the RECAP as verified
+    # assumptions the model cannot misname.
+    if recon_trace is not None and recap is not None and recon_db is not None:
+        try:
+            if Path(recon_db).is_file():
+                file_cards_map = {
+                    str(f): (card(str(f)) if card is not None else None) for f in file_names
+                }
+                view = recon_mod.build_view(recon_db, list(file_names), file_cards_map, question)
+                probes = recon_mod.probe_question(recon_db, question)
+                recon_text = recon_mod.view_text(view, probes)
+                recon_trace["probes"] = [
+                    {
+                        "surface": p.surface,
+                        "outcome": p.outcome,
+                        "resolved": p.resolved,
+                        "where": p.where,
+                    }
+                    for p in probes
+                ]
+                recon_trace["view_chars"] = len(view.render())
+                probe_pairs = recon_mod.resolved_pairs(probes)
+                recap.resolved = dict(probe_pairs)
+                recap_mod.add_verified_assumptions(recap, probe_pairs)
+                transcript += "\n\n" + recon_text + "\n\n" + _RECON_INSTRUCTION
+        except Exception:
+            pass
+
     for call_no in range(1, total_calls + 1):
         remaining = budget_s - (elapsed_s + (time.monotonic() - started))
         if remaining < LOOP_MIN_REMAINING_S:
@@ -1363,17 +1440,38 @@ async def _run_loop(
             reply_status = reply.get("status")
             # ticket 420 (DOC_HARD_RECAP): check the RECAP before the final answer.
             if recap_on and recap is not None:
+                # ticket 433: if the model's FIRST reply is a final answer (not a
+                # recap call), re-prompt ONCE with the view and the instruction to
+                # call recap - only a second miss falls back to the one-contract
+                # RECAP (marked ``fallback_recap`` in the trace).
+                if (
+                    not model_wrote_recap
+                    and recon_trace is not None
+                    and not recon_trace.get("forced_recap")
+                    and call_no == 1
+                ):
+                    recon_trace["forced_recap"] = True
+                    transcript += _RECAP_FORCE_PROMPT
+                    if recon_text:
+                        transcript += "\n" + recon_text + "\n"
+                    continue
+                if not model_wrote_recap and recon_trace is not None:
+                    recon_trace["fallback_recap"] = True
                 answer_text = str(reply.get("answer") or "")
                 answer_numbers = recap_mod.numbers_in(recap_mod.strip_citations(answer_text))
                 cited = recap_mod.cited_calls(answer_text)
                 claims: Any = reply.get("recap")
                 if not model_wrote_recap:
-                    calls = [
+                    # the model skipped the recap tool: the code auto-marks the
+                    # one-contract fallback (the whole question) from the calls
+                    # the answer cites (or, uncited, from every recorded result).
+                    # (A local list - never the loop's integer ``calls`` counter.)
+                    auto_calls = [
                         n
                         for n in (cited or [e.call_no for e in evidence])
                         if 1 <= n <= len(evidence)
                     ]
-                    claims = {"met": [{"id": c.id, "calls": calls} for c in recap.contracts]}
+                    claims = {"met": [{"id": c.id, "calls": auto_calls} for c in recap.contracts]}
                 recap_mod.apply_answer_claims(recap, claims, cited, answer_numbers)
                 if reply_status == "none":
                     if not recap_mod.can_abstain(recap):
@@ -1502,12 +1600,27 @@ async def _run_loop(
             # never a silent extra call
             return _stop("step_budget", call_no)
         name = tool["name"]
+        _ev_before = len(evidence)
         if name == "recap":
-            # ticket 420: the model's ONE structured plan (replaces the fallback)
-            recap = recap_mod.parse_recap_args(tool["args"], question)
+            # ticket 420: the model's ONE structured plan (replaces the fallback).
+            # ticket 433: a re-call with ``revise: true`` updates the plan, keeping
+            # the contract ids (a met contract stays met).
+            assert recap is not None
+            args = tool["args"] if isinstance(tool.get("args"), Mapping) else {}
+            parsed = recap_mod.parse_recap_args(args, question)
+            if bool(args.get("revise")) and not parsed.auto:
+                recap = recap_mod.merge_revision(recap, parsed)
+            else:
+                recap = parsed
+            # ticket 433: the reconnaissance-resolved records and their verified
+            # auto-assumptions survive the model's own recap (the model cannot
+            # misname a record the code already resolved).
+            recap.resolved = dict(probe_pairs)
+            recap_mod.add_verified_assumptions(recap, probe_pairs)
             recap.evidence = evidence
             model_wrote_recap = True
             no_progress_streak = 0
+            no_evidence_streak = 0
             transcript += _tool_block("recap", "recap recorded")
             continue
         if name == "search_files":
@@ -1781,6 +1894,41 @@ async def _run_loop(
             transcript += _tool_block("calc", result_text)
             if recap_on:
                 _record_evidence("calc", result_text)
+        # ticket 433: the loop itself TRIGGERS a revision (a code step) when a
+        # tool result contradicts an assumption, fires an edge, or two
+        # consecutive results add no evidence for any open contract. Capped at
+        # ``MAX_RECAP_REVISIONS``; the old version is kept in ``recap_history``.
+        if (
+            recap_on
+            and recap is not None
+            and recon_trace is not None
+            and len(evidence) > _ev_before
+        ):
+            result_text_ev = evidence[-1].text
+            reason = ""
+            contradicted = recap_mod.contradicted_assumption(recap, result_text_ev)
+            if contradicted is not None:
+                reason = (
+                    f"the result contradicts assumption {contradicted.id} ({contradicted.text})"
+                )
+            else:
+                fired = recap_mod.fired_edge(recap, result_text_ev)
+                if fired is not None:
+                    fired.fired = True
+                    reason = f"edge {fired.id} fired ({fired.text})"
+                elif recap_mod.adds_open_evidence(recap, result_text_ev):
+                    no_evidence_streak = 0
+                else:
+                    no_evidence_streak += 1
+                    if no_evidence_streak >= 2:
+                        reason = "two tool results added no evidence for any open contract"
+            if reason and revision_count < recap_mod.MAX_RECAP_REVISIONS and call_no < total_calls:
+                revision_count += 1
+                recon_trace["revisions"] = revision_count
+                recap_history.append(recap_mod.snapshot(recap, revision_count, reason))
+                no_evidence_streak = 0
+                transcript += _revision_prompt(reason)
+                continue
     # unreachable: every iteration returns
     return _stop("step_budget", total_calls)
 

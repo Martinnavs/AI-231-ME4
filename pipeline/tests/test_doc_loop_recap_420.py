@@ -387,6 +387,40 @@ def test_no_recap_call_builds_one_contract_from_question(tmp_path: Path) -> None
     assert trace["recap"]["contracts"][0]["status"] == "met"
 
 
+def test_auto_recap_rejected_answer_then_grounded_keeps_int_calls(tmp_path: Path) -> None:
+    # The model skips the recap tool (one-contract fallback) and its FIRST
+    # answer fabricates a figure: the RECAP check rejects it and the loop must
+    # continue (not error) and accept the grounded answer; the result's
+    # ``calls`` stays the integer model-call count (the auto-claim must not
+    # shadow the loop's calls counter).
+    sdb = tmp_path / "corpus.db.sheets.db"
+    _build_sheets_db(sdb)
+    model = _ScriptedModel(
+        [
+            {"status": "tool", "tool": {"name": "sql", "args": {"query": SQL_QTY}}},
+            {
+                "status": "answer",
+                "answer": "The total is 999.",
+                "quotes": [],
+                "calc": None,
+            },
+            {
+                "status": "answer",
+                "answer": "The total quantity is 136 [1].",
+                "quotes": [],
+                "calc": None,
+            },
+        ]
+    )
+    res, trace = _run(model, sdb)
+    assert res.status == "accepted", res.rejected
+    assert "136" in (res.answer or "")
+    assert isinstance(res.calls, int)
+    assert res.calls >= 3
+    assert trace["recap"]["rejected_answers"] >= 1
+    assert trace["recap"]["contracts"][0]["status"] == "met"
+
+
 def test_never_finishing_model_ends_with_partial_answer(tmp_path: Path) -> None:
     sdb = tmp_path / "corpus.db.sheets.db"
     _build_sheets_db(sdb)

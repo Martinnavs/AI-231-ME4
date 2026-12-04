@@ -3208,6 +3208,7 @@ def _make_default_ask_fn(
             row_out["export_files"] = list((loop_trace or {}).get("export_files") or ())
         if doc_hard_recap:
             row_out["recap"] = (loop_trace or {}).get("recap")
+            row_out["recon"] = (loop_trace or {}).get("recon")
         return row_out
 
     guard["_index"] = index
@@ -3570,6 +3571,7 @@ def run_questions_stage(
                     ]
                 if doc_hard_recap:
                     rec["recap"] = res.get("recap")
+                    rec["recon"] = res.get("recon")
                 scored_rows.append(rec)
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 fh.flush()
