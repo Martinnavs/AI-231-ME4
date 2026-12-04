@@ -176,7 +176,7 @@ def _attach_pdf_diagrams(
     raw_bytes: bytes,
     converter: str,
 ) -> tuple[list[str], str]:
-    """Append per-page diagram text when enabled and pypdfium2 finds diagrams."""
+    """Prepend per-page diagram text when enabled and pypdfium2 finds diagrams."""
     page_list = list(pages)
     try:
         from voice_agent.rag import pdf_diagram
@@ -195,7 +195,7 @@ def _attach_pdf_diagrams(
             continue
         if diag_text and 1 <= diag.page <= len(page_list):
             existing = page_list[diag.page - 1]
-            page_list[diag.page - 1] = f"{existing}\n\n{diag_text}" if existing else diag_text
+            page_list[diag.page - 1] = f"{diag_text}\n\n{existing}" if existing else diag_text
             added = True
 
     if added:
