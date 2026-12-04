@@ -356,12 +356,16 @@ def _render_xlsx_sheet(
     ws: Any,
     *,
     budget: _BudgetCounter | None = None,
+    overlay: Any | None = None,
 ) -> tuple[list[str], bool]:
     """Render one worksheet into Markdown lines (without the sheet heading) and truncation flag."""
     truncated = False
     raw_rows: list[list[Any]] = []
     rendered_rows: list[list[str]] = []
     sheet_cell_chars = 0
+    base_row = (getattr(ws, "min_row", 1) or 1) if overlay is not None else 1
+    base_col = (getattr(ws, "min_column", 1) or 1) if overlay is not None else 1
+    sheet_title = str(ws.title) if overlay is not None else ""
 
     for row_idx, row_values in enumerate(ws.iter_rows(values_only=True)):
         if row_idx >= MAX_XLSX_ROWS:
@@ -373,7 +377,11 @@ def _render_xlsx_sheet(
 
         rendered_row: list[str] = []
         raw_slice: list[Any] = []
-        for cell_val in row_values:
+        for col_idx, cell_val in enumerate(row_values):
+            if cell_val is None and overlay is not None:
+                computed = overlay.get((sheet_title, base_row + row_idx, base_col + col_idx))
+                if computed is not None:
+                    cell_val = computed
             text, cell_trunc = _render_xlsx_cell(cell_val)
             if cell_trunc:
                 truncated = True
@@ -500,11 +508,38 @@ def read_xlsx(raw_bytes: bytes) -> ConvertResult:
     sections: list[str] = []
     budget = _BudgetCounter(canonical.MAX_CANONICAL_CHARS * 2)
     wb = None
+    wb_formulas = None
+    overlay = None
+    cover_note: str | None = None
 
     try:
         wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+        if os.environ.get("VOICE_AGENT_RAG_XLSX_FORMULAS", "1").strip() != "0":
+            from voice_agent.rag import xlsx_formulas
+
+            if xlsx_formulas.has_uncached_formulas(raw_bytes):
+                wb_formulas = openpyxl.load_workbook(
+                    io.BytesIO(raw_bytes), read_only=True, data_only=False
+                )
+                ingest_today = dt.date.today()
+                overlay = xlsx_formulas.evaluate_workbook(wb_formulas, wb, today=ingest_today)
+                wb_formulas.close()
+                wb_formulas = None
+                if overlay.computed_count > 0:
+                    label += "+xf"
+                if overlay.computed_count > 0 or overlay.unsupported_column_count > 0:
+                    cover_note = (
+                        f"Formula values computed at ingest on {ingest_today.isoformat()} "
+                        f"(as of {overlay.today.isoformat()}); "
+                        f"{overlay.unsupported_column_count} columns could not be computed"
+                    )
+                    if not budget.add(len(cover_note) + 2):
+                        cover_note = None
+
         cover_lines: list[str] = [] if mode != "stack" else _cover_lines(wb)
         for sheet_idx, ws in enumerate(wb.worksheets):
+            if budget.exceeded:
+                break
             if sheet_idx >= MAX_XLSX_SHEETS:
                 truncated = True
                 break
@@ -518,7 +553,7 @@ def read_xlsx(raw_bytes: bytes) -> ConvertResult:
             if budget.used + sheet_header_cost > budget.limit:
                 budget.exceeded = True
                 break
-            sheet_lines, sheet_trunc = _render_xlsx_sheet(ws, budget=budget)
+            sheet_lines, sheet_trunc = _render_xlsx_sheet(ws, budget=budget, overlay=overlay)
             if budget.exceeded:
                 break
             if sheet_trunc:
@@ -537,6 +572,8 @@ def read_xlsx(raw_bytes: bytes) -> ConvertResult:
                     ]
             block = "\n".join([f"## {sheet_title}", "", *caption_lines, *sheet_lines])
             sections.append(block)
+        if not budget.exceeded and cover_note is not None:
+            sections.insert(0, cover_note)
     except Exception as exc:
         return ConvertResult(
             text="",
@@ -545,6 +582,8 @@ def read_xlsx(raw_bytes: bytes) -> ConvertResult:
             converter=label,
         )
     finally:
+        if wb_formulas is not None:
+            wb_formulas.close()
         if wb is not None:
             wb.close()
 

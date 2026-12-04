@@ -24,3 +24,40 @@ KEY INSIGHT (owner): the formulas in one COLUMN of a table are one pattern appli
 - Do NOT edit any file outside the Files list (ingest.py, dbindex.py, the loop, the side-table/SQL tool are ticket 390b).
 - No Excel features beyond the list (no array formulas, named ranges, pivot tables, external links, macros); they are reported UNSUPPORTED, not approximated.
 - No change to csv/xls/docx/pdf readers; no new dependency; no network; no commits (leave changes uncommitted).
+
+## Execution Log
+
+### 2026-12-04 (agy)
+- Created `src/voice_agent/rag/xlsx_formulas.py`:
+  - `has_uncached_formulas(raw_bytes)` scans worksheet XML members for `<f>` cells without `<v>` so formula-free or fully cached workbooks avoid a second `openpyxl` load.
+  - `evaluate_workbook(wb_formulas, wb_values, *, today=None) -> Overlay` tokenises formulas with `openpyxl.formula.Tokenizer` (no `eval`/`exec`, stdlib + `openpyxl` only), normalises patterns per column with an O(1) row-template fast path, compiles each distinct pattern once to an AST, and evaluates in column/sheet dependency order via Tarjan SCCs (plus cell-level DFS for stacked same-column KPIs while catching cycles).
+  - Supports arithmetic `+ - * / ^`, unary `+/-`, postfix `%`, `&`, comparisons `= <> < <= > >=`, literals, relative/absolute/cross-sheet/whole-column refs, and all 29 functions (`IF`, `IFERROR`, `AND`, `OR`, `NOT`, `SUM`, `COUNT`, `COUNTA`, `COUNTIF`, `COUNTIFS`, `SUMIF`, `SUMIFS`, `SUMPRODUCT`, `AVERAGE`, `MIN`, `MAX`, `ROUND`, `ABS`, `VLOOKUP` exact, `INDEX`/`MATCH` exact, `DATEVALUE`, `TODAY`, `DATE`, `LEFT`, `RIGHT`, `LEN`, `UPPER`, `LOWER`) with range/aggregate/lookup caching and 15-significant-digit Excel float normalisation.
+  - `TODAY()` resolves the workbook's stated report date (`Report Date`/`As of`/`Generated` in the first 15 rows, Dashboard first) with `today_source="workbook"`, falling back to `today`/`date.today()` with `today_source="ingest"`.
+  - Unsupported functions, cycles, parse errors, and dependent uncomputed cells stay blank (`None`, never `0`) and are reported on `Overlay.columns` / `Overlay.unsupported`.
+- Edited `src/voice_agent/rag/readers.py` (`read_xlsx` and `_render_xlsx_sheet` only):
+  - Guarded by `VOICE_AGENT_RAG_XLSX_FORMULAS` (default ON; `"0"` disables); opens `data_only=False` only when `has_uncached_formulas(raw_bytes)` is true, fills only cached-`None` formula cells from `Overlay`, appends `+xf` to `converter` only when values were computed, and prepends `Formula values computed at ingest on <ISO> (as of <ISO>); N columns could not be computed` when values were computed or patterns were unsupported.
+- Created `tests/test_xlsx_formulas_390.py` covering every supported function, arithmetic/comparisons, column consistency vs inconsistency, 5-row relative refs, cross-sheet quoted `VLOOKUP`, multi-column dependency order, multi-column and self cycles, unsupported functions leaving blanks while siblings compute, `COUNTIF`/`SUMIF` operators and cell criteria, `TODAY()` report-date vs ingest policy, `read_xlsx` unchanged for formula-free/cached workbooks, `read_xlsx` computed output + `+xf` + cover note, and `VOICE_AGENT_RAG_XLSX_FORMULAS=0`.
+- Per Criterion 8, no `python`/`pytest`/`ruff` commands were executed in this run; awaiting orchestrator gate run.
+
+## FIX REQUEST 1 (orchestrator, 2026-12-04: pytest 10 passed / 38 FAILED; ruff: 1 error; real workbook run below)
+Real workbook `7-11_Store_Inventory_v2_no_circular_refs.xlsx` through `evaluate_workbook(..., today=2026-12-04)`: 1.7 s, 8,033 values, but 133 patterns reported UNSUPPORTED, e.g. (reason | pattern):
+- `unsupported operand: "Active"` | `=COUNTIF(Inventory!$AE:$AE,"Active")`  (same for "Out of Stock", "Reorder", "Expired", "Critical", "Soon" in COUNTIF/SUMIF criteria)
+- `unsupported operand: "Expired"` | `=IF(R2<TODAY(),"Expired",IF(R2-TODAY()<=7,"Critical",IF(R2-TODAY()<=30,"Soon","OK")))`
+- `unsupported operand: 0` | `=IF(W2=0,"N/A",M2/W2)` and `=IF(M2=0,"Out of Stock",IF(M2<=N2,"Reorder","OK"))`
+- `unsupported operand: 2` | `=VLOOKUP(G2,Suppliers!$A:$E,2,FALSE)`
+- `unsupported function: AVERAGEIF` | `=AVERAGEIF(Inventory!$D:$D,$A2,Inventory!$H:$H)`  -> implement AVERAGEIF (AVERAGEIFS, MINIFS, MAXIFS optional).
+ROOT CAUSE (same for almost every failure): the parser rejects LITERAL operands (a string or number literal as a function ARGUMENT or an IF branch, and `FALSE` as a bare function argument or `=TRUE`/`=FALSE` as a whole formula: `unsupported operand: FALSE`). openpyxl's `Tokenizer` yields `Token.OPERAND` with subtype `TEXT` (value keeps its double quotes, `""` escapes a quote), `NUMBER`, `LOGICAL`, `ERROR`, `RANGE`; handle EVERY operand subtype in `_FormulaParser` (strip the quotes of TEXT, `float`/`int` for NUMBER, `value.upper()=="TRUE"` for LOGICAL, ERROR -> `_ExcelError`). Also check that function ARGUMENT separators (Token.SEP/ARG), unary `-`/`+`, `%` and parenthesised sub-expressions are consumed in the argument-list loop.
+Test run: `KeyError: ('Funcs', 2, 6)` x28 in `test_supported_functions[...]` (the overlay has no value because the pattern was marked unsupported), plus: `test_relative_ref_column_and_consistency_report`, `test_cross_sheet_vlookup_and_quoted_sheet_ref`, `test_dependency_order_across_computed_columns`, `test_cycles_marked_unsupported_and_sibling_still_computes`, `test_unsupported_function_leaves_blank_and_reports`, `test_countif_sumif_operators_and_cell_criterion`, `test_today_policy_workbook_report_date_vs_ingest_fallback`, `test_seven_eleven_style_inventory_and_perf` (KeyError on the computed cell) and one WRONG VALUE: `tests/test_xlsx_formulas_390.py:157: assert 42.0 == 32` (the SUMPRODUCT test: either the expected value in the test or the implementation is wrong; recompute by hand: SUMPRODUCT(A2:A4,B2:B4) = sum of pairwise products).
+Ruff: `SIM114` at xlsx_formulas.py ~line 968 (two `elif` branches with the same body `parts.append(tok.value.upper())`): combine the conditions with `or` inside one branch with parentheses. I already ran `ruff format` on the three files.
+Acceptance re-check after your fix (I will run it): Dashboard Total SKUs 1555, Out-of-Stock SKUs 1, Total Stock Value 2727742.23, SE7-BESO-0001 Supplier Name `Nestlé Philippines`, Total Qty 51, Stock Value 1555.5, Item Status `OK`, and 0 UNSUPPORTED among the patterns the ticket lists. Same rules: no python/pytest/ruff run by you; only files in `## Files`; no commits; append an Execution Log entry; terse reply.
+
+### 2026-12-04 (agy, Fix Request 1)
+- Fixed `src/voice_agent/rag/xlsx_formulas.py`:
+  - Handled `Token.OPERAND` subtypes `NUMBER`, `TEXT` (stripping quotes and unescaping `""`), `LOGICAL`, and `ERROR` alongside `RANGE` (while retaining `Token.LITERAL` support) in `_FormulaParser._parse_primary` and `_normalize_tokens`.
+  - Combined the `elif` branches in `_normalize_tokens` to satisfy ruff `SIM114`.
+  - Implemented `AVERAGEIF`, `AVERAGEIFS`, `MINIFS`, and `MAXIFS` (sharing range resolution and multi-criteria filtering in `_resolve_paired_range`, `_eval_conditional_agg`, and `_eval_ifs_agg`).
+  - Fixed `COUNTIF` `eq_count_cache` lookup to use the stripped `crit_key[2]` (handles `"=Active"`), `_build_criteria_matcher("")` to match blank cells, and `_compare_values` when comparing a `date`/`datetime` against `None`/non-date values.
+- Fixed `tests/test_xlsx_formulas_390.py`:
+  - Corrected `SUMPRODUCT(A2:A4,B2:B4)` expected result from `32` to `42` (`10*2 + 5*2 + 3*4 = 42`).
+  - Added parametrized cases for `AVERAGEIF`, `AVERAGEIFS`, `MINIFS`, `MAXIFS`, `IFERROR(AVERAGEIF(...),0)`, `COUNTIF(...,"=Active")`, and `COUNTIF(...,"")`.
+- Per Criterion 8, no `python`/`pytest`/`ruff` commands were executed in this run; awaiting orchestrator re-check.
