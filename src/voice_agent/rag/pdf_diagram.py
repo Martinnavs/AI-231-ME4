@@ -72,6 +72,8 @@ class PageDiagram:
     page: int
     nodes: list[DiagramNode] = field(default_factory=list)
     edges: list[DiagramEdge] = field(default_factory=list)
+    ambiguous_components: int = 0
+    unresolved_connectors: int = 0
 
     @property
     def page_number(self) -> int:
@@ -87,6 +89,10 @@ class PageDiagram:
         """Format diagram-like pages as ``Diagram connections (page N)`` lines."""
         if len(self.nodes) < min_nodes or not self.edges:
             return ""
+        if self.ambiguous_components > 0:
+            total_units = len(self.edges) + self.ambiguous_components
+            if self.ambiguous_components / total_units > 0.25:
+                return ""
         node_by_id = {node.id: node for node in self.nodes}
         rendered: list[
             tuple[tuple[float, float, float, float, str, str, bool], str, int, int, bool]
@@ -151,7 +157,12 @@ class PageDiagram:
 
         rendered.sort(key=lambda item: item[0])
         edge_lines = [item[1] for item in rendered[: MAX_TEXT_LINES - 1]]
-        return "\n".join([f"Diagram connections (page {self.page})", *edge_lines])
+        heading = (
+            f"Diagram connections (page {self.page}, some connections could not be resolved)"
+            if self.ambiguous_components > 0
+            else f"Diagram connections (page {self.page})"
+        )
+        return "\n".join([heading, *edge_lines])
 
 
 @dataclass(frozen=True)

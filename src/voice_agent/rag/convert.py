@@ -183,7 +183,21 @@ def _attach_pdf_diagrams(
 
         if not pdf_diagram.enabled():
             return page_list, converter
-        diagrams = pdf_diagram.extract_diagram(raw_bytes)
+        use_v2 = os.environ.get("VOICE_AGENT_RAG_PDF_DIAGRAM_V2", "1").strip().lower() not in (
+            "0",
+            "false",
+            "no",
+            "off",
+        )
+        if use_v2:
+            try:
+                from voice_agent.rag import pdf_diagram_v2
+
+                diagrams = pdf_diagram_v2.extract_diagram_v2(raw_bytes)
+            except Exception:
+                diagrams = pdf_diagram.extract_diagram(raw_bytes)
+        else:
+            diagrams = pdf_diagram.extract_diagram(raw_bytes)
     except Exception:
         return page_list, converter
 
