@@ -1,12 +1,11 @@
-"""Grounded, deterministic open-ended table analysis V2 (tickets 414a-414b).
+"""Grounded, deterministic open-ended table and graph analysis V2 (tickets 414a-414c).
 
 Replaces the removed 407c ``doc_analyze`` script behind ``DOC_ANALYZE_V2`` (default OFF):
-Gate 0 corpus-grounding guard -> deterministic 7-class cue router -> ``table_rollup``
-and ``table_compare_join`` over SQLite side tables -> bounded de-duplicated,
-entity-balanced deterministic renderer -> number/entity faithfulness gate. Tickets
-414c-414f add execution for the remaining router classes (``graph``, ``conflict``,
-``web``, ``transform``); currently ``rollup``, ``plan``, and ``compare`` execute, while
-all other classes return ``None`` so the normal document lane runs untouched.
+Gate 0 corpus-grounding guard -> deterministic 7-class cue router -> ``table_rollup``,
+``table_compare_join`` over SQLite side tables, and ``graph_analyze`` over prerequisite
+tables and diagram connection blocks -> bounded de-duplicated, entity-balanced
+deterministic renderer -> number/entity faithfulness gate. Tickets 414d-414f add
+execution for the remaining router classes (``conflict``, ``web``, ``transform``).
 """
 
 from __future__ import annotations
@@ -19,6 +18,7 @@ import re
 import sqlite3
 import statistics
 import time
+from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -573,8 +573,54 @@ _TRANSFORM_CUE_RE = re.compile(
 _GRAPH_CUE_RE = re.compile(
     r"\b(?:longest\s+chain|prerequisite\s+chain|critical\s+path|prerequisites?"
     r"|prereqs?|least\s+afford\s+to\s+fail|bottlenecks?|downstream|org\s*chart"
-    r"|hierarchy|layers?|span\s+of\s+control|widest\s+span|reporting\s+chain"
-    r"|depends\s+on|dependency\s+chain|fan[- ]in|fan[- ]out|subtree)\b",
+    r"|hierarchy|layers?|span\s+of\s+control|widest\s+span|largest\s+span"
+    r"|direct\s+reports?|reporting\s+chain|depends\s+on|dependency\s+chain"
+    r"|fan[- ]in|fan[- ]out|subtree"
+    r"|(?:heaviest|lightest)\s+(?:semester|term|quarter|trimester|year)"
+    r"|which\s+(?:semester|term|quarter|trimester|year)\s+is\s+(?:the\s+)?(?:heaviest|lightest)"
+    r"|(?:semester|term|quarter|trimester)\s+(?:load|units?|credits?)"
+    r"|what\s+do\s+(?:i|we)\s+need\s+(?:before|prior\s+to))\b",
+    re.IGNORECASE,
+)
+_GRAPH_OPEN_ENDED_RE = re.compile(
+    r"\b(?:longest\s+(?:prerequisite\s+)?chain|critical\s+path|bottlenecks?"
+    r"|least\s+afford\s+to\s+fail|span\s+of\s+control|widest\s+span|largest\s+span"
+    r"|(?:heaviest|lightest)\s+(?:semester|term|quarter|trimester|year)"
+    r"|which\s+(?:semester|term|quarter|trimester|year)\s+is\s+(?:the\s+)?(?:heaviest|lightest)"
+    r"|overloaded\b[^?.!]{0,40}\b(?:org|hierarchy|span|reports?|unit)"
+    r"|layers?\b[^?.!]{0,40}\b(?:span|widest|largest|org|hierarchy|chart|reporting)"
+    r"|(?:org\s*chart|hierarchy|reporting\s+chain)\b[^?.!]{0,40}\b"
+    r"(?:layers?|levels?|depth|span|widest|largest|overloaded))\b",
+    re.IGNORECASE,
+)
+_GRAPH_CHAIN_CUE_RE = re.compile(
+    r"\b(?:longest\s+(?:prerequisite\s+)?chain|prerequisite\s+chain|critical\s+path"
+    r"|chain|sequence|path|depth\s+of\s+prereq\w*)\b",
+    re.IGNORECASE,
+)
+_GRAPH_BOTTLENECK_CUE_RE = re.compile(
+    r"\b(?:bottlenecks?|least\s+afford\s+to\s+fail|fail|downstream|blocking"
+    r"|dependents?|fan[- ]?in|fan[- ]?out|impact|unlock)\b",
+    re.IGNORECASE,
+)
+_GRAPH_LOAD_CUE_RE = re.compile(
+    r"\b(?:semester|semesters|term|terms|quarter|quarters|trimester|trimesters"
+    r"|heaviest|lightest|load|workload|credit\s+load|unit\s+load)\b",
+    re.IGNORECASE,
+)
+_GRAPH_TREE_CUE_RE = re.compile(
+    r"\b(?:org\s*chart|hierarchy|layers?|levels?|depth|span(?:\s+of\s+control)?"
+    r"|widest|largest\s+span|overloaded|direct\s+reports?|reporting\s+chain"
+    r"|leaves|leaf\s+nodes?|subtree)\b",
+    re.IGNORECASE,
+)
+_GRAPH_SPAN_CUE_RE = re.compile(
+    r"\b(?:span(?:\s+of\s+control)?|widest\s+span|largest\s+span|overloaded"
+    r"|direct\s+reports?)\b",
+    re.IGNORECASE,
+)
+_GRAPH_LAYER_CUE_RE = re.compile(
+    r"\b(?:layers?|levels?|depth|widest\s+layer|leaves|leaf)\b",
     re.IGNORECASE,
 )
 _CONFLICT_CUE_RE = re.compile(
@@ -846,9 +892,10 @@ _OPEN_ENDED_ANALYSIS_RE = re.compile(
 _SINGLE_ASK_PREFIX_RE = re.compile(
     r"^\s*(?:"
     r"how\s+(?:many|much)\b"
+    r"|what\s+do\s+(?:i|we)\s+need\s+(?:before|prior\s+to)\b"
     r"|what(?:'s|\s+is|\s+are)\s+the\s+(?:total|number|count|average|mean|sum"
     r"|highest|lowest|most|least|price|cost|name|address|phone|date|time|status"
-    r"|balance|qty|quantity)\b"
+    r"|balance|qty|quantity|prerequisites?|prereqs?|units?|credits?)\b"
     r"|which\b[^?.!]{0,60}\b(?:has|have|is|are)\s+the\s+(?:most|least|highest|lowest"
     r"|largest|smallest|more|less)\b"
     r"|which\b[^?.!]{0,60}\b(?:more|less|fewer|higher|lower)\s+than\b"
@@ -1120,6 +1167,87 @@ class Verified:
             analysis_sections=list(self.sections),
             faithfulness_dropped=list(self.dropped),
         )
+
+
+@dataclass(frozen=True)
+class PrereqNode:
+    """One course/entity row parsed from a prerequisite table."""
+
+    id: str
+    code: str
+    title: str
+    units: float | None = None
+    group: str = ""
+    condition: str = ""
+
+
+@dataclass(frozen=True)
+class GraphEdge:
+    """One directed or undirected edge in a prerequisite or diagram graph."""
+
+    src: str
+    dst: str
+    directed: bool = True
+    src_label: str = ""
+    dst_label: str = ""
+
+
+@dataclass(frozen=True)
+class AltPrereqGroup:
+    """One ``CODE or CODE`` alternative prerequisite group (never expanded into both)."""
+
+    target: str
+    options: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PrereqTable:
+    """Parsed prerequisite table with group unit totals and unparsed row count."""
+
+    nodes: tuple[PrereqNode, ...]
+    edges: tuple[GraphEdge, ...]
+    alt_groups: tuple[AltPrereqGroup, ...] = ()
+    group_units: dict[str, float] = field(default_factory=dict)
+    stated_group_units: dict[str, float] = field(default_factory=dict)
+    stated_total_units: float | None = None
+    total_units: float | None = None
+    unparsed: int = 0
+    duplicate_rows: int = 0
+
+
+@dataclass(frozen=True)
+class GraphNode:
+    """Unified graph node produced by ``build_graph``."""
+
+    id: str
+    label: str
+    code: str = ""
+    title: str = ""
+    units: float | None = None
+    group: str = ""
+    condition: str = ""
+
+
+@dataclass(frozen=True)
+class GraphData:
+    """Unified prerequisite DAG and/or diagram tree ready for ``graph_analyze``."""
+
+    nodes: dict[str, GraphNode]
+    edges: tuple[GraphEdge, ...]
+    cyclic: bool = False
+    has_prereq_table: bool = False
+    has_tree: bool = False
+    alt_groups: tuple[AltPrereqGroup, ...] = ()
+    group_units: dict[str, float] = field(default_factory=dict)
+    stated_group_units: dict[str, float] = field(default_factory=dict)
+    stated_total_units: float | None = None
+    total_units: float | None = None
+    unparsed: int = 0
+    tree_nodes: dict[str, GraphNode] = field(default_factory=dict)
+    tree_edges: tuple[GraphEdge, ...] = ()
+    source_files: tuple[str, ...] = ()
+    table_sources: tuple[str, ...] = ()
+    tree_sources: tuple[str, ...] = ()
 
 
 def _import_sheet_sql() -> Any | None:
@@ -1804,10 +1932,13 @@ def is_open_ended(question: str) -> bool:
         return False
     has_plan_cue = _OPEN_ENDED_PLAN_RE.search(q) is not None
     has_analysis_cue = _OPEN_ENDED_ANALYSIS_RE.search(q) is not None
+    has_graph_cue = _GRAPH_OPEN_ENDED_RE.search(q) is not None
     has_multi_ask = _has_multiple_asks(q)
-    if _SINGLE_ASK_PREFIX_RE.search(q) and not (has_plan_cue or has_analysis_cue or has_multi_ask):
+    if _SINGLE_ASK_PREFIX_RE.search(q) and not (
+        has_plan_cue or has_analysis_cue or has_graph_cue or has_multi_ask
+    ):
         return False
-    return has_plan_cue or has_analysis_cue or has_multi_ask
+    return has_plan_cue or has_analysis_cue or has_graph_cue or has_multi_ask
 
 
 def _strip_stem(file_or_stem: str) -> str:
@@ -3887,6 +4018,1524 @@ def table_compare_join(
     )
 
 
+_COURSE_CODE_STRICT_RE = re.compile(r"^[A-Za-z]{2,4}[-\s]?\d{2,4}[A-Za-z]?$")
+_COURSE_CODE_FIND_RE = re.compile(r"\b([A-Za-z]{2,4}[-\s]?\d{2,4}[A-Za-z]?)\b")
+_COURSE_ROW_LEAD_RE = re.compile(r"^([A-Za-z]{2,4}[-\s]?\d{2,4}[A-Za-z]?)\s+(.+)$")
+_PREREQ_NONE_RE = re.compile(r"^(?:none|n/?a|nil|-|--|—|\(none\))$", re.IGNORECASE)
+_PREREQ_CONDITION_CLAUSE_RE = re.compile(
+    r"^(?:"
+    r"(?:1st|2nd|3rd|4th|5th|first|second|third|fourth|fifth|junior|senior|graduating)"
+    r"\s+(?:year\s+)?standing(?:\s+only)?"
+    r"|(?:instructor|department|dept\.?|dean|chair|advisor|faculty)\s+"
+    r"(?:consent|permission|approval)"
+    r"|consent\s+of\s+(?:the\s+)?(?:instructor|chair|dean|department)"
+    r"|permission|standing"
+    r"|(?:>=|<=|>|<|at\s+least|min(?:imum)?(?:\s+of)?)\s*\d+(?:\.\d+)?\s*"
+    r"(?:units?|credits?|cr|hours?|hrs?)?(?:\s+(?:earned|completed|required))?"
+    r"|\d{2,4}(?:\.\d+)?\s*(?:units?|credits?|cr|hours?|hrs?)"
+    r"(?:\s+(?:earned|completed|required))?"
+    r"|(?:completion\s+of|completed|pass(?:ed|ing)?|enrolled\s+in|co-?requisite:?)"
+    r"\s+[A-Za-z0-9][A-Za-z0-9 ,.&/\-]{1,50}"
+    r")$",
+    re.IGNORECASE,
+)
+_PREREQ_LIST_VALIDATE_RE = re.compile(
+    r"^(?:\(?[A-Za-z]{2,4}[-\s]?\d{2,4}[A-Za-z]?\)?)"
+    r"(?:\s*(?:,|;|/|&|\band(?:/or)?\b|\bor\b)\s*"
+    r"\(?[A-Za-z]{2,4}[-\s]?\d{2,4}[A-Za-z]?\)?)*"
+    r"(?:\s*(?:,|;|/|&|\band(?:/or)?\b|\bor\b))?$",
+    re.IGNORECASE,
+)
+_UNITS_TOKEN_RE = re.compile(r"^(0\.5|\d{1,2}(?:\.[05])?)(?:\s*(?:units?|credits?|cr))?$", re.I)
+_UNITS_INLINE_RE = re.compile(
+    r"(?<!\S)(0\.5|\d{1,2}(?:\.[05])?)(?:\s*(?:units?|credits?|cr))?(?=\s|$)",
+    re.IGNORECASE,
+)
+_TITLE_BAD_END_RE = re.compile(
+    r"(?:>=|<=|>|<|[,;]|\b(?:and|or|at\s+least|min|minimum))\s*$",
+    re.IGNORECASE,
+)
+_TRAILING_CONN_RE = re.compile(r"(?:,|;|/|&|\band(?:/or)?|\bor)\s*$", re.IGNORECASE)
+_LEADING_CONN_RE = re.compile(r"^(?:and(?:/or)?|or|&)\s+", re.IGNORECASE)
+# term patterns are tried in PRIORITY order: "Semester 2" before "2 Semester", so that in
+# "Year 1 Semester 2" the digit that precedes the word (the YEAR) is never read as the term
+_GROUP_TERM_WORD_FIRST_RE = re.compile(
+    r"\b(semester|term|quarter|trimester)\s+(\d+(?!\s*(?:units?|credits?|cr\b))|summer|midyear"
+    r"|fall|spring|winter)\b",
+    re.IGNORECASE,
+)
+_GROUP_TERM_SEASON_FIRST_RE = re.compile(
+    r"\b(summer|midyear|fall|spring|winter)\s+(semester|term|quarter|trimester)\b",
+    re.IGNORECASE,
+)
+_GROUP_TERM_NUM_FIRST_RE = re.compile(
+    r"(?<!year )(?<!year\t)\b(\d+)\s+(semester|term|quarter|trimester)\b",
+    re.IGNORECASE,
+)
+_GROUP_YEAR_RE = re.compile(r"\b(?:year\s+(\d+)|(\d+)\s+year)\b", re.IGNORECASE)
+_STATED_UNITS_RE = re.compile(
+    r"\(?\s*(\d{1,4}(?:\.\d+)?)\s*(?:units?|credits?|cr)\s*\)?", re.IGNORECASE
+)
+_SUMMARY_HEAD_RE = re.compile(
+    r"^\s*(?:grand\s+|overall\s+|curriculum\s+|program\s+|sub[-\s]*"
+    r"|(?:semester|term|quarter|trimester|year)\s+)?"
+    r"(?:sub[-\s]*total|total|sum)\b",
+    re.IGNORECASE,
+)
+_SUMMARY_WORDS_TOTAL_RE = re.compile(
+    r"^\s*[A-Za-z][A-Za-z0-9 ,.&/\-]{0,60}\btotal\s*[:\-]?\s*"
+    r"(\d+(?:\.\d+)?)(?:\s*(?:units?|credits?|cr))?\s*$",
+    re.IGNORECASE,
+)
+_SUMMARY_COURSES_ONLY_RE = re.compile(r"\btotal\s+courses\b|\bcourses\b", re.IGNORECASE)
+_TABLE_COL_HEADER_RE = re.compile(
+    r"\b(?:code|course)\b.*\b(?:units?|credits?|prereq\w*|description)\b", re.IGNORECASE
+)
+_NON_ROW_META_RE = re.compile(
+    r"^\s*(?:page|table|figure|fig\.?|chapter|section)\s+\d+\b"
+    r"|^\s*(?:appendix|annex)\b(?:\s+[A-Za-z0-9]{1,3}\b)?(?:\s*[-:–—.]|\s*$)"
+    r"|^=+\s*page\s+\d+\b",
+    re.IGNORECASE,
+)
+_DIAGRAM_HEADER_RE = re.compile(r"^\s*diagram\s+connections\s*\([^)]*\)\s*$", re.IGNORECASE)
+_TITLE_WRAP_RE = re.compile(r"^[A-Za-z][A-Za-z0-9,&'()\- ]*$")
+_UNPARSEABLE_PROSE_RE = re.compile(
+    r"\b(?:unparseable|malformed|invalid|broken|corrupt|garbage|cannot|missing|unknown|error)\b",
+    re.IGNORECASE,
+)
+_ORDINAL_MAP: dict[str, str] = {
+    "first": "1",
+    "1st": "1",
+    "second": "2",
+    "2nd": "2",
+    "third": "3",
+    "3rd": "3",
+    "fourth": "4",
+    "4th": "4",
+    "fifth": "5",
+    "5th": "5",
+    "sixth": "6",
+    "6th": "6",
+}
+_ORDINAL_WORD_RE = re.compile(
+    r"\b(" + "|".join(_ORDINAL_MAP) + r")\b",
+    re.IGNORECASE,
+)
+_ROMAN_MAP: dict[str, str] = {
+    "i": "1",
+    "ii": "2",
+    "iii": "3",
+    "iv": "4",
+    "v": "5",
+    "vi": "6",
+}
+_ROMAN_BEFORE_RE = re.compile(
+    r"\b(I|II|III|IV|V|VI)\s+(?=(?:year|semester|term|quarter|trimester)\b)",
+    re.IGNORECASE,
+)
+_ROMAN_AFTER_RE = re.compile(
+    r"\b(year|semester|term|quarter|trimester)(\s+)(I|II|III|IV|V|VI)\b",
+    re.IGNORECASE,
+)
+_DEGREE_TAIL_RE = re.compile(
+    r",?\s*\b(?:Ph\.?D\.?|M\.?D\.?|M\.?B\.?A\.?|M\.?S\.?c?\.?|M\.?A\.?|B\.?S\.?"
+    r"|C\.?P\.?A\.?|D\.?B\.?A\.?|Ed\.?D\.?|J\.?D\.?|LL\.?M\.?|CESO\s+[IVX]+"
+    r"|D\.?Sc\.?|Fellow|Emeritus|Professor(?:\s+Emeritus)?)\b.*$",
+    re.IGNORECASE,
+)
+_GRAPH_EXACT_FACT_KINDS: frozenset[str] = frozenset(
+    {
+        "graph_longest_chain",
+        "graph_bottlenecks",
+        "graph_fan",
+        "graph_group_load",
+        "graph_summary",
+        "graph_cyclic",
+        "graph_node_lookup",
+        "tree_layers",
+        "tree_layer_breakdown",
+        "tree_spans",
+        "tree_span_breakdown",
+    }
+)
+
+
+def _norm_code_display(code: str) -> str:
+    return re.sub(r"\s+", " ", (code or "").strip()).upper()
+
+
+def _parse_group_header(
+    line: str,
+    current_year: str,
+) -> tuple[str | None, str, float | None]:
+    """Parse a curriculum group header line into ``(norm_group, new_year, stated_units)``."""
+    if not re.search(r"\b(?:semester|term|quarter|trimester|year)\b", line, re.IGNORECASE):
+        return None, current_year, None
+    cleaned = _ORDINAL_WORD_RE.sub(lambda m: _ORDINAL_MAP[m.group(1).lower()], line)
+    cleaned = _ROMAN_BEFORE_RE.sub(lambda m: f"{_ROMAN_MAP[m.group(1).lower()]} ", cleaned)
+    cleaned = _ROMAN_AFTER_RE.sub(
+        lambda m: f"{m.group(1)}{m.group(2)}{_ROMAN_MAP[m.group(3).lower()]}", cleaned
+    )
+    if len(cleaned.split()) > 9 or re.search(
+        r"\bno\s+(?:summer|midyear|fall|spring|winter)\b", cleaned, re.IGNORECASE
+    ):
+        return None, current_year, None
+    stated: float | None = None
+    m_u = _STATED_UNITS_RE.search(cleaned)
+    if m_u:
+        with contextlib.suppress(ValueError):
+            stated = float(m_u.group(1))
+    m_yr = _GROUP_YEAR_RE.search(cleaned)
+    year_str = f"Year {m_yr.group(1) or m_yr.group(2)}" if m_yr else ""
+    t_kind = t_val = ""
+    if m_w := _GROUP_TERM_WORD_FIRST_RE.search(cleaned):
+        t_kind, t_val = m_w.group(1).title(), m_w.group(2).title()
+    elif m_s := _GROUP_TERM_SEASON_FIRST_RE.search(cleaned):
+        t_kind, t_val = m_s.group(2).title(), m_s.group(1).title()
+    elif m_yn := re.search(
+        r"\b\d+\s+year\s+(\d+)\s+(semester|term|quarter|trimester)\b", cleaned, re.IGNORECASE
+    ):
+        # "2nd Year 2nd Semester" (after ordinal folding "2 Year 2 Semester"): number-first year
+        t_kind, t_val = m_yn.group(2).title(), m_yn.group(1)
+    elif m_n := _GROUP_TERM_NUM_FIRST_RE.search(cleaned):
+        t_kind, t_val = m_n.group(2).title(), m_n.group(1)
+    m_tm = t_kind
+    if not m_tm:
+        if year_str and (m_season := re.search(r"\b(summer|midyear)\b", cleaned, re.IGNORECASE)):
+            term_str = f"Term {m_season.group(1).title()}"
+            return f"{year_str} {term_str}", year_str, stated
+        if year_str and len(cleaned.split()) <= 6:
+            return None, year_str, stated
+        return None, current_year, None
+    term_str = f"{t_kind} {t_val}"
+    new_year = year_str or current_year
+    full_group = f"{new_year} {term_str}".strip() if new_year else term_str
+    return full_group, new_year, stated
+
+
+def _parse_summary_line(line: str) -> tuple[bool, float | None]:
+    """Return ``(is_summary, unit_total)`` for total/subtotal/summary rows."""
+    if m_wt := _SUMMARY_WORDS_TOTAL_RE.match(line):
+        if _COURSE_ROW_LEAD_RE.match(line):
+            return False, None
+        has_units = bool(re.search(r"\b(?:units?|credits?|cr)\b", line, re.IGNORECASE))
+        if _SUMMARY_COURSES_ONLY_RE.search(line) and not has_units:
+            return True, None
+        with contextlib.suppress(ValueError):
+            return True, float(m_wt.group(1))
+        return True, None
+    if not _SUMMARY_HEAD_RE.match(line):
+        return False, None
+    has_units = bool(re.search(r"\b(?:units?|credits?|cr)\b", line, re.IGNORECASE))
+    if m_explicit := re.search(
+        r"(?:total|subtotal|sum)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(?:units?|credits?|cr)\b",
+        line,
+        re.IGNORECASE,
+    ):
+        with contextlib.suppress(ValueError):
+            return True, float(m_explicit.group(1))
+    if _SUMMARY_COURSES_ONLY_RE.search(line) and not has_units:
+        return True, None
+    nums = re.findall(r"\b(\d+(?:\.\d+)?)\b", line)
+    if len(nums) == 1:
+        with contextlib.suppress(ValueError):
+            return True, float(nums[0])
+    return True, None
+
+
+def _is_valid_prereq_text(raw: str) -> bool:
+    s = (raw or "").strip()
+    if not s:
+        return True
+    if (
+        _PREREQ_NONE_RE.match(s)
+        or _PREREQ_CONDITION_CLAUSE_RE.match(s)
+        or _PREREQ_LIST_VALIDATE_RE.match(s)
+    ):
+        return True
+    if _LEADING_CONN_RE.match(s):
+        return False
+    chunks = [
+        c.strip(" ()") for c in re.split(r"\s*(?:,|;|/|&|\band(?:/or)?\b|\bor\b)\s*", s, flags=re.I)
+    ]
+    non_empty = [c for c in chunks if c]
+    if not non_empty:
+        return False
+    has_meaningful = False
+    for chunk in non_empty:
+        if _PREREQ_NONE_RE.match(chunk):
+            continue
+        if _PREREQ_LIST_VALIDATE_RE.match(chunk) or _PREREQ_CONDITION_CLAUSE_RE.match(chunk):
+            has_meaningful = True
+        else:
+            return False
+    return has_meaningful
+
+
+def _parse_prereq_expr(
+    raw: str,
+    target_id: str,
+) -> tuple[list[str], list[AltPrereqGroup], str]:
+    s = (raw or "").strip()
+    if not s or _PREREQ_NONE_RE.match(s):
+        return [], [], ""
+    if not _COURSE_CODE_FIND_RE.search(s):
+        return [], [], s
+    s = re.sub(r"\band\s*/\s*or\b", " or ", s, flags=re.IGNORECASE)
+    s = _TRAILING_CONN_RE.sub("", s).strip()
+    if not s:
+        return [], [], ""
+    if s.startswith("(") and s.endswith(")") and s.count("(") == 1 and s.count(")") == 1:
+        s = s[1:-1].strip()
+    chunks = [c.strip(" ()") for c in re.split(r"\s*(?:,|;|/|&|\band\b)\s*", s, flags=re.I)]
+    req_ids: list[str] = []
+    alts: list[AltPrereqGroup] = []
+    cond_parts: list[str] = []
+    for chunk in chunks:
+        if not chunk or _PREREQ_NONE_RE.match(chunk):
+            continue
+        codes = _COURSE_CODE_FIND_RE.findall(chunk)
+        if not codes:
+            cond_parts.append(chunk)
+            continue
+        normed = tuple(dict.fromkeys(_norm_name(c) for c in codes if _norm_name(c)))
+        if re.search(r"\bor\b", chunk, re.IGNORECASE) and len(normed) >= 2:
+            alts.append(AltPrereqGroup(target=target_id, options=normed))
+        else:
+            for nid in normed:
+                if nid not in req_ids:
+                    req_ids.append(nid)
+            rem = _COURSE_CODE_FIND_RE.sub("", chunk)
+            rem = re.sub(r"\b(?:and|or)\b", " ", rem, flags=re.IGNORECASE).strip(" ,;()/&")
+            if rem and _PREREQ_CONDITION_CLAUSE_RE.match(rem):
+                cond_parts.append(rem)
+    return req_ids, alts, "; ".join(cond_parts)
+
+
+def _parse_row_fields(line: str) -> tuple[str, str, float, str, bool] | None:
+    """Parse ``(code, title, units, raw_prereq, has_explicit_prereq)`` from one line."""
+    raw = line.strip()
+    if not raw or _NON_ROW_META_RE.match(raw):
+        return None
+    if raw.count("|") >= 2:
+        cells = [c.strip() for c in raw.strip("|").split("|")]
+        if len(cells) in (3, 4):
+            code_c, title_c, units_c = cells[0], cells[1], cells[2]
+            prereq_c = cells[3] if len(cells) == 4 else ""
+            m_u = _UNITS_TOKEN_RE.match(units_c)
+            if (
+                _COURSE_CODE_STRICT_RE.match(code_c)
+                and re.search(r"[A-Za-z]{2,}", title_c)
+                and m_u is not None
+                and _is_valid_prereq_text(prereq_c)
+            ):
+                return code_c, title_c, float(m_u.group(1)), prereq_c, bool(prereq_c)
+
+    tab_cols = [c.strip() for c in re.split(r"\t|\s{2,}", raw) if c.strip()]
+    if len(tab_cols) in (3, 4):
+        code_c, title_c, units_c = tab_cols[0], tab_cols[1], tab_cols[2]
+        prereq_c = tab_cols[3] if len(tab_cols) == 4 else ""
+        m_u = _UNITS_TOKEN_RE.match(units_c)
+        if (
+            _COURSE_CODE_STRICT_RE.match(code_c)
+            and re.search(r"[A-Za-z]{2,}", title_c)
+            and m_u is not None
+            and _is_valid_prereq_text(prereq_c)
+        ):
+            return code_c, title_c, float(m_u.group(1)), prereq_c, bool(prereq_c)
+
+    m_lead = _COURSE_ROW_LEAD_RE.match(raw)
+    if not m_lead:
+        return None
+    code_c, rest = m_lead.group(1), m_lead.group(2).strip()
+    for m_u in reversed(list(_UNITS_INLINE_RE.finditer(rest))):
+        title_c = rest[: m_u.start()].strip()
+        prereq_c = rest[m_u.end() :].strip()
+        if not prereq_c or not title_c or not re.search(r"[A-Za-z]{2,}", title_c):
+            continue
+        if _COURSE_CODE_FIND_RE.search(title_c) or _TITLE_BAD_END_RE.search(title_c):
+            continue
+        u_tok = m_u.group(1)
+        if u_tok.isdigit() and len(u_tok) >= 2 and re.search(r"(?:^|\s)[A-Z]{2,4}$", title_c):
+            continue
+        if _is_valid_prereq_text(prereq_c):
+            return code_c, title_c, float(u_tok), prereq_c, True
+
+    m_end = re.match(
+        r"^(?P<title>.+?)\s+(?P<units>0\.5|\d{1,2}(?:\.[05])?)"
+        r"(?:\s*(?:units?|credits?|cr))?\s*$",
+        rest,
+        re.IGNORECASE,
+    )
+    if m_end:
+        t_end = m_end.group("title").strip()
+        u_end = m_end.group("units")
+        if (
+            re.search(r"[A-Za-z]{2,}", t_end)
+            and not _COURSE_CODE_FIND_RE.search(t_end)
+            and not (
+                u_end.isdigit() and len(u_end) >= 2 and re.search(r"(?:^|\s)[A-Z]{2,4}$", t_end)
+            )
+        ):
+            return code_c, t_end, float(u_end), "", False
+    return None
+
+
+def parse_prereq_table(text: str) -> PrereqTable:
+    """Parse a course prerequisite table from extracted PDF/DOCX text."""
+    lines = (text or "").splitlines()
+    rows: list[dict[str, Any]] = []
+    seen_row_ids: set[str] = set()
+    group_row_counts: dict[str, int] = {}
+    stated_group_units: dict[str, float] = {}
+    stated_total_units: float | None = None
+    unparsed = 0
+    duplicate_rows = 0
+    in_table = False
+    in_diagram = False
+    can_wrap_last = False
+    current_group = ""
+    current_year = ""
+    pending_line: str | None = None
+
+    def _commit_row(
+        code_raw: str, title: str, units: float, raw_prereq: str, has_explicit: bool
+    ) -> None:
+        nonlocal in_table, duplicate_rows, can_wrap_last
+        in_table = True
+        code = _norm_code_display(code_raw)
+        nid = _norm_name(code)
+        if nid in seen_row_ids:
+            duplicate_rows += 1
+            can_wrap_last = False
+            return
+        seen_row_ids.add(nid)
+        rows.append(
+            {
+                "id": nid,
+                "code": code,
+                "title": " ".join(title.split()),
+                "units": units,
+                "group": current_group,
+                "raw_prereq": raw_prereq.strip(),
+                "has_explicit": has_explicit,
+            }
+        )
+        if current_group:
+            group_row_counts[current_group] = group_row_counts.get(current_group, 0) + 1
+        can_wrap_last = True
+
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line:
+            if pending_line is not None:
+                unparsed += 1
+                pending_line = None
+            in_diagram = False
+            can_wrap_last = False
+            continue
+        if _DIAGRAM_HEADER_RE.match(line):
+            if pending_line is not None:
+                unparsed += 1
+                pending_line = None
+            in_diagram = True
+            can_wrap_last = False
+            continue
+        if in_diagram:
+            if "->" in line or re.search(r"\s+--\s+", line):
+                continue
+            in_diagram = False
+        if re.fullmatch(r"[-=_|+:\s]+", line) or _NON_ROW_META_RE.match(line):
+            can_wrap_last = False
+            continue
+        if _TABLE_COL_HEADER_RE.search(line):
+            in_table = True
+            if pending_line is not None:
+                unparsed += 1
+                pending_line = None
+            can_wrap_last = False
+            continue
+
+        is_sum, tot_val = _parse_summary_line(line)
+        if is_sum:
+            if pending_line is not None:
+                unparsed += 1
+                pending_line = None
+            can_wrap_last = False
+            if tot_val is not None:
+                grp_name, _, _ = _parse_group_header(line, current_year)
+                has_grp_kw = bool(
+                    re.search(r"\b(?:semester|term|quarter|trimester|sub)\b", line, re.IGNORECASE)
+                )
+                has_global_kw = bool(
+                    re.search(
+                        r"\b(?:grand|overall|curriculum|program|total\s+units)\b",
+                        line,
+                        re.IGNORECASE,
+                    )
+                )
+                if grp_name:
+                    stated_group_units[grp_name] = tot_val
+                elif (
+                    has_grp_kw
+                    and not has_global_kw
+                    and current_group
+                    or (
+                        current_group
+                        and current_group not in stated_group_units
+                        and not has_global_kw
+                        and group_row_counts.get(current_group, 0) > 0
+                    )
+                ):
+                    stated_group_units[current_group] = tot_val
+                else:
+                    stated_total_units = tot_val
+            continue
+
+        parsed_direct = _parse_row_fields(line)
+        if parsed_direct is not None:
+            if pending_line is not None:
+                unparsed += 1
+                pending_line = None
+            _commit_row(*parsed_direct)
+            continue
+
+        grp_name, new_year, grp_units = _parse_group_header(line, current_year)
+        if grp_name is not None or new_year != current_year:
+            if pending_line is not None:
+                unparsed += 1
+                pending_line = None
+            can_wrap_last = False
+            current_year = new_year
+            if grp_name is not None:
+                current_group = grp_name
+                in_table = True
+                if grp_units is not None:
+                    stated_group_units[grp_name] = grp_units
+            continue
+
+        if pending_line is not None:
+            combined = f"{pending_line} {line}"
+            parsed_comb = _parse_row_fields(combined)
+            if parsed_comb is not None:
+                pending_line = None
+                _commit_row(*parsed_comb)
+                continue
+            unparsed += 1
+            pending_line = None
+            can_wrap_last = False
+
+        if m_lead := _COURSE_ROW_LEAD_RE.match(line):
+            if rows and can_wrap_last and _TRAILING_CONN_RE.search(rows[-1]["raw_prereq"]):
+                prev_raw = rows[-1]["raw_prereq"]
+                if _is_valid_prereq_text(f"{prev_raw} {line}"):
+                    rows[-1]["raw_prereq"] = f"{prev_raw} {line}".strip()
+                    rows[-1]["has_explicit"] = True
+                    can_wrap_last = True
+                    continue
+            lead_nid = _norm_name(_norm_code_display(m_lead.group(1)))
+            if lead_nid in seen_row_ids:
+                duplicate_rows += 1
+                can_wrap_last = False
+                continue
+            pending_line = line
+            can_wrap_last = False
+            continue
+
+        if rows and can_wrap_last:
+            last = rows[-1]
+            cont_line = line.strip("|").strip() if line.startswith("|") else line
+            wants_prereq_cont = (
+                bool(_TRAILING_CONN_RE.search(last["raw_prereq"]))
+                or bool(_LEADING_CONN_RE.match(cont_line))
+                or (not last["has_explicit"] and not last["raw_prereq"])
+            )
+            if wants_prereq_cont and cont_line:
+                cand_prereq = f"{last['raw_prereq']} {cont_line}".strip()
+                if _is_valid_prereq_text(cand_prereq):
+                    last["raw_prereq"] = cand_prereq
+                    last["has_explicit"] = True
+                    can_wrap_last = True
+                    continue
+            words = line.split()
+            if (
+                len(words) <= 4
+                and _TITLE_WRAP_RE.match(line)
+                and not _COURSE_CODE_FIND_RE.search(line)
+                and not _UNPARSEABLE_PROSE_RE.search(line)
+                and (words[0][0].isupper() or words[0].lower() in ("and", "of", "for", "in", "to"))
+            ):
+                last["title"] = f"{last['title']} {line}".strip()
+                can_wrap_last = True
+                continue
+
+        can_wrap_last = False
+        if in_table:
+            unparsed += 1
+
+    if pending_line is not None:
+        unparsed += 1
+
+    nodes_by_id: dict[str, PrereqNode] = {}
+    edges: list[GraphEdge] = []
+    seen_edges: set[tuple[str, str]] = set()
+    alt_groups: list[AltPrereqGroup] = []
+    for r in rows:
+        nid = r["id"]
+        req_ids, alts, cond = _parse_prereq_expr(r["raw_prereq"], nid)
+        nodes_by_id[nid] = PrereqNode(
+            id=nid,
+            code=r["code"],
+            title=r["title"],
+            units=r["units"],
+            group=r["group"],
+            condition=cond,
+        )
+        for pid in req_ids:
+            if (pid, nid) not in seen_edges:
+                seen_edges.add((pid, nid))
+                edges.append(GraphEdge(src=pid, dst=nid, directed=True))
+        alt_groups.extend(alts)
+
+    group_units: dict[str, float] = {}
+    total_units = 0.0
+    has_units = False
+    for node in nodes_by_id.values():
+        if node.units is not None:
+            has_units = True
+            total_units += node.units
+            if node.group:
+                group_units[node.group] = group_units.get(node.group, 0.0) + node.units
+
+    return PrereqTable(
+        nodes=tuple(nodes_by_id.values()),
+        edges=tuple(edges),
+        alt_groups=tuple(alt_groups),
+        group_units=group_units,
+        stated_group_units=stated_group_units,
+        stated_total_units=stated_total_units,
+        total_units=total_units if has_units else None,
+        unparsed=unparsed,
+        duplicate_rows=duplicate_rows,
+    )
+
+
+def _diagram_label_to_id(label: str) -> str:
+    m = _COURSE_CODE_FIND_RE.search(label or "")
+    if m:
+        return _norm_name(m.group(1))
+    return _norm_name(label or "")
+
+
+def parse_diagram_edges(text: str) -> list[GraphEdge]:
+    """Parse ``Diagram connections (page N...)`` blocks into ``GraphEdge`` entries."""
+    edges: list[GraphEdge] = []
+    in_block = False
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            in_block = False
+            continue
+        if _DIAGRAM_HEADER_RE.match(line):
+            in_block = True
+            continue
+        if not in_block:
+            continue
+        if "->" in line:
+            parts = [p.strip() for p in line.split("->", 1)]
+            directed = True
+        elif re.search(r"\s+--\s+", line):
+            parts = [p.strip() for p in re.split(r"\s+--\s+", line, maxsplit=1)]
+            directed = False
+        else:
+            in_block = False
+            continue
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            continue
+        src_lbl, dst_lbl = parts
+        src_id = _diagram_label_to_id(src_lbl)
+        dst_id = _diagram_label_to_id(dst_lbl)
+        if src_id and dst_id:
+            edges.append(
+                GraphEdge(
+                    src=src_id,
+                    dst=dst_id,
+                    directed=directed,
+                    src_label=src_lbl,
+                    dst_label=dst_lbl,
+                )
+            )
+    return edges
+
+
+def _has_directed_cycle(node_ids: Sequence[str], edges: Sequence[GraphEdge]) -> bool:
+    adj: dict[str, list[str]] = {nid: [] for nid in node_ids}
+    for e in edges:
+        if not e.directed:
+            continue
+        if e.src == e.dst:
+            return True
+        adj.setdefault(e.src, []).append(e.dst)
+        adj.setdefault(e.dst, [])
+    state: dict[str, int] = {}
+    for start in list(adj):
+        if state.get(start, 0) != 0:
+            continue
+        stack: list[tuple[str, int]] = [(start, 0)]
+        state[start] = 1
+        while stack:
+            node, idx = stack[-1]
+            nbrs = adj.get(node, [])
+            if idx < len(nbrs):
+                stack[-1] = (node, idx + 1)
+                nxt = nbrs[idx]
+                nxt_state = state.get(nxt, 0)
+                if nxt_state == 1:
+                    return True
+                if nxt_state == 0:
+                    state[nxt] = 1
+                    stack.append((nxt, 0))
+            else:
+                state[node] = 2
+                stack.pop()
+    return False
+
+
+def _is_rooted_tree(node_ids: Sequence[str], edges: Sequence[GraphEdge]) -> bool:
+    directed = [e for e in edges if e.directed]
+    if not directed or len(directed) != len(edges):
+        return False
+    if _has_directed_cycle(node_ids, directed):
+        return False
+    in_deg: dict[str, int] = {nid: 0 for nid in node_ids}
+    for e in directed:
+        in_deg[e.dst] = in_deg.get(e.dst, 0) + 1
+        in_deg.setdefault(e.src, 0)
+    roots = [nid for nid, deg in in_deg.items() if deg == 0]
+    if len(roots) != 1:
+        return False
+    return all(deg <= 1 for deg in in_deg.values())
+
+
+def build_graph(
+    table: PrereqTable | None,
+    edges: Sequence[GraphEdge] | None,
+    *,
+    source_files: Sequence[str] = (),
+    table_sources: Sequence[str] = (),
+    tree_sources: Sequence[str] = (),
+) -> GraphData:
+    """Merge prerequisite table (authority) and diagram edges with cycle detection."""
+    nodes: dict[str, GraphNode] = {}
+    merged_edges: list[GraphEdge] = []
+    seen_directed: set[tuple[str, str]] = set()
+    has_table = bool(table and table.nodes)
+
+    if table and table.nodes:
+        for tn in table.nodes:
+            nodes[tn.id] = GraphNode(
+                id=tn.id,
+                label=tn.code,
+                code=tn.code,
+                title=tn.title,
+                units=tn.units,
+                group=tn.group,
+                condition=tn.condition,
+            )
+        for te in table.edges:
+            if te.src in nodes and te.dst in nodes and (te.src, te.dst) not in seen_directed:
+                seen_directed.add((te.src, te.dst))
+                merged_edges.append(
+                    GraphEdge(
+                        src=te.src,
+                        dst=te.dst,
+                        directed=True,
+                        src_label=nodes[te.src].label,
+                        dst_label=nodes[te.dst].label,
+                    )
+                )
+
+    disjoint_edges: list[GraphEdge] = []
+    for de in edges or ():
+        if has_table:
+            looks_like_course = (
+                de.src in nodes
+                or de.dst in nodes
+                or bool(_COURSE_CODE_FIND_RE.search(de.src_label or de.src))
+                or bool(_COURSE_CODE_FIND_RE.search(de.dst_label or de.dst))
+            )
+            if looks_like_course:
+                if (
+                    de.directed
+                    and de.src in nodes
+                    and de.dst in nodes
+                    and (de.dst, de.src) not in seen_directed
+                    and (de.src, de.dst) not in seen_directed
+                ):
+                    seen_directed.add((de.src, de.dst))
+                    merged_edges.append(
+                        GraphEdge(
+                            src=de.src,
+                            dst=de.dst,
+                            directed=True,
+                            src_label=nodes[de.src].label,
+                            dst_label=nodes[de.dst].label,
+                        )
+                    )
+            else:
+                disjoint_edges.append(de)
+        else:
+            if de.src not in nodes:
+                nodes[de.src] = GraphNode(id=de.src, label=de.src_label or de.src)
+            if de.dst not in nodes:
+                nodes[de.dst] = GraphNode(id=de.dst, label=de.dst_label or de.dst)
+            if de.directed:
+                if (de.src, de.dst) not in seen_directed:
+                    seen_directed.add((de.src, de.dst))
+                    merged_edges.append(de)
+            else:
+                merged_edges.append(de)
+
+    tree_nodes: dict[str, GraphNode] = {}
+    tree_edges: tuple[GraphEdge, ...] = ()
+    has_tree = False
+    if has_table and len(disjoint_edges) >= 4:
+        d_nodes: dict[str, GraphNode] = {}
+        d_edges: list[GraphEdge] = []
+        d_seen: set[tuple[str, str]] = set()
+        for de in disjoint_edges:
+            if de.src not in d_nodes:
+                d_nodes[de.src] = GraphNode(id=de.src, label=de.src_label or de.src)
+            if de.dst not in d_nodes:
+                d_nodes[de.dst] = GraphNode(id=de.dst, label=de.dst_label or de.dst)
+            if de.directed and (de.src, de.dst) not in d_seen:
+                d_seen.add((de.src, de.dst))
+                d_edges.append(de)
+        if d_edges and _is_rooted_tree(list(d_nodes), d_edges):
+            has_tree = True
+            tree_nodes = d_nodes
+            tree_edges = tuple(d_edges)
+    elif not has_table and merged_edges and _is_rooted_tree(list(nodes), merged_edges):
+        has_tree = True
+        tree_nodes = dict(nodes)
+        tree_edges = tuple(merged_edges)
+
+    cyclic = _has_directed_cycle(list(nodes), merged_edges) if nodes else False
+    return GraphData(
+        nodes=nodes,
+        edges=tuple(merged_edges),
+        cyclic=cyclic,
+        has_prereq_table=has_table,
+        has_tree=has_tree,
+        alt_groups=table.alt_groups if table else (),
+        group_units=dict(table.group_units) if table else {},
+        stated_group_units=dict(table.stated_group_units) if table else {},
+        stated_total_units=table.stated_total_units if table else None,
+        total_units=table.total_units if table else None,
+        unparsed=table.unparsed if table else 0,
+        tree_nodes=tree_nodes,
+        tree_edges=tree_edges,
+        source_files=tuple(dict.fromkeys(f for f in source_files if f)),
+        table_sources=tuple(dict.fromkeys(f for f in table_sources if f)),
+        tree_sources=tuple(dict.fromkeys(f for f in tree_sources if f)),
+    )
+
+
+def _clean_tree_label(label: str) -> str:
+    s = " ".join((label or "").strip().split())
+    if len(s) <= 60:
+        return s
+    parts = re.split(r"\s+(?:-|—)\s+", s)
+    if len(parts) >= 2:
+        cleaned_last = _DEGREE_TAIL_RE.sub("", parts[-1]).strip(" ,;-—")
+        if not cleaned_last:
+            parts.pop()
+        else:
+            parts[-1] = cleaned_last
+        joined = " - ".join(parts)
+        while len(joined) > 60 and len(parts) > 1:
+            parts.pop()
+            joined = " - ".join(parts)
+        s = joined
+    if len(s) > 60:
+        s = _DEGREE_TAIL_RE.sub("", s).strip(" ,;-—")
+    return s
+
+
+def _analyze_dag_facts(
+    graph: GraphData,
+    question: str,
+    top_k: int,
+) -> tuple[list[Fact], dict[str, Any]]:
+    facts: list[Fact] = []
+    metrics: dict[str, Any] = {}
+    directed_edges = [e for e in graph.edges if e.directed]
+    n_nodes = len(graph.nodes)
+    n_edges = len(directed_edges)
+    metrics["total_nodes"] = n_nodes
+    metrics["total_edges"] = n_edges
+    if graph.total_units is not None:
+        metrics["total_units"] = graph.total_units
+    if graph.stated_total_units is not None:
+        metrics["stated_total_units"] = graph.stated_total_units
+    if graph.stated_group_units:
+        metrics["stated_group_units"] = dict(graph.stated_group_units)
+    if graph.unparsed > 0:
+        metrics["unparsed"] = graph.unparsed
+
+    node_labels = {nid: (n.code or n.label or nid) for nid, n in graph.nodes.items()}
+
+    if graph.cyclic:
+        metrics["cyclic"] = True
+        facts.append(
+            Fact(
+                kind="graph_cyclic",
+                text=(
+                    f"Graph is cyclic ({n_nodes} nodes, {n_edges} edges); "
+                    "longest chain and bottleneck facts skipped"
+                ),
+                numbers=(float(n_nodes), float(n_edges)),
+                entities=tuple(node_labels.values()),
+                relevance=10.0,
+                magnitude=float(n_nodes),
+            )
+        )
+        return facts, metrics
+
+    metrics["cyclic"] = False
+    parents: dict[str, list[str]] = {nid: [] for nid in graph.nodes}
+    children: dict[str, list[str]] = {nid: [] for nid in graph.nodes}
+    in_deg: dict[str, int] = {nid: 0 for nid in graph.nodes}
+    out_deg: dict[str, int] = {nid: 0 for nid in graph.nodes}
+    for e in directed_edges:
+        parents.setdefault(e.dst, []).append(e.src)
+        children.setdefault(e.src, []).append(e.dst)
+        in_deg[e.dst] = in_deg.get(e.dst, 0) + 1
+        out_deg[e.src] = out_deg.get(e.src, 0) + 1
+
+    roots = sorted((nid for nid, d in in_deg.items() if d == 0), key=lambda k: node_labels[k])
+    leaves = sorted((nid for nid, d in out_deg.items() if d == 0), key=lambda k: node_labels[k])
+    metrics["roots_count"] = len(roots)
+    metrics["leaves_count"] = len(leaves)
+
+    # Topological sort (Kahn)
+    deg_rem = dict(in_deg)
+    ready = sorted(roots, key=lambda k: node_labels[k])
+    topo: list[str] = []
+    while ready:
+        cur = ready.pop(0)
+        topo.append(cur)
+        for nxt in children.get(cur, []):
+            deg_rem[nxt] -= 1
+            if deg_rem[nxt] == 0:
+                ready.append(nxt)
+                ready.sort(key=lambda k: node_labels[k])
+
+    # Longest chain exact DP
+    best_len: dict[str, int] = {}
+    ways_to: dict[str, int] = {}
+    prev_best: dict[str, str | None] = {}
+    for nid in topo:
+        ps = parents.get(nid, [])
+        if not ps:
+            best_len[nid] = 1
+            ways_to[nid] = 1
+            prev_best[nid] = None
+        else:
+            best_p_len = max(best_len[p] for p in ps)
+            best_ps = sorted(
+                (p for p in ps if best_len[p] == best_p_len),
+                key=lambda k: node_labels[k],
+            )
+            best_len[nid] = best_p_len + 1
+            ways_to[nid] = sum(ways_to[p] for p in best_ps)
+            prev_best[nid] = best_ps[0]
+
+    if best_len:
+        max_chain_len = max(best_len.values())
+        end_nodes = sorted(
+            (nid for nid, ln in best_len.items() if ln == max_chain_len),
+            key=lambda k: node_labels[k],
+        )
+        tie_count = sum(ways_to[nid] for nid in end_nodes)
+        chain_ids: list[str] = []
+        cur_id: str | None = end_nodes[0]
+        while cur_id is not None:
+            chain_ids.append(cur_id)
+            cur_id = prev_best.get(cur_id)
+        chain_ids.reverse()
+        chain_codes = [node_labels[nid] for nid in chain_ids]
+        metrics["longest_chain_length"] = max_chain_len
+        metrics["longest_chain"] = chain_codes
+        metrics["longest_chain_ties"] = tie_count
+        chain_str = " -> ".join(chain_codes)
+        if tie_count > 1:
+            chain_text = (
+                f"Longest prerequisite chain is {max_chain_len} courses "
+                f"({tie_count} tied chains), e.g. {chain_str}"
+            )
+            chain_nums: tuple[float, ...] = (float(max_chain_len), float(tie_count))
+        else:
+            chain_text = f"Longest prerequisite chain is {max_chain_len} courses: {chain_str}"
+            chain_nums = (float(max_chain_len),)
+        facts.append(
+            Fact(
+                kind="graph_longest_chain",
+                text=chain_text,
+                numbers=chain_nums,
+                entities=tuple(chain_codes),
+                relevance=3.0,
+                magnitude=float(max_chain_len),
+            )
+        )
+
+    # Transitive downstream reachability (reverse topo exact sets)
+    reach: dict[str, set[str]] = {nid: set() for nid in topo}
+    for nid in reversed(topo):
+        rset: set[str] = set()
+        for ch in children.get(nid, []):
+            rset.add(ch)
+            rset.update(reach.get(ch, set()))
+        reach[nid] = rset
+    downstream_counts = {node_labels[nid]: len(rset) for nid, rset in reach.items()}
+    metrics["downstream_counts"] = downstream_counts
+
+    bottleneck_rank = sorted(
+        ((nid, len(reach[nid])) for nid in topo if reach[nid]),
+        key=lambda item: (-item[1], -out_deg.get(item[0], 0), node_labels[item[0]]),
+    )[: max(1, top_k)]
+    metrics["bottlenecks"] = [(node_labels[nid], cnt) for nid, cnt in bottleneck_rank]
+    if bottleneck_rank:
+        bn_parts = [f"{node_labels[nid]} ({cnt} downstream)" for nid, cnt in bottleneck_rank]
+        bn_nums = tuple(float(cnt) for _, cnt in bottleneck_rank)
+        bn_ents = tuple(node_labels[nid] for nid, _ in bottleneck_rank)
+        facts.append(
+            Fact(
+                kind="graph_bottlenecks",
+                text=f"Top prerequisite bottlenecks: {', '.join(bn_parts)}",
+                numbers=bn_nums,
+                entities=bn_ents,
+                relevance=2.8,
+                magnitude=float(bottleneck_rank[0][1]),
+            )
+        )
+
+    fan_out_val = max((out_deg.get(nid, 0) for nid in graph.nodes), default=0)
+    fan_in_val = max((in_deg.get(nid, 0) for nid in graph.nodes), default=0)
+    if fan_out_val > 0 or fan_in_val > 0:
+        fan_out_nodes = sorted(
+            (node_labels[nid] for nid in graph.nodes if out_deg.get(nid, 0) == fan_out_val),
+        )
+        fan_in_nodes = sorted(
+            (node_labels[nid] for nid in graph.nodes if in_deg.get(nid, 0) == fan_in_val),
+        )
+        metrics["max_fan_out"] = (fan_out_nodes[0], fan_out_val) if fan_out_val > 0 else None
+        metrics["max_fan_in"] = (fan_in_nodes[0], fan_in_val) if fan_in_val > 0 else None
+        fan_parts: list[str] = []
+        fan_nums: list[float] = []
+        fan_ents: list[str] = []
+        if fan_out_val > 0:
+            fan_parts.append(f"highest fan-out is {fan_out_nodes[0]} ({fan_out_val} dependents)")
+            fan_nums.append(float(fan_out_val))
+            fan_ents.append(fan_out_nodes[0])
+        if fan_in_val > 0:
+            fan_parts.append(f"highest fan-in is {fan_in_nodes[0]} ({fan_in_val} prerequisites)")
+            fan_nums.append(float(fan_in_val))
+            fan_ents.append(fan_in_nodes[0])
+        facts.append(
+            Fact(
+                kind="graph_fan",
+                text="; ".join(fan_parts).capitalize(),
+                numbers=tuple(fan_nums),
+                entities=tuple(fan_ents),
+                relevance=2.2,
+                magnitude=float(max(fan_out_val, fan_in_val)),
+            )
+        )
+
+    # Group load (units and course count per group)
+    group_counts: dict[str, int] = {}
+    group_units: dict[str, float] = {}
+    for node in graph.nodes.values():
+        if not node.group:
+            continue
+        group_counts[node.group] = group_counts.get(node.group, 0) + 1
+        if node.units is not None:
+            group_units[node.group] = group_units.get(node.group, 0.0) + node.units
+    if group_counts:
+        metrics["group_counts"] = dict(group_counts)
+        if group_units:
+            metrics["group_units"] = dict(group_units)
+            heaviest_u = max(
+                group_counts,
+                key=lambda g: (group_units.get(g, 0.0), group_counts[g], g),
+            )
+            metrics["heaviest_group"] = heaviest_u
+            metrics["heaviest_group_units"] = group_units.get(heaviest_u, 0.0)
+            heaviest_c = max(
+                group_counts,
+                key=lambda g: (group_counts[g], group_units.get(g, 0.0), g),
+            )
+            metrics["heaviest_group_by_count"] = heaviest_c
+            grp_order = sorted(
+                group_counts,
+                key=lambda g: (-group_units.get(g, 0.0), -group_counts[g], g),
+            )
+            grp_parts = [
+                f"{g} ({_fmt_num(group_units.get(g, 0.0))} units, {group_counts[g]} courses)"
+                for g in grp_order[: max(top_k, len(grp_order))]
+            ]
+            grp_nums: list[float] = [
+                float(group_units.get(heaviest_u, 0.0)),
+                float(group_counts[heaviest_u]),
+            ]
+            for g in grp_order:
+                grp_nums.extend((float(group_units.get(g, 0.0)), float(group_counts[g])))
+            facts.append(
+                Fact(
+                    kind="graph_group_load",
+                    text=(
+                        f"Heaviest group is {heaviest_u} with "
+                        f"{_fmt_num(group_units.get(heaviest_u, 0.0))} units "
+                        f"({group_counts[heaviest_u]} courses); "
+                        f"group totals: {', '.join(grp_parts)}"
+                    ),
+                    numbers=tuple(grp_nums),
+                    entities=tuple(grp_order),
+                    relevance=2.9,
+                    magnitude=float(group_units.get(heaviest_u, 0.0)),
+                )
+            )
+        else:
+            heaviest_c = max(group_counts, key=lambda g: (group_counts[g], g))
+            metrics["heaviest_group"] = heaviest_c
+            grp_order = sorted(group_counts, key=lambda g: (-group_counts[g], g))
+            grp_parts = [f"{g} ({group_counts[g]} courses)" for g in grp_order]
+            grp_nums = [
+                float(group_counts[heaviest_c]),
+                *(float(group_counts[g]) for g in grp_order),
+            ]
+            facts.append(
+                Fact(
+                    kind="graph_group_load",
+                    text=(
+                        f"Heaviest group is {heaviest_c} ({group_counts[heaviest_c]} courses); "
+                        f"group totals: {', '.join(grp_parts)}"
+                    ),
+                    numbers=tuple(grp_nums),
+                    entities=tuple(grp_order),
+                    relevance=2.9,
+                    magnitude=float(group_counts[heaviest_c]),
+                )
+            )
+
+    # Summary fact
+    sum_nums: list[float] = [float(n_nodes), float(n_edges), float(len(roots)), float(len(leaves))]
+    unit_clause = ""
+    if graph.total_units is not None:
+        unit_clause = f", {_fmt_num(graph.total_units)} total units"
+        sum_nums.append(float(graph.total_units))
+    facts.append(
+        Fact(
+            kind="graph_summary",
+            text=(
+                f"Graph has {n_nodes} nodes{unit_clause}, {n_edges} edges, "
+                f"{len(roots)} roots, and {len(leaves)} leaves"
+            ),
+            numbers=tuple(sum_nums),
+            entities=tuple(node_labels.values()),
+            relevance=1.8,
+            magnitude=float(n_nodes),
+        )
+    )
+
+    # Optional named-node lookup
+    q_norm = f" {_norm_name(question)} "
+    for nid, node in graph.nodes.items():
+        if nid and f" {nid} " in q_norm:
+            p_codes = [
+                node_labels[p] for p in sorted(parents.get(nid, []), key=lambda x: node_labels[x])
+            ]
+            c_codes = [
+                node_labels[c] for c in sorted(children.get(nid, []), key=lambda x: node_labels[x])
+            ]
+            if p_codes and node.condition:
+                p_str = f"{', '.join(p_codes)}; {node.condition}"
+            elif p_codes:
+                p_str = ", ".join(p_codes)
+            elif node.condition:
+                p_str = node.condition
+            else:
+                p_str = "none"
+            c_str = ", ".join(c_codes) if c_codes else "none"
+            unit_part = f" ({_fmt_num(node.units)} units)" if node.units is not None else ""
+            nums_lk: list[float] = [float(node.units)] if node.units is not None else []
+            ents_lk = [node_labels[nid], *p_codes, *c_codes]
+            if node.condition:
+                _, cond_nums = _extract_dates_and_numbers(node.condition)
+                nums_lk.extend(cond_nums)
+                ents_lk.append(node.condition)
+            facts.append(
+                Fact(
+                    kind="graph_node_lookup",
+                    text=(
+                        f"{node_labels[nid]}{unit_part}: prerequisites {p_str}; "
+                        f"direct dependents {c_str}"
+                    ),
+                    numbers=tuple(nums_lk),
+                    entities=tuple(dict.fromkeys(ents_lk)),
+                    relevance=2.4,
+                    magnitude=float(node.units) if node.units is not None else 1.0,
+                )
+            )
+            break
+
+    return facts, metrics
+
+
+def _analyze_tree_facts(
+    nodes: Mapping[str, GraphNode],
+    edges: Sequence[GraphEdge],
+    top_k: int,
+) -> tuple[list[Fact], dict[str, Any]]:
+    facts: list[Fact] = []
+    metrics: dict[str, Any] = {}
+    directed = [e for e in edges if e.directed]
+    if not directed:
+        return facts, metrics
+
+    in_deg: dict[str, int] = {nid: 0 for nid in nodes}
+    children: dict[str, list[str]] = {nid: [] for nid in nodes}
+    for e in directed:
+        in_deg[e.dst] = in_deg.get(e.dst, 0) + 1
+        children.setdefault(e.src, []).append(e.dst)
+        children.setdefault(e.dst, [])
+
+    roots = [nid for nid, d in in_deg.items() if d == 0]
+    if not roots:
+        return facts, metrics
+    root = roots[0]
+
+    clean_labels: dict[str, str] = {}
+    raw_labels: dict[str, str] = {}
+    for nid, n in nodes.items():
+        raw_lbl = n.label or nid
+        raw_labels[nid] = raw_lbl
+        clean_labels[nid] = _clean_tree_label(raw_lbl)
+
+    layers: dict[str, int] = {root: 1}
+    queue: deque[str] = deque([root])
+    while queue:
+        cur = queue.popleft()
+        for ch in children.get(cur, []):
+            if ch not in layers:
+                layers[ch] = layers[cur] + 1
+                queue.append(ch)
+
+    nodes_per_layer: dict[int, int] = {}
+    for lvl in layers.values():
+        nodes_per_layer[lvl] = nodes_per_layer.get(lvl, 0) + 1
+
+    layer_count = max(nodes_per_layer) if nodes_per_layer else 0
+    widest_layer = max(nodes_per_layer, key=lambda lv: (nodes_per_layer[lv], -lv), default=1)
+    widest_count = nodes_per_layer.get(widest_layer, 0)
+    total_nodes = len(layers)
+    leaves_count = sum(1 for nid in layers if not children.get(nid))
+    root_span = len(children.get(root, []))
+
+    spans_ranked = sorted(
+        ((nid, len(children.get(nid, []))) for nid in layers if children.get(nid)),
+        key=lambda item: (-item[1], layers[item[0]], clean_labels[item[0]]),
+    )
+    top_spans = spans_ranked[: max(1, top_k)]
+    largest_span_nid, largest_span_val = top_spans[0] if top_spans else (root, 0)
+
+    metrics["tree_layers"] = layer_count
+    metrics["nodes_per_layer"] = dict(sorted(nodes_per_layer.items()))
+    metrics["widest_layer"] = widest_layer
+    metrics["widest_layer_count"] = widest_count
+    metrics["tree_nodes"] = total_nodes
+    metrics["tree_leaves"] = leaves_count
+    metrics["root_span"] = root_span
+    metrics["largest_span"] = (clean_labels[largest_span_nid], largest_span_val)
+    metrics["top_spans"] = [(clean_labels[nid], cnt) for nid, cnt in top_spans]
+
+    layer_parts = [f"Layer {lv} ({nodes_per_layer[lv]})" for lv in sorted(nodes_per_layer)]
+    layer_nums = [
+        float(layer_count),
+        float(total_nodes),
+        float(leaves_count),
+        float(widest_layer),
+        float(widest_count),
+    ]
+    for lv in sorted(nodes_per_layer):
+        layer_nums.extend((float(lv), float(nodes_per_layer[lv])))
+    all_tree_ents = tuple(dict.fromkeys([*clean_labels.values(), *raw_labels.values()]))
+    facts.append(
+        Fact(
+            kind="tree_layers",
+            text=(
+                f"Hierarchy has {layer_count} layers ({total_nodes} nodes, {leaves_count} leaves), "
+                f"widest Layer {widest_layer} ({widest_count} nodes)"
+            ),
+            numbers=(
+                float(layer_count),
+                float(total_nodes),
+                float(leaves_count),
+                float(widest_layer),
+                float(widest_count),
+            ),
+            entities=all_tree_ents,
+            relevance=3.0,
+            magnitude=float(layer_count),
+        )
+    )
+    facts.append(
+        Fact(
+            kind="tree_layer_breakdown",
+            text=f"Nodes per layer: {', '.join(layer_parts)}",
+            numbers=tuple(layer_nums),
+            entities=all_tree_ents,
+            relevance=2.0,
+            magnitude=float(widest_count),
+        )
+    )
+
+    span_parts = [f"{clean_labels[nid]} ({cnt})" for nid, cnt in top_spans]
+    span_nums = [float(largest_span_val), float(root_span), *(float(c) for _, c in top_spans)]
+    span_ents = tuple(
+        dict.fromkeys(
+            [
+                clean_labels[largest_span_nid],
+                raw_labels[largest_span_nid],
+                clean_labels[root],
+                raw_labels[root],
+                *(clean_labels[nid] for nid, _ in top_spans),
+                *(raw_labels[nid] for nid, _ in top_spans),
+            ]
+        )
+    )
+    facts.append(
+        Fact(
+            kind="tree_spans",
+            text=(
+                f"largest span is {clean_labels[largest_span_nid]} "
+                f"({largest_span_val} direct reports)"
+            ),
+            numbers=(float(largest_span_val),),
+            entities=(clean_labels[largest_span_nid], raw_labels[largest_span_nid]),
+            relevance=2.9,
+            magnitude=float(largest_span_val),
+        )
+    )
+    facts.append(
+        Fact(
+            kind="tree_span_breakdown",
+            text=(
+                f"Root {clean_labels[root]} has {root_span} direct reports; "
+                f"top spans: {', '.join(span_parts)}"
+            ),
+            numbers=tuple(span_nums),
+            entities=span_ents,
+            relevance=2.1,
+            magnitude=float(root_span),
+        )
+    )
+    return facts, metrics
+
+
+def graph_analyze(
+    graph: GraphData,
+    question: str,
+    top_k: int = 5,
+) -> PrimitiveResult:
+    """Analyze a prerequisite DAG and/or diagram tree deterministically."""
+    q = (question or "").strip()
+    has_dag = bool(graph.nodes) and (graph.has_prereq_table or not graph.has_tree)
+    has_tree = graph.has_tree and bool(graph.tree_nodes) and bool(graph.tree_edges)
+
+    run_dag = has_dag
+    run_tree = has_tree
+    if has_dag and has_tree and q:
+        wants_dag = bool(
+            _GRAPH_CHAIN_CUE_RE.search(q)
+            or _GRAPH_BOTTLENECK_CUE_RE.search(q)
+            or _GRAPH_LOAD_CUE_RE.search(q)
+        )
+        wants_tree = bool(_GRAPH_TREE_CUE_RE.search(q))
+        if wants_dag and not wants_tree:
+            run_tree = False
+        elif wants_tree and not wants_dag:
+            run_dag = False
+
+    facts: list[Fact] = []
+    metrics: dict[str, Any] = {}
+    if run_dag:
+        d_facts, d_metrics = _analyze_dag_facts(graph, q, top_k=top_k)
+        facts.extend(d_facts)
+        metrics.update(d_metrics)
+    if run_tree:
+        t_facts, t_metrics = _analyze_tree_facts(graph.tree_nodes, graph.tree_edges, top_k=top_k)
+        facts.extend(t_facts)
+        metrics.update(t_metrics)
+
+    if run_dag and not run_tree and graph.table_sources:
+        src_files = list(graph.table_sources)
+    elif run_tree and not run_dag and graph.tree_sources:
+        src_files = list(graph.tree_sources)
+    else:
+        src_files = list(graph.source_files)
+    primary_file = src_files[0] if src_files else ""
+    extra_files = tuple(src_files) if len(src_files) > 1 else ()
+    stem_tok = Path(primary_file).stem if primary_file else "graph"
+    node_count = len(graph.nodes) if run_dag else len(graph.tree_nodes)
+    return PrimitiveResult(
+        primitive="graph_analyze",
+        table_name=f"graph__{_norm_name(stem_tok).replace(' ', '_') or 'graph'}",
+        file=primary_file,
+        sheet="",
+        report_date="",
+        row_count=node_count,
+        facts=tuple(facts),
+        metrics=metrics,
+        extra_files=extra_files,
+    )
+
+
+def _extract_graph_from_passages(
+    passages: Sequence[Mapping[str, Any]],
+    question: str = "",
+) -> tuple[GraphData, tuple[str, ...]] | None:
+    """Extract a ``GraphData`` object and matched tokens from retrieved passages."""
+    by_source: dict[str, list[tuple[int, int, str]]] = {}
+    for idx, p in enumerate(passages):
+        if not isinstance(p, Mapping):
+            continue
+        text = str(p.get("text") or p.get("content") or "")
+        if not text.strip():
+            continue
+        src = str(p.get("source") or p.get("file") or p.get("rel_key") or p.get("path") or "")
+        raw_page = p.get("page")
+        if isinstance(raw_page, (int, float)):
+            page_num = int(raw_page)
+        elif isinstance(raw_page, str) and raw_page.strip().isdigit():
+            page_num = int(raw_page.strip())
+        else:
+            page_num = 0
+        by_source.setdefault(src, []).append((page_num, idx, text))
+
+    if not by_source:
+        return None
+
+    # If the question names a specific source file, scope to matched sources when non-empty.
+    all_srcs = list(by_source)
+    if len(all_srcs) > 1 and question:
+        q_matched_srcs = [s for s in all_srcs if s and _name_match_tokens(Path(s).stem, question)]
+        if q_matched_srcs and not _COLLECTIVE_CUE_RE.search(question):
+            selected_srcs = q_matched_srcs
+        else:
+            selected_srcs = all_srcs
+    else:
+        selected_srcs = all_srcs
+
+    all_nodes: dict[str, PrereqNode] = {}
+    all_t_edges: list[GraphEdge] = []
+    seen_t_edges: set[tuple[str, str]] = set()
+    all_alts: list[AltPrereqGroup] = []
+    merged_grp_units: dict[str, float] = {}
+    merged_stated_grp: dict[str, float] = {}
+    merged_stated_total: float | None = None
+    merged_unparsed = 0
+    merged_dups = 0
+    diagram_edges: list[GraphEdge] = []
+    used_sources: list[str] = []
+    table_sources: list[str] = []
+    tree_sources: list[str] = []
+
+    for src in selected_srcs:
+        chunks = sorted(by_source[src], key=lambda item: (item[0], item[1]))
+        src_text = "\n".join(c[2] for c in chunks)
+        if src:
+            used_sources.append(src)
+        sub_tbl = parse_prereq_table(src_text)
+        if sub_tbl.nodes and src:
+            table_sources.append(src)
+        for pn in sub_tbl.nodes:
+            if pn.id not in all_nodes:
+                all_nodes[pn.id] = pn
+        for pe in sub_tbl.edges:
+            if (pe.src, pe.dst) not in seen_t_edges:
+                seen_t_edges.add((pe.src, pe.dst))
+                all_t_edges.append(pe)
+        all_alts.extend(sub_tbl.alt_groups)
+        merged_grp_units.update(sub_tbl.group_units)
+        merged_stated_grp.update(sub_tbl.stated_group_units)
+        if sub_tbl.stated_total_units is not None:
+            merged_stated_total = sub_tbl.stated_total_units
+        merged_unparsed += sub_tbl.unparsed
+        merged_dups += sub_tbl.duplicate_rows
+        sub_diag = parse_diagram_edges(src_text)
+        if sub_diag:
+            diagram_edges.extend(sub_diag)
+            if src and any(
+                not _COURSE_CODE_FIND_RE.search(de.src_label or de.src)
+                and not _COURSE_CODE_FIND_RE.search(de.dst_label or de.dst)
+                for de in sub_diag
+            ):
+                tree_sources.append(src)
+
+    if not all_nodes and not diagram_edges:
+        return None
+
+    tot_units = sum(n.units for n in all_nodes.values() if n.units is not None)
+    has_units = any(n.units is not None for n in all_nodes.values())
+    merged_table = (
+        PrereqTable(
+            nodes=tuple(all_nodes.values()),
+            edges=tuple(all_t_edges),
+            alt_groups=tuple(all_alts),
+            group_units=merged_grp_units,
+            stated_group_units=merged_stated_grp,
+            stated_total_units=merged_stated_total,
+            total_units=tot_units if has_units else None,
+            unparsed=merged_unparsed,
+            duplicate_rows=merged_dups,
+        )
+        if all_nodes
+        else None
+    )
+
+    graph = build_graph(
+        merged_table,
+        diagram_edges,
+        source_files=used_sources,
+        table_sources=table_sources,
+        tree_sources=tree_sources,
+    )
+    dag_ok = len(graph.nodes) >= 6 and len([e for e in graph.edges if e.directed]) >= 4
+    tree_ok = (
+        graph.has_tree
+        and len(graph.tree_nodes) >= 6
+        and len([e for e in graph.tree_edges if e.directed]) >= 4
+    )
+    if not (dag_ok or tree_ok):
+        return None
+
+    q_toks = _domain_tokens(question)
+    g_toks: set[str] = set()
+    for src in used_sources:
+        g_toks.update(_domain_tokens(Path(src).stem))
+    for n in (*graph.nodes.values(), *graph.tree_nodes.values()):
+        g_toks.update(_domain_tokens(n.label))
+        g_toks.update(_domain_tokens(n.group))
+    if merged_table is not None:
+        g_toks.update({"course", "curriculum", "prerequisite", "prereq", "unit"})
+    if graph.has_tree:
+        g_toks.update({"org", "chart", "hierarchy", "layer", "span", "reporting"})
+    matched = tuple(sorted(q_toks & g_toks))
+    return graph, matched
+
+
 def _res_matches_question(res: PrimitiveResult, question: str) -> bool:
     if res.matched_tokens:
         return True
@@ -3910,6 +5559,50 @@ def _res_matches_question(res: PrimitiveResult, question: str) -> bool:
     )
 
 
+def _graph_fact_strength(fact: Fact, q: str, direct_hits: set[str]) -> tuple[bool, float]:
+    has_chain = _GRAPH_CHAIN_CUE_RE.search(q) is not None
+    has_bn = _GRAPH_BOTTLENECK_CUE_RE.search(q) is not None
+    has_load = _GRAPH_LOAD_CUE_RE.search(q) is not None
+    has_tree = _GRAPH_TREE_CUE_RE.search(q) is not None
+    has_span = _GRAPH_SPAN_CUE_RE.search(q) is not None
+    has_layer = _GRAPH_LAYER_CUE_RE.search(q) is not None
+
+    if fact.kind == "graph_cyclic":
+        return True, 12.0
+    if fact.kind == "graph_longest_chain":
+        if has_chain:
+            return True, 10.0
+        return True, (3.0 if (has_bn or has_load or has_tree) else 8.0)
+    if fact.kind == "graph_bottlenecks":
+        return True, (10.0 if has_bn else 2.5)
+    if fact.kind == "graph_fan":
+        return True, (6.0 if has_bn else 1.5)
+    if fact.kind == "graph_group_load":
+        if has_load:
+            return True, 10.0
+        return True, (2.5 if (has_chain or has_bn or has_tree) else 6.0)
+    if fact.kind == "graph_summary":
+        want_sum = re.search(r"\b(?:total|how\s+many|summary|overview|units?|courses?)\b", q, re.I)
+        return True, (3.5 if want_sum else 1.8)
+    if fact.kind == "graph_node_lookup":
+        if direct_hits and not (has_chain or has_bn or has_load or has_tree):
+            return True, 10.0
+        return True, 4.0 + float(len(direct_hits))
+    if fact.kind == "tree_layers":
+        if has_layer:
+            return True, 10.0
+        return True, (7.5 if has_tree else 5.0)
+    if fact.kind == "tree_layer_breakdown":
+        return True, (3.2 if has_layer else 2.2)
+    if fact.kind == "tree_spans":
+        if has_span:
+            return True, (9.5 if has_layer else 10.0)
+        return True, (7.0 if has_tree else 4.5)
+    if fact.kind == "tree_span_breakdown":
+        return True, (3.1 if has_span else 2.1)
+    return False, 0.0
+
+
 def _fact_matches_question(
     fact: Fact,
     res: PrimitiveResult,
@@ -3925,6 +5618,9 @@ def _fact_matches_question(
     q_all_stems = _content_stems(q, exclude=_STOPWORDS)
     ent_stems = _content_stems(" ".join(fact.entities))
     direct_hits = (q_stems & ent_stems) if fact.kind != "row_count" else set()
+
+    if fact.kind in _GRAPH_EXACT_FACT_KINDS:
+        return _graph_fact_strength(fact, q, direct_hits)
 
     cue_hit = False
     header_hit_count = 0
@@ -4182,6 +5878,17 @@ def _truncate_words(text: str, budget_words: int) -> str:
 
 
 def _compact_fact_clause(clause: str, max_list_items: int) -> str:
+    if " -> " in clause and max_list_items <= 2:
+        for sep in (", e.g. ", ": "):
+            if sep in clause:
+                head, tail = clause.split(sep, 1)
+                chain_parts = [p.strip() for p in tail.split(" -> ") if p.strip()]
+                if len(chain_parts) > 2:
+                    return f"{head}{sep}{chain_parts[0]} -> ... -> {chain_parts[-1]}"
+    if "; " in clause and len(clause.split()) > 22 and max_list_items <= 2:
+        semi_parts = [p.strip() for p in clause.split("; ") if p.strip()]
+        if len(semi_parts) > 1:
+            return semi_parts[0] if max_list_items <= 1 else "; ".join(semi_parts[:2])
     if ": " not in clause:
         return clause
     head, tail = clause.split(": ", 1)
@@ -4433,6 +6140,11 @@ def _build_headline_from_facts(
             if len(cand.split()) <= budget_words:
                 chosen_clauses.append(clause)
             elif not chosen_clauses:
+                for cap in (2, 1, 0):
+                    comp = _compact_fact_clause(clause, cap)
+                    comp_cand = prefix + comp + "."
+                    if len(comp_cand.split()) <= budget_words:
+                        return comp_cand
                 return _truncate_words(cand, budget_words)
             else:
                 break
@@ -4652,7 +6364,7 @@ def _build_res_trace_pool(
             sens_counts = tuple(float(n) for n in fact.numbers[2:] if math.isfinite(n))
             if sens_counts:
                 add_diff_entries.append((f_stems, sens_counts))
-        elif fact.kind not in ("compare_gap", "compare_antijoin_share"):
+        elif fact.kind not in ("compare_gap", "compare_antijoin_share", *_GRAPH_EXACT_FACT_KINDS):
             add_diff_entries.append((f_stems, tuple(f_nums_all)))
         allowed_strings.append(fact.text)
         allowed_strings.extend(fact.entities)
@@ -4692,7 +6404,12 @@ def _build_res_trace_pool(
     res_direct.extend(lbl_nums)
 
     metric_nums: list[float] = []
-    _collect_numbers_recursive(res.metrics, metric_nums)
+    metrics_for_nums = (
+        {k: v for k, v in res.metrics.items() if k != "unparsed"}
+        if res.primitive == "graph_analyze"
+        else res.metrics
+    )
+    _collect_numbers_recursive(metrics_for_nums, metric_nums)
     _collect_strings_recursive(res.metrics, allowed_strings)
     res_direct.extend(metric_nums)
     for mn in metric_nums:
@@ -4776,6 +6493,7 @@ def _text_is_faithful(
     allowed_entities_norm: set[str],
     allowed_blob_norm: str,
     allowed_years: set[int] | frozenset[int] = frozenset(),
+    require_exact_graph_nums: bool = False,
 ) -> bool:
     dates, _ = _extract_dates_and_numbers(text)
     for d in dates:
@@ -4789,6 +6507,17 @@ def _text_is_faithful(
     for n, in_deriv_ctx, require_exact_int in _extract_numbers_with_deriv_context(text):
         if require_exact_int:
             if n.is_integer() and int(round(n)) in exact_prim_ints:
+                continue
+            return False
+        if require_exact_graph_nums and not in_deriv_ctx:
+            if any(abs(n - ref) <= 1e-6 for ref in base_nums):
+                continue
+            if (
+                allowed_years
+                and n.is_integer()
+                and int(n) in allowed_years
+                and int(n) in range_years
+            ):
                 continue
             return False
         if _number_traces(n, text_stems, base_nums, res_pools, allow_ratio_deriv=in_deriv_ctx):
@@ -4921,6 +6650,7 @@ def verify(
 
     allowed_entities_norm = {_norm_entity(s) for s in allowed_strings if s.strip()}
     allowed_blob_norm = " | ".join(allowed_entities_norm)
+    exact_graph = all(r.primitive == "graph_analyze" for r in primitive_results)
 
     kept_sections: list[str] = []
     dropped: list[str] = list(pre_dropped)
@@ -4933,6 +6663,7 @@ def verify(
             allowed_entities_norm=allowed_entities_norm,
             allowed_blob_norm=allowed_blob_norm,
             allowed_years=allowed_years,
+            require_exact_graph_nums=exact_graph,
         ):
             kept_sections.append(bullet)
         else:
@@ -4947,6 +6678,7 @@ def verify(
         allowed_entities_norm=allowed_entities_norm,
         allowed_blob_norm=allowed_blob_norm,
         allowed_years=allowed_years,
+        require_exact_graph_nums=exact_graph,
     )
     if not headline_ok:
         fallback = _build_headline_from_facts(
@@ -4964,6 +6696,7 @@ def verify(
             allowed_entities_norm=allowed_entities_norm,
             allowed_blob_norm=allowed_blob_norm,
             allowed_years=allowed_years,
+            require_exact_graph_nums=exact_graph,
         ):
             headline = fallback
             headline_ok = True
@@ -5088,6 +6821,88 @@ def _select_target_tables(
     return chosen
 
 
+def _augment_catalog_with_graph(catalog: Catalog, graph: GraphData) -> Catalog:
+    """Enrich ``catalog`` with graph source, group, and code schema tokens for Gate 0."""
+    schema_toks = set(catalog.schema_tokens)
+    schema_freq = dict(catalog.schema_freq)
+    phrases = list(catalog.phrase_values)
+    codes = list(catalog.code_values)
+    ent_phrases = list(catalog.entity_phrases)
+    fnames = list(catalog.file_names)
+
+    def _bump(unit: set[str]) -> None:
+        for tok in unit:
+            schema_freq[tok] = schema_freq.get(tok, 0) + 1
+            schema_toks.add(tok)
+
+    for src in graph.source_files:
+        if src and src not in fnames:
+            fnames.append(src)
+        if src:
+            _bump(_domain_tokens(Path(src).stem))
+
+    if graph.has_prereq_table and graph.nodes:
+        table_unit: set[str] = {
+            "course",
+            "courses",
+            "curriculum",
+            "curricula",
+            "prerequisite",
+            "prerequisites",
+            "prereq",
+            "prereqs",
+            "bottleneck",
+            "bottlenecks",
+        }
+        for node in graph.nodes.values():
+            if node.group:
+                for tok in _domain_tokens(node.group):
+                    if not tok.isdigit():
+                        table_unit.add(tok)
+            if node.code:
+                c_low = node.code.strip().lower()
+                if c_low:
+                    codes.append(c_low)
+            if node.title:
+                ent_phrases.extend(_extract_entity_phrases(node.title))
+                words = [w for w in _norm_name(node.title).split() if w not in _STOPWORDS]
+                if len(words) >= 2:
+                    phrases.append(" ".join(words))
+        _bump(table_unit)
+
+    if graph.has_tree and graph.tree_nodes:
+        tree_unit: set[str] = {
+            "org",
+            "chart",
+            "hierarchy",
+            "layer",
+            "layers",
+            "span",
+            "reporting",
+            "subtree",
+        }
+        for node in graph.tree_nodes.values():
+            if node.label:
+                ent_phrases.extend(_extract_entity_phrases(node.label))
+                cleaned = _clean_tree_label(node.label)
+                ent_phrases.extend(_extract_entity_phrases(cleaned))
+        _bump(tree_unit)
+
+    frozen_schema = frozenset(schema_toks)
+    return Catalog(
+        tables=catalog.tables,
+        file_names=tuple(dict.fromkeys(f for f in fnames if f)),
+        report_date=catalog.report_date,
+        vocab_tokens=frozen_schema,
+        schema_tokens=frozen_schema,
+        entity_tokens=catalog.entity_tokens,
+        schema_freq=schema_freq,
+        phrase_values=tuple(dict.fromkeys(phrases)),
+        code_values=tuple(dict.fromkeys(codes)),
+        entity_phrases=tuple(dict.fromkeys(ent_phrases)),
+    )
+
+
 def analyze(
     question: str,
     *,
@@ -5098,12 +6913,13 @@ def analyze(
     started: float | None = None,
     file_names: Sequence[str] = (),
     top_k: int = 5,
+    passages: Sequence[Mapping[str, Any]] | None = None,
 ) -> DocResult | None:
-    """Run V2 analysis: Gate 0 -> route -> rollup/compare -> render -> verify.
+    """Run V2 analysis: Gate 0 -> route -> rollup/compare/graph -> render -> verify.
 
     Returns ``None`` when budget is below 2.0 s, Gate 0 declines, the router selects
-    a class not yet executed (``graph``/``conflict``/``web``/``transform``), or the
-    faithfulness gate abstains.
+    a class not yet executed (``conflict``/``web``/``transform``), ``graph`` has no
+    non-trivial graph from ``passages``, or the faithfulness gate abstains.
     """
     now_mono = time.monotonic()
     t0 = now_mono if started is None else float(started)
@@ -5112,11 +6928,30 @@ def analyze(
         return None
 
     resolved_db: Path | str | None = sheets_db or os.environ.get("VOICE_AGENT_SHEETS_DB") or None
-    if resolved_db is None or not Path(resolved_db).is_file():
+    has_db = resolved_db is not None and Path(resolved_db).is_file()
+    graph_extracted: tuple[GraphData, tuple[str, ...]] | None = None
+    if passages:
+        graph_extracted = _extract_graph_from_passages(passages, question)
+
+    if not has_db and graph_extracted is None:
         return None
 
-    catalog = corpus_catalog(cards, resolved_db, file_names=file_names)
-    if not catalog.tables:
+    extra_file_names = list(file_names)
+    if passages:
+        for p in passages:
+            if isinstance(p, Mapping):
+                src = str(p.get("source") or p.get("file") or p.get("rel_key") or "").strip()
+                if src and src not in extra_file_names:
+                    extra_file_names.append(src)
+
+    catalog = corpus_catalog(
+        cards,
+        resolved_db if has_db else None,
+        file_names=extra_file_names,
+    )
+    if graph_extracted is not None:
+        catalog = _augment_catalog_with_graph(catalog, graph_extracted[0])
+    if not catalog.tables and graph_extracted is None:
         return None
 
     intent = parse_intent(question, list(catalog.file_names))
@@ -5125,63 +6960,87 @@ def analyze(
         return None
 
     route_class = route(question, grounding)
-    if route_class not in ("rollup", "plan", "compare"):
+    if route_class not in ("rollup", "plan", "compare", "graph"):
         return None
 
-    scoped_tables = _scope_tables(catalog, question)
-    fallback_date = now.date().isoformat() if now is not None else dt.date.today().isoformat()
     primitive_results: list[PrimitiveResult] = []
-
-    if route_class == "compare":
-        pair = _select_compare_pair(resolved_db, catalog, scoped_tables, question)
-        if pair is None:
+    if route_class == "graph":
+        if graph_extracted is None:
             return None
-        entry_a, entry_b = pair
-        rep_date = (
-            entry_a.report_date or entry_b.report_date or catalog.report_date or fallback_date
-        )
-        primitive_results.append(
-            table_compare_join(resolved_db, entry_a, entry_b, question, rep_date, top_k=top_k)
-        )
-    else:
-        scoped_catalog = Catalog(
-            tables=tuple(scoped_tables),
-            file_names=catalog.file_names,
-            report_date=catalog.report_date,
-            vocab_tokens=catalog.vocab_tokens,
-            schema_tokens=catalog.schema_tokens,
-            entity_tokens=catalog.entity_tokens,
-            schema_freq=catalog.schema_freq,
-            phrase_values=catalog.phrase_values,
-            code_values=catalog.code_values,
-            entity_phrases=catalog.entity_phrases,
-        )
-        ranked = rank_tables(scoped_catalog, question)
-        if not ranked:
+        graph_obj, g_matched = graph_extracted
+        g_res = graph_analyze(graph_obj, question, top_k=top_k)
+        if not g_res.facts:
             return None
-
-        q_tokens = _domain_tokens(question)
-        matching = [t for t in ranked if _table_query_overlap(t, q_tokens, question)]
-        if route_class == "plan":
-            rollup_matching = [t for t in matching if _is_rollup_capable(t)]
-            if rollup_matching:
-                matching = rollup_matching
-        if matching:
-            targets = _select_target_tables(matching, max_tables=4)
-        else:
-            capable = [t for t in ranked if _is_rollup_capable(t)]
-            if not capable:
-                return None
-            targets = capable[:4] if _COLLECTIVE_CUE_RE.search(question) else capable[:1]
-
-        if route_class == "plan" and not any(_is_rollup_capable(t) for t in targets):
-            return None
-
-        for entry in targets:
-            rep_date = entry.report_date or catalog.report_date or fallback_date
-            primitive_results.append(
-                table_rollup(resolved_db, entry, question, rep_date, top_k=top_k)
+        if g_matched and not g_res.matched_tokens:
+            g_res = PrimitiveResult(
+                primitive=g_res.primitive,
+                table_name=g_res.table_name,
+                file=g_res.file,
+                sheet=g_res.sheet,
+                report_date=g_res.report_date,
+                row_count=g_res.row_count,
+                facts=g_res.facts,
+                metrics=g_res.metrics,
+                matched_tokens=g_matched,
+                dropped_facts=g_res.dropped_facts,
+                extra_files=g_res.extra_files,
             )
+        primitive_results.append(g_res)
+    else:
+        if not has_db or not catalog.tables or resolved_db is None:
+            return None
+        scoped_tables = _scope_tables(catalog, question)
+        fallback_date = now.date().isoformat() if now is not None else dt.date.today().isoformat()
+        if route_class == "compare":
+            pair = _select_compare_pair(resolved_db, catalog, scoped_tables, question)
+            if pair is None:
+                return None
+            entry_a, entry_b = pair
+            rep_date = (
+                entry_a.report_date or entry_b.report_date or catalog.report_date or fallback_date
+            )
+            primitive_results.append(
+                table_compare_join(resolved_db, entry_a, entry_b, question, rep_date, top_k=top_k)
+            )
+        else:
+            scoped_catalog = Catalog(
+                tables=tuple(scoped_tables),
+                file_names=catalog.file_names,
+                report_date=catalog.report_date,
+                vocab_tokens=catalog.vocab_tokens,
+                schema_tokens=catalog.schema_tokens,
+                entity_tokens=catalog.entity_tokens,
+                schema_freq=catalog.schema_freq,
+                phrase_values=catalog.phrase_values,
+                code_values=catalog.code_values,
+                entity_phrases=catalog.entity_phrases,
+            )
+            ranked = rank_tables(scoped_catalog, question)
+            if not ranked:
+                return None
+
+            q_tokens = _domain_tokens(question)
+            matching = [t for t in ranked if _table_query_overlap(t, q_tokens, question)]
+            if route_class == "plan":
+                rollup_matching = [t for t in matching if _is_rollup_capable(t)]
+                if rollup_matching:
+                    matching = rollup_matching
+            if matching:
+                targets = _select_target_tables(matching, max_tables=4)
+            else:
+                capable = [t for t in ranked if _is_rollup_capable(t)]
+                if not capable:
+                    return None
+                targets = capable[:4] if _COLLECTIVE_CUE_RE.search(question) else capable[:1]
+
+            if route_class == "plan" and not any(_is_rollup_capable(t) for t in targets):
+                return None
+
+            for entry in targets:
+                rep_date = entry.report_date or catalog.report_date or fallback_date
+                primitive_results.append(
+                    table_rollup(resolved_db, entry, question, rep_date, top_k=top_k)
+                )
 
     rendered = render(
         primitive_results, budget_words=45, question=question, route_class=route_class
