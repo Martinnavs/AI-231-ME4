@@ -49,6 +49,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 #: The eight routing kinds (ticket 368, row 24 of the 2026-12-03 ticket queue).
@@ -489,6 +490,99 @@ def doc_intent_counts_enabled() -> bool:
     return os.environ.get("DOC_INTENT_COUNTS", "").strip().lower() in _FLAG_ON
 
 
+def doc_docweb_enabled() -> bool:
+    """Wider ``needs_web`` detection flag (ticket 412): env ``DOC_DOCWEB``,
+    default OFF. Flag off keeps parser behaviour byte-identical."""
+    return os.environ.get("DOC_DOCWEB", "").strip().lower() in _FLAG_ON
+
+
+_DOCWEB_TERM_RE = re.compile(
+    r"\b(?:current|currently|latest|today(?:'s)?|this\s+year|as\s+of\s+now"
+    r"|retail\s+prices?|srp|benchmarks?|industry)\b",
+    re.IGNORECASE,
+)
+_DOCWEB_MARKET_RE = re.compile(r"(?:^Market\b|\bmarket\b)")
+_DOCWEB_ANALOG_RE = re.compile(
+    r"\b(?:analog(?:ous|ue)?|equivalent)(?:\s+[\w'-]+){0,2}\s+(?:at|in|from)\b"
+    r"|\b(?:analog(?:ous|ue)?|equivalent|comparable)\s+(?:to|of|with)\b"
+    r"|\b(?:at|in|from|with|by)\s+(?:other|another|external|outside)\s+"
+    r"(?:universit(?:y|ies)|schools?|colleges?|institutions?|compan(?:y|ies)"
+    r"|organizations?|firms?|businesses|vendors?|providers?|competitors?"
+    r"|hospitals?|agencies)\b",
+    re.IGNORECASE,
+)
+_DOCWEB_COMPARE_RE = re.compile(
+    r"\b(?:compa(?:re|red|ring|rison)|versus|vs\.?|than)\b",
+    re.IGNORECASE,
+)
+_DOCWEB_EXT_CONCEPT_RE = re.compile(
+    r"\b(?:external|outside|competitors?|rivals?|peers?|public|published"
+    r"|national|global|international|federal|government|official|recommended"
+    r"|standards?|norms?|guidelines?"
+    r"|(?:national|global|industry|market|sector|published|regional|peer)\s+averages?)\b",
+    re.IGNORECASE,
+)
+_DOCWEB_LOCAL_REF_RE = re.compile(
+    r"\b(?:our|my|us|we|the\s+(?:file|files|doc|docs|document|documents|report"
+    r"|reports|sheet|sheets|table|tables|catalog|policy|curriculum|record"
+    r"|records|log|logs|budget|inventory|plan|program|schedule))\b",
+    re.IGNORECASE,
+)
+_DOCWEB_RHS_SEP_RE = re.compile(
+    r"\b(?:compared\s+(?:with|to|against)|compare\b[^.?!]*?\b(?:with|to|against)"
+    r"|versus|vs\.?|than)\s+(?P<rhs>.+)",
+    re.IGNORECASE,
+)
+_DOCWEB_SELF_SIDE_RE = re.compile(r"^(?:our|my|the\s+same)\b", re.IGNORECASE)
+
+
+def _has_external_named_entity(side: str, file_stems: set[str], *, skip_start: bool) -> bool:
+    for m in re.finditer(r"\b[A-Z][A-Za-z0-9'-]*\b", side):
+        tok = m.group(0)
+        if skip_start and m.start() == 0 and not tok.isupper():
+            continue
+        if tok in _SENTENCE_START_STOPS or tok.lower() in file_stems:
+            continue
+        return True
+    return False
+
+
+def _compare_against_external(question: str, file_names: Sequence[str] = ()) -> bool:
+    """True when a comparative targets an external norm, standard, or named entity."""
+    if _DOCWEB_COMPARE_RE.search(question) is None:
+        return False
+    if _DOCWEB_EXT_CONCEPT_RE.search(question) is not None:
+        return True
+    m = _DOCWEB_RHS_SEP_RE.search(question)
+    if m is None:
+        return False
+    lhs = question[: m.start()].strip()
+    rhs = m.group("rhs").strip()
+    file_stems = {
+        piece.lower()
+        for fn in file_names
+        for piece in re.split(r"[/_.\-]", Path(str(fn)).stem)
+        if len(piece) >= 3
+    }
+    if _DOCWEB_LOCAL_REF_RE.search(lhs) is not None and not _DOCWEB_SELF_SIDE_RE.match(rhs):
+        return _has_external_named_entity(rhs, file_stems, skip_start=False)
+    if _DOCWEB_LOCAL_REF_RE.search(rhs) is not None and not _DOCWEB_SELF_SIDE_RE.match(lhs):
+        return _has_external_named_entity(lhs, file_stems, skip_start=True)
+    return False
+
+
+def _docweb_cue(question: str, file_names: Sequence[str] = ()) -> bool:
+    """Broadened ``needs_web`` detection behind ``DOC_DOCWEB`` (ticket 412)."""
+    q = str(question or "")
+    if (
+        _DOCWEB_TERM_RE.search(q) is not None
+        or _DOCWEB_MARKET_RE.search(q) is not None
+        or _DOCWEB_ANALOG_RE.search(q) is not None
+    ):
+        return True
+    return _compare_against_external(q, file_names)
+
+
 # --- spreadsheet aggregate routing (ticket 406; DOC_AGG_ROUTE) -----------------
 #: env flag: deterministic routing of SPREADSHEET aggregates to the loop's
 #: ``sql`` tool (default OFF; flag off keeps routing byte-identical).
@@ -790,6 +884,8 @@ def parse_intent(
         # informational: the arm-A cue that fired (alone it no longer routes)
         reasons.append("arm-A cue present (not routing by itself)")
 
+    docweb_hit = doc_docweb_enabled() and _docweb_cue(q, file_names)
+
     def route(kind: str, reason: str, extra_entities: Sequence[str] = ()) -> dict[str, Any]:
         out["kind"] = kind
         reasons.append(reason)
@@ -797,6 +893,9 @@ def parse_intent(
             if e not in entities:
                 entities.append(e)
         out["entities"] = entities
+        if docweb_hit:
+            out["needs_web"] = True
+            reasons.append("doc+web external/freshness cue (DOC_DOCWEB)")
         return out
 
     # R0 the anaphoric hop (strongest: an explicit back-reference)
@@ -869,15 +968,29 @@ def parse_intent(
         return route("comparison", "two-entity comparative (DOC_INTENT_COUNTS)")
 
     # --- single-file kinds ----------------------------------------------------
-    needs_web = compound.compound_cue(q, file_names)  # ticket 331's detection
+    compound_hit = compound.compound_cue(q, file_names)  # ticket 331 (fail-open split cue)
+    if doc_docweb_enabled():
+        # ticket 412: the fail-open compound cue also fires on plain local questions
+        # ("compare policy A with policy B", "average over the logged days"); with the web
+        # actually called under DOC_DOCWEB it must carry a freshness word or a second
+        # wh-clause, exactly like the kind labelling below
+        needs_web = docweb_hit or (
+            compound_hit and (_FRESH_RE.search(q) is not None or len(list(_WH_RE.finditer(q))) >= 2)
+        )
+    else:
+        needs_web = compound_hit or docweb_hit
     out["needs_web"] = needs_web
-    if needs_web:
+    if docweb_hit:
+        reasons.append("doc+web external/freshness cue (DOC_DOCWEB)")
+    elif needs_web:
         reasons.append("compound-split cue (doc+web)")
     # Kind labelling only (never routes to the multi-file path): doc+web needs
     # the compound cue PLUS a freshness word or a second wh-clause; a single-wh
     # question without either is a plain document lookup (gld-041's comma-then-
     # "what" fires the fail-open split cue but is a single_fact).
-    web_like = needs_web and (_FRESH_RE.search(q) is not None or len(list(_WH_RE.finditer(q))) >= 2)
+    web_like = needs_web and (
+        _FRESH_RE.search(q) is not None or len(list(_WH_RE.finditer(q))) >= 2 or docweb_hit
+    )
     if _SUPERLATIVE_RE.search(q) is not None or (
         _AGG_MEAN_RE.search(q) is not None and _AGG_RANGE_RE.search(q) is not None
     ):
