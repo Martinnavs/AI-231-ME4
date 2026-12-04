@@ -137,6 +137,21 @@ def doc_sheet_dates_enabled() -> bool:
     return os.environ.get("DOC_SHEET_DATES", "").strip().lower() in _FLAG_ON
 
 
+def doc_loop_sql_dedup_enabled() -> bool:
+    """SQL query deduplication flag (ticket 414a): env ``DOC_LOOP_SQL_DEDUP``,
+    default OFF. Flag off keeps loop behaviour byte-identical."""
+    return os.environ.get("DOC_LOOP_SQL_DEDUP", "").strip().lower() in _FLAG_ON
+
+
+def _normalize_sql_for_dedup(sql: str) -> str:
+    """Normalize SQL for same-turn deduplication: strip trailing semicolons,
+    collapse whitespace, and casefold (string literals are not folded)."""
+    stripped = str(sql or "").strip()
+    while stripped.endswith(";"):
+        stripped = stripped[:-1].strip()
+    return " ".join(stripped.split()).casefold()
+
+
 _SHEET_AGG_CUE_RE = re.compile(
     r"\b(?:how many|count|sum|total|average|avg|mean|cheaper|cheapest|expensive|"
     r"highest|lowest|most|least|list|which|compare|stock|units|sold|sku|price|"
@@ -573,6 +588,7 @@ async def cascade(
     agg_route: bool | None = None,
     docweb: bool | None = None,
     web: Callable[[str], Awaitable[str | None]] | None = None,
+    sql_dedup: bool | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     """The CASCADE entry (ticket 366). The caller runs step 0 - the unchanged
     single pass (``read_documents`` with its own gate) - first, and hands the
@@ -619,9 +635,18 @@ async def cascade(
     (not a spreadsheet, the SQL lane is off, no cue, flag off) the existing
     behaviour stands EXACTLY (flag off: byte-identical).
     """
+    if bool(getattr(step0, "analysis_verified", False)):
+        return step0, _trace(
+            step0,
+            entered=False,
+            loop_calls=0,
+            stop_reason="analysis_verified",
+            loop_s=0.0,
+        )
     sheet_sql_on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
     dates_on = doc_sheet_dates_enabled() if sheet_dates is None else bool(sheet_dates)
     agg_route_on = doc_agg_route_enabled() if agg_route is None else bool(agg_route)
+    sql_dedup_on = doc_loop_sql_dedup_enabled() if sql_dedup is None else bool(sql_dedup)
     resolved_sql = sql
     resolved_cards: list[dict[str, Any]] = [dict(c) for c in (sheet_cards or ())]
     if sheet_sql_on and resolved_sql is None:
@@ -770,6 +795,7 @@ async def cascade(
             web=web,
             docweb_on=docweb_on,
             needs_web=needs_web,
+            sql_dedup=sql_dedup_on,
         )
         return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
@@ -796,6 +822,7 @@ async def cascade(
         web=web,
         docweb_on=docweb_on,
         needs_web=needs_web,
+        sql_dedup=sql_dedup_on,
     )
 
 
@@ -826,12 +853,15 @@ async def _run_loop(
     web: Callable[[str], Awaitable[str | None]] | None = None,
     docweb_on: bool = False,
     needs_web: bool = False,
+    sql_dedup: bool | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
     last_sql_result = ""
     last_sql_file = ""
     sql_queries: list[str] = []
+    sql_dedup_on = doc_loop_sql_dedup_enabled() if sql_dedup is None else bool(sql_dedup)
+    sql_queries_norm: set[str] = set()
     norm_on = doc_quote_norm_enabled()
     norm_trace: dict[str, Any] = {}
 
@@ -1199,6 +1229,16 @@ async def _run_loop(
             try:
                 cleaned_sql = validate_readonly_sql(query_str)
                 _require_table_read(cleaned_sql)
+                norm_sql = _normalize_sql_for_dedup(cleaned_sql)
+                if sql_dedup_on and norm_sql in sql_queries_norm:
+                    if no_progress_streak >= 1:
+                        return _stop("no_new_segment", call_no)
+                    no_progress_streak += 1
+                    transcript += _tool_block(
+                        "sql",
+                        "you already ran this query: use its result or change it",
+                    )
+                    continue
                 result_text = await sql(cleaned_sql)
             except Exception as exc:
                 if sql_error_retries < 1:
@@ -1218,6 +1258,8 @@ async def _run_loop(
             sql_error_retries = 0
             sql_calls += 1
             sql_queries.append(cleaned_sql)
+            if sql_dedup_on:
+                sql_queries_norm.add(norm_sql)
             await _emit_progress(progress, "compute", {})
             touched = _touched_files_for_sql(cleaned_sql, cards_list)
             last_sql_result = result_text

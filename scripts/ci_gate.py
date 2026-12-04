@@ -2842,7 +2842,8 @@ def _make_default_ask_fn(
     doc_loop: bool = False,
     doc_bridge: bool = False,
     web: Callable[[str], Awaitable[str | None]] | None = None,
-    doc_analyze: bool = False,
+    doc_analyze_v2: bool = False,
+    doc_sql_dedup: bool | None = None,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
     """Build real-lane or transport-backed ask_fn(row) -> result dict.
 
@@ -2997,10 +2998,19 @@ def _make_default_ask_fn(
             # Default off: multifile=False, i.e. byte-identical to the pre-349
             # behaviour.
             mf = multifile and bool(use_multifile(question, file_names))
+            run_v2_in_reader = False
+            run_v2_after_loop = False
+            if doc_analyze_v2:
+                from voice_pipeline import doc_analyze_v2 as _doc_analyze_v2
+
+                if doc_loop and not _doc_analyze_v2.is_open_ended(question):
+                    run_v2_after_loop = True
+                else:
+                    run_v2_in_reader = True
             analyze_kwargs: dict[str, Any] = {}
-            if doc_analyze:
+            if run_v2_in_reader:
                 analyze_kwargs = {
-                    "doc_analyze": True,
+                    "doc_analyze_v2": True,
                     "sheets_db": sheets_db_path,
                     "file_cards": cards,
                 }
@@ -3040,7 +3050,26 @@ def _make_default_ask_fn(
                     # ticket 386: the bridge hop flag (default off; only
                     # effective because the caller gates on doc_loop)
                     bridge_hop=doc_bridge,
+                    sql_dedup=doc_sql_dedup,
                 )
+            if run_v2_after_loop and getattr(res, "status", "error") in (
+                "none",
+                "timeout",
+                "error",
+            ):
+                from voice_pipeline import doc_analyze_v2 as _doc_analyze_v2
+
+                v2_res = _doc_analyze_v2.analyze(
+                    question,
+                    cards=cards,
+                    sheets_db=sheets_db_path,
+                    now=now_dt,
+                    budget_s=budget_s,
+                    started=time.monotonic() - (time.perf_counter() - t0),
+                    file_names=file_names,
+                )
+                if v2_res is not None:
+                    res = v2_res
         else:
             loop_trace = None
             res = await ask_documents(
@@ -3067,6 +3096,9 @@ def _make_default_ask_fn(
             "tokens_out": guard["out"] - out0,
             "loop": loop_trace,
             "error_detail": _row_error_detail(res),
+            "analysis_verified": bool(getattr(res, "analysis_verified", False)),
+            "analysis_sections": list(getattr(res, "analysis_sections", ()) or ()),
+            "faithfulness_dropped": list(getattr(res, "faithfulness_dropped", ()) or ()),
         }
 
     guard["_index"] = index
@@ -3196,7 +3228,8 @@ def run_questions_stage(
     # the DOC_LOOP cascade; it only has an effect when DOC_LOOP is on (the
     # pipeline's own env gate says the same); default off = unchanged path.
     doc_bridge = _flag_on(flags, "DOC_BRIDGE_HOP") and doc_loop
-    doc_analyze = _flag_on(flags, "DOC_ANALYZE")
+    doc_analyze_v2 = _flag_on(flags, "DOC_ANALYZE_V2")
+    doc_sql_dedup = _flag_on(flags, "DOC_LOOP_SQL_DEDUP")
     index_to_close: Any = None
     if ask_fn is None:
         if os.environ.get("CI_GATE_FAKE_ASK", "").strip():
@@ -3256,7 +3289,8 @@ def run_questions_stage(
                 doc_loop=doc_loop,
                 doc_bridge=doc_bridge,
                 web=web,
-                doc_analyze=doc_analyze,
+                doc_analyze_v2=doc_analyze_v2,
+                doc_sql_dedup=doc_sql_dedup,
             )
             index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:
@@ -3346,6 +3380,33 @@ def run_questions_stage(
                 if hygiene:
                     hygiene_details.append({"id": row["id"], "issues": hygiene})
 
+                analysis_verified = bool(res.get("analysis_verified", False))
+                analysis_sections = [
+                    str(s) for s in (res.get("analysis_sections") or ()) if str(s).strip()
+                ]
+                faithfulness_dropped = [
+                    str(s) for s in (res.get("faithfulness_dropped") or ()) if str(s).strip()
+                ]
+                rubric_sections: dict[str, Any] | None = None
+                if (
+                    str((row.get("scoring") or {}).get("type") or "").lower() == "rubric"
+                    and analysis_sections
+                ):
+                    combined_pred = (
+                        "\n".join([spoken, *analysis_sections])
+                        if spoken
+                        else "\n".join(analysis_sections)
+                    )
+                    sec_scored = score_question_row(
+                        row, {**res, "spoken": combined_pred}, judge_fn=judge_fn
+                    )
+                    rubric_sections = {
+                        "score": sec_scored["score"],
+                        "rubric_met": sec_scored.get("rubric_met"),
+                        "rubric_total": sec_scored.get("rubric_total"),
+                        "reason": sec_scored.get("reason"),
+                    }
+
                 rec = {
                     "id": row["id"],
                     "tier": row["tier"],
@@ -3367,6 +3428,10 @@ def run_questions_stage(
                     "tokens_out": int(res.get("tokens_out") or 0),
                     "loop": res.get("loop"),
                     "error_detail": res.get("error_detail"),
+                    "analysis_verified": analysis_verified,
+                    "analysis_sections": analysis_sections,
+                    "faithfulness_dropped": faithfulness_dropped,
+                    "rubric_sections": rubric_sections,
                 }
                 scored_rows.append(rec)
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
