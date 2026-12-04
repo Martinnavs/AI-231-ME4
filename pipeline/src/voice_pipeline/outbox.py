@@ -28,6 +28,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+try:
+    from voice_pipeline import outbox_ui as _outbox_ui_mod
+
+    _outbox_ui: Any = _outbox_ui_mod
+except Exception:
+    _outbox_ui = None
+
 _logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_ITEMS = 50
@@ -308,6 +315,12 @@ def _format_item_html(
     timestamp: str,
     md_filename: str,
 ) -> str:
+    if _outbox_ui is not None:
+        return str(
+            _outbox_ui.render_item_html(
+                question, spoken, answer, sections, sources, kind, timestamp, md_filename
+            )
+        )
     clean_sections = [str(s).strip() for s in sections if str(s).strip()]
     sec_html = ""
     if clean_sections:
@@ -343,6 +356,8 @@ def _format_item_html(
 
 
 def _format_index_html(entries: Sequence[_OutboxEntry]) -> str:
+    if _outbox_ui is not None:
+        return str(_outbox_ui.render_index_html(entries))
     if entries:
         rows: list[str] = []
         for entry in entries:
@@ -426,6 +441,10 @@ def _format_table_html(
     csv_filename: str,
 ) -> str:
     """Render a self-contained HTML page containing the escaped ``<table>`` and CSV download."""
+    if _outbox_ui is not None:
+        return str(
+            _outbox_ui.render_table_html(title, columns, rows, note, timestamp, csv_filename)
+        )
     th_html = "".join(f"<th>{_html_cell(col)}</th>" for col in columns)
     body_rows: list[str] = []
     for row in rows:
