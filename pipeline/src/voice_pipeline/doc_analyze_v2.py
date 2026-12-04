@@ -7075,6 +7075,128 @@ def _augment_catalog_with_graph(catalog: Catalog, graph: GraphData) -> Catalog:
     )
 
 
+_UNRES_SPEC_RE = re.compile(
+    r"\b([A-Z][A-Za-z-]+(?:\s+[A-Za-z][A-Za-z-]+){0,2}\s+\d+(?:\.\d+)?\s*"
+    r"(?:mg|mcg|g|kg|ml|l|oz|cm|mm|%))(?![A-Za-z])"
+)
+_UNRES_NAME_RE = re.compile(r"\b[A-Z][a-z]+(?:[ ]+[A-Z][a-z]+)*\b")
+_UNRES_CODE_RE = re.compile(r"\b[A-Z]{1,5}-?\d{2,6}\b")
+_UNRES_STOP = frozenset(
+    [
+        "what",
+        "which",
+        "who",
+        "whom",
+        "whose",
+        "where",
+        "when",
+        "why",
+        "how",
+        "is",
+        "are",
+        "was",
+        "were",
+        "do",
+        "does",
+        "did",
+        "can",
+        "could",
+        "will",
+        "would",
+        "should",
+        "may",
+        "might",
+        "tell",
+        "give",
+        "show",
+        "list",
+        "find",
+        "the",
+        "a",
+        "an",
+        "if",
+        "please",
+        "and",
+        "or",
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "i",
+    ]
+)
+
+
+def _unresolved_named_entity(question: str, catalog: Catalog) -> bool:
+    """True when the question names a specific person, product spec or code that exists
+    nowhere in the corpus (so an unscoped total or count would answer the wrong question).
+
+    Candidates: capitalised names that are not the first word of the sentence, a capitalised
+    product followed by a number and a unit ("Ibuprofen 600 mg"), and code-like ids. A
+    candidate is resolved when it occurs inside a known phrase/code/file name, or (plain
+    names only) when every one of its tokens is in the corpus vocabulary."""
+    q = re.sub(r"(?:'|\u2019)s\b", "", str(question or ""))
+    if not q.strip():
+        return False
+    phrases = [
+        _norm_name(x)
+        for x in (*catalog.entity_phrases, *catalog.phrase_values, *catalog.code_values)
+    ]
+    phrases.extend(_norm_name(Path(f).stem) for f in catalog.file_names)
+    blob = " " + " | ".join(phrases) + " "
+    universe = set(catalog.vocab_tokens) | set(catalog.entity_tokens) | set(catalog.schema_tokens)
+    for f in catalog.file_names:
+        universe.update(_norm_name(Path(f).stem).split())
+    if not universe and not phrases:
+        return False
+
+    def in_phrases(span: str) -> bool:
+        return f" {_norm_name(span)} " in blob or f" {_norm_name(span)} " in blob.replace("|", " ")
+
+    spec_spans = [m.group(1) for m in _UNRES_SPEC_RE.finditer(q)]
+    for span in spec_spans:
+        words = span.split()
+        if words and words[0].casefold() in _UNRES_STOP:
+            span = " ".join(words[1:])
+        if span and not in_phrases(span):
+            head = _norm_name(span).split()[0] if _norm_name(span) else ""
+            if head and head in universe:
+                return True
+    for m in _UNRES_CODE_RE.finditer(q):
+        if not in_phrases(m.group(0)):
+            return True
+    spec_words = {w for sp in spec_spans for w in _norm_name(sp).split()}
+    for m in _UNRES_NAME_RE.finditer(q):
+        before = q[: m.start()].rstrip()
+        if not before or before[-1] in ".!?:;":
+            continue  # the first word of a sentence is capitalised by grammar, not by name
+        span = m.group(0)
+        toks = [t for t in _norm_name(span).split() if t and t not in spec_words]
+        toks = [t for t in toks if t not in _UNRES_STOP]
+        if not toks:
+            continue
+        if in_phrases(span):
+            continue
+        if any(t not in universe for t in toks if t.isalpha() and len(t) >= 3):
+            return True
+    return False
+
+
 def analyze(
     question: str,
     *,
@@ -7134,6 +7256,8 @@ def analyze(
     route_class = route(question, grounding)
     if route_class not in ("rollup", "plan", "compare", "graph", "conflict"):
         return None
+    if route_class != "graph" and _unresolved_named_entity(question, catalog):
+        return None  # the question names an entity the data does not hold: never answer a total
 
     primitive_results: list[PrimitiveResult] = []
     if route_class == "graph":
