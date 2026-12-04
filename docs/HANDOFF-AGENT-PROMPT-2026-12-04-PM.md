@@ -1,3 +1,5 @@
+> READ FIRST: docs/TOMBSTONES.md (closed decisions: do not reopen without the stated new evidence).
+
 # ME4 handoff prompt (2026-12-04 PM): paste this to the next agent
 
 You are taking over as orchestrator/tech lead of ME4 from another Claude session that is out of session limit. Read this whole file, then `docs/HANDOFF-2026-12-04.md` (sections 0-11), `docs/BASELINE-2026-12-04.md`, `docs/TICKET-QUEUE-2026-12-04.md`, `docs/research/neon-critique-2026-12-04.md` and the orchestrator's ranked improvement plan `docs/research/IMPROVEMENT-PLAN-2026-12-04.md` (what else can be done, on top of the ticket queue). Do not start new work before you have checked "State to verify first" below.
