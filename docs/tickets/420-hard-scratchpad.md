@@ -45,3 +45,11 @@ If the model skips `recap`, the loop builds a one-contract RECAP from the questi
 No interactive note tool, no model-written files, no change to the default loop, no web query planning, no commits. (If long loops show the model forgetting earlier evidence, a `note` tool can be added later; measure first.)
 
 ## Execution Log
+
+### 2026-12-05 — implementer (hermes + DeepSeek)
+- `recap.py` (new, pure): `Contract/Assumption/Edge/Proof/Evidence/Recap`, `parse_recap_args` (caps 8/6/6, auto-proof, garbage -> `default_recap`), `render` (cap, folds old evidence, never drops a contract), `confirm` (normalised numbers: `1,116` == `1116`), `can_abstain`, `partial_answer`, `apply_answer_claims`, `answer_failures`, `stated_assumptions`.
+- `doc_loop.py`: `recap` tool (raw-args parse path, since `parse_tool_reply` stringifies args), evidence recording on sql/export/search_files/read_segments/calc, `RECAP (single source of truth)` block via `render_into` on every later step, pre-answer checks (open contract / fabricated number / fired edge -> nudge, bounded; ABSTAIN refused while open or blocked-without-attempt), code-appended assumption/blocked sentences, honest partial answer at the step/budget bound, additive `recap` trace. `hard_recap` param; flag off or `hard_recap=False` is byte-identical.
+- `outbox.py`: `format_recap_lines` + optional `recap_lines` on `publish` (`## Recap` section only when non-empty).
+- `ci_gate.py`: `DOC_HARD_RECAP` flag AND `CI_GATE_HARD_MODE` env -> cascade `hard_recap` + per-row `recap` trace.
+- `agent_server.py`: few additive lines — on a "use DeepSeek" turn with `DOC_HARD_RECAP`, pass `hard_recap`; pass `recap_lines` to `publish`.
+- Tests: `tests/test_recap_420.py` (10), `tests/test_doc_loop_recap_420.py` (9, scenarios a-f + AC3/4/5). `pytest tests/test_recap_420.py tests/test_doc_loop_recap_420.py -q` -> 19 passed. Regressions: `-k "loop or outbox or agent_server or doc_reader or hard_mode or recap"` -> 288 passed, 1 skipped; `-k "ci_gate or sheet_sql"` -> 131 passed, 20 skipped. `ruff format`/`check` clean.

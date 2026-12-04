@@ -19,7 +19,7 @@ import re
 import socket
 import threading
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from http import HTTPStatus
@@ -176,6 +176,28 @@ def resolve_outbox_dir(docs_db: str | Path | None = None) -> Path:
     return Path("~/.cache/me4/outbox").expanduser()
 
 
+def format_recap_lines(trace_recap: Mapping[str, Any] | None) -> list[str]:
+    """ticket 420: the short outbox "Recap" section lines from a loop recap trace.
+
+    Contracts (with final status), assumptions (verified/not) and the evidence
+    sources (tool call numbers). Empty when there is no recap trace (flag off).
+    """
+    if not isinstance(trace_recap, Mapping):
+        return []
+    lines: list[str] = []
+    for c in trace_recap.get("contracts") or ():
+        if isinstance(c, Mapping):
+            lines.append(f"- {c.get('id')} [{c.get('status')}]: {c.get('ask')}")
+    for a in trace_recap.get("assumptions") or ():
+        if isinstance(a, Mapping):
+            mark = "verified" if a.get("verified") else "unverified"
+            lines.append(f"- assumption {a.get('id')} [{mark}]: {a.get('text')}")
+    calls = list(trace_recap.get("evidence_calls") or ())
+    if calls:
+        lines.append("- Evidence sources: tool calls " + ", ".join(str(x) for x in calls))
+    return lines
+
+
 def needs_outbox(
     spoken: str,
     sections: Sequence[str] = (),
@@ -270,6 +292,7 @@ def _format_markdown(
     sources: Sequence[str],
     kind: str,
     timestamp: str,
+    recap_lines: Sequence[str] = (),
 ) -> str:
     lines = [
         f"# {question or 'Answer'}",
@@ -291,6 +314,10 @@ def _format_markdown(
         lines.extend(["", "## Details", ""])
         for section in clean_sections:
             lines.extend([section, ""])
+    clean_recap = [str(s).strip() for s in recap_lines if str(s).strip()]
+    if clean_recap:
+        lines.extend(["", "## Recap", ""])
+        lines.extend(clean_recap)
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -307,12 +334,18 @@ def _format_item_html(
     kind: str,
     timestamp: str,
     md_filename: str,
+    recap_lines: Sequence[str] = (),
 ) -> str:
     clean_sections = [str(s).strip() for s in sections if str(s).strip()]
     sec_html = ""
     if clean_sections:
         blocks = "".join(f'<div class="answer">{_esc(sec)}</div>' for sec in clean_sections)
         sec_html = f"<h2>Details</h2>{blocks}"
+    clean_recap = [str(s).strip() for s in recap_lines if str(s).strip()]
+    recap_html = ""
+    if clean_recap:
+        blocks = "".join(f'<div class="answer">{_esc(sec)}</div>' for sec in clean_recap)
+        recap_html = f"<h2>Recap</h2>{blocks}"
     sources_text = ", ".join(str(s) for s in sources) if sources else "none"
     return (
         "<!doctype html>\n"
@@ -335,6 +368,7 @@ def _format_item_html(
         f"<h2>Headline</h2>\n<p>{_esc(spoken)}</p>\n"
         f'<h2>Full Answer</h2>\n<div class="answer">{_esc(answer)}</div>\n'
         f"{sec_html}\n"
+        f"{recap_html}\n"
         f'<h2>Sources</h2>\n<p class="sources">{_esc(sources_text)}</p>\n'
         "</main>\n"
         "</body>\n"
@@ -573,8 +607,13 @@ class Outbox:
         sections: Sequence[str] = (),
         sources: Sequence[str] = (),
         kind: str = "answer",
+        recap_lines: Sequence[str] = (),
     ) -> OutboxItem:
-        """Write ``.md`` and ``.html`` files, trim old items, and rewrite ``index.html``."""
+        """Write ``.md`` and ``.html`` files, trim old items, and rewrite ``index.html``.
+
+        ``recap_lines`` (ticket 420): the optional hard-mode Recap section (contracts,
+        assumptions, evidence sources); empty (flag off) keeps the page byte-identical.
+        """
         clean_question = " ".join((question or "").split()) or "Answer"
         clean_spoken = (spoken or "").strip()
         clean_answer = (answer if answer is not None else spoken) or ""
@@ -598,6 +637,7 @@ class Outbox:
                 clean_sources,
                 kind,
                 timestamp,
+                recap_lines,
             )
             html_text = _format_item_html(
                 clean_question,
@@ -608,6 +648,7 @@ class Outbox:
                 kind,
                 timestamp,
                 md_path.name,
+                recap_lines,
             )
             md_path.write_text(md_text, encoding="utf-8")
             html_path.write_text(html_text, encoding="utf-8")

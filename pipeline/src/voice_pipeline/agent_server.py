@@ -964,6 +964,7 @@ class AgentServer:
             doc_web = _web
             budget_s = DOCS_READER_BUDGET_S
         exported_files: list[str] = []
+        recap_lines: list[str] = []
         if DOC_LANE == "wholedoc":
             # ticket 280 (wholedoc T3): the whole-file single-call reader. Its context is
             # the doc_context MCP tool (DbIndex.doc_context: whole files with page markers,
@@ -1107,6 +1108,9 @@ class AgentServer:
                     cascade_extra: dict[str, Any] = {"web": doc_web} if use_hard else {}
                     if _loop_export is not None:
                         cascade_extra["export"] = _loop_export
+                    # ticket 420: the hard-mode RECAP on a "use DeepSeek" turn only
+                    if use_hard and doc_loop.doc_hard_recap_enabled():
+                        cascade_extra["hard_recap"] = True
                     res, _loop_trace = await doc_loop.cascade(
                         said,
                         res,
@@ -1125,6 +1129,7 @@ class AgentServer:
                         **cascade_extra,
                     )
                     exported_files.extend(str(f) for f in (_loop_trace.get("export_files") or ()))
+                    recap_lines.extend(outbox.format_recap_lines(_loop_trace.get("recap")))
                 return res
 
             if DOC_NARRATION and on_say is not None:
@@ -1178,6 +1183,7 @@ class AgentServer:
                         result.answer if result.answer is not None else spoken_orig,
                         result.analysis_sections,
                         result.sources or ([result.file] if result.file else []),
+                        recap_lines=recap_lines,
                     )
                 except Exception as exc:
                     _logger.warning("outbox publish failed; keeping original spoken: %s", exc)

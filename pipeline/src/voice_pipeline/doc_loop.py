@@ -74,6 +74,23 @@ loop can never turn a right answer into an error row). The narration
 Trace: the caller gets a side dict (``loop_entered``, ``loop_steps``,
 ``stop_reason``, ``loop_s``, the total ``calls``) to ride on the row/report
 (additive keys only - ``DocResult`` itself is untouched).
+
+ticket 420 (``DOC_HARD_RECAP``, default OFF; hard-mode turns only): the hard-mode
+RECAP (Edges, Contracts, Assumptions, Proof). The model writes ONE structured
+plan before the work (the ``recap`` tool); CODE records every tool result as
+evidence (a call number + key lines); the plan and evidence render into every
+later step as the ``RECAP (single source of truth)`` block
+(``voice_pipeline.recap``, capped, never dropping a contract); and BEFORE the
+final answer the loop checks the plan: open contracts send the loop back to work
+(bounded by the existing step/budget limits), a number in no confirmed evidence
+is refused, unverified assumptions are stated (the code appends one sentence),
+a fired edge must appear in the answer, an ABSTAIN is refused while a contract
+is open or was blocked without an attempt, and at the step/budget bound the code
+speaks the honest partial answer built from the confirmed evidence (never a
+guess). The additive ``recap`` trace object rides on the loop trace (final
+contract statuses, assumptions verified/not, edges fired, rejected-answer and
+abstain-refused counts). Flag off, or a normal turn: the loop prompts, tool
+list, schema, step content and traces are byte-identical.
 """
 
 from __future__ import annotations
@@ -87,11 +104,13 @@ import re
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from voice_pipeline import doc_bridge, sql_author
+from voice_pipeline import recap as recap_mod
 from voice_pipeline.ask_documents import DocResult
 from voice_pipeline.doc_reader import (
     MULTIFILE_PER_FILE_CHARS,
@@ -123,6 +142,8 @@ LOOP_TOOL_NAMES_SQL: tuple[str, ...] = (*LOOP_TOOL_NAMES, "sql")
 
 DOC_SHEET_SQL_ENV = "DOC_SHEET_SQL"
 DOC_EXPORT_ENV = "DOC_EXPORT"
+DOC_HARD_RECAP_ENV = "DOC_HARD_RECAP"
+CI_GATE_HARD_MODE_ENV = "CI_GATE_HARD_MODE"
 _FLAG_ON = frozenset({"1", "true", "on", "yes"})
 SQL_DEFAULT_MAX_ROWS = 50
 #: ticket 406 (DOC_AGG_ROUTE): the row cap for pure aggregate SELECTs (the
@@ -148,6 +169,22 @@ def doc_loop_sql_dedup_enabled() -> bool:
     """SQL query deduplication flag (ticket 414a): env ``DOC_LOOP_SQL_DEDUP``,
     default OFF. Flag off keeps loop behaviour byte-identical."""
     return os.environ.get("DOC_LOOP_SQL_DEDUP", "").strip().lower() in _FLAG_ON
+
+
+def doc_hard_recap_enabled() -> bool:
+    """ticket 420: True when ``DOC_HARD_RECAP`` is explicitly enabled (default OFF).
+
+    Active only on hard-mode turns (a caller's ``hard_turn`` - a "use DeepSeek"
+    turn - or the gate env ``CI_GATE_HARD_MODE=1``). Flag off, or a normal turn,
+    keeps the loop prompts, tool list, schema, step content and traces
+    byte-identical."""
+    return os.environ.get(DOC_HARD_RECAP_ENV, "").strip().lower() in _FLAG_ON
+
+
+def ci_gate_hard_mode_enabled() -> bool:
+    """ticket 420: True when the gate env ``CI_GATE_HARD_MODE`` is on (the
+    large-budget hard-mode run)."""
+    return os.environ.get(CI_GATE_HARD_MODE_ENV, "").strip().lower() in _FLAG_ON
 
 
 def _normalize_sql_for_dedup(sql: str) -> str:
@@ -197,6 +234,33 @@ _SQL_RULES_LINE = (
     'that category or status is absent), reply status "none" and say so—never guess. '
     "In your final JSON answer, cite the source file name from the schema card in "
     '"quotes" using an exact line or substring from the sql tool result.\n'
+)
+
+# ticket 420 (DOC_HARD_RECAP): the hard-mode RECAP plan tool + rules. The model
+# writes ONE structured plan before the work; the loop enforces the rest in
+# code (see the module docstring and ``voice_pipeline.recap``).
+_RECAP_TOOL_LINE = (
+    '- {"tool": {"name": "recap", "args": {"contracts": [{"id": "C1", "ask": "<what is '
+    'asked>", "source": "files", "form": "number"}], "assumptions": [{"id": "A1", '
+    '"text": "<what the answer relies on that the user did not say>", "verify": '
+    '"<tool + what to check>"}], "edges": [{"id": "E1", "text": "<trap to watch>", '
+    '"behaviour": "<what to do if it fires>"}], "proof": [{"id": "P1", "contract": '
+    '"C1", "evidence": "<which tool result will contain it>"}]}}} records your plan '
+    "for this question ONCE, as your FIRST reply: one contract per thing the user "
+    "asked (source: files|web|both; form: number|list|table|yes-no|explanation|file - "
+    'a "file" form means the answer must come through export), the assumptions, the '
+    "edges, and the proof for each contract.\n"
+)
+_RECAP_RULES_LINE = (
+    "After every tool result a RECAP block renders in the transcript: it is the "
+    "single source of truth (contracts with status open/met/blocked, assumptions "
+    "with verified yes/no, edges, and the evidence call numbers). In your final "
+    "answer, cite the tool call numbers in square brackets (e.g. [1]) whose results "
+    "contain every value you use, and fill the recap field: met (contract ids "
+    "confirmed by the cited results), blocked (ids with a reason and the calls you "
+    "tried), verified (assumption ids you verified), fired (edge ids that fired - "
+    "the answer must state them). A number that no cited result contains will be "
+    'rejected, and an unverified assumption must be stated as "Assuming ...".\n'
 )
 
 #: The intent kinds the loop may run for (ticket 366): the multi-file failure
@@ -326,16 +390,113 @@ LOOP_SCHEMA: dict[str, Any] = {
 }
 
 
+# ticket 420 (DOC_HARD_RECAP): the ``recap`` tool's structured arguments (arrays
+# of objects - kept intact, see ``parse_loop_reply``) and the optional
+# answer-step ``recap`` field the model uses to mark contracts/assumptions/edges.
+RECAP_TOOL_ARGS_SCHEMA: dict[str, Any] = {
+    "contracts": {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "ask": {"type": "string"},
+                "source": {"type": "string", "enum": list(recap_mod.CONTRACT_SOURCES)},
+                "form": {"type": "string", "enum": list(recap_mod.CONTRACT_FORMS)},
+            },
+            "required": ["ask"],
+        },
+    },
+    "assumptions": {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "text": {"type": "string"},
+                "verify": {"type": "string"},
+            },
+            "required": ["text"],
+        },
+    },
+    "edges": {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "text": {"type": "string"},
+                "behaviour": {"type": "string"},
+            },
+            "required": ["text"],
+        },
+    },
+    "proof": {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "contract": {"type": "string"},
+                "evidence": {"type": "string"},
+            },
+            "required": ["contract"],
+        },
+    },
+}
+
+RECAP_CLAIMS_SCHEMA: dict[str, Any] = {
+    "type": ["object", "null"],
+    "properties": {
+        "met": {
+            "type": "array",
+            "items": {
+                "anyOf": [
+                    {"type": "string"},
+                    {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "calls": {"type": "array", "items": {"type": "integer"}},
+                        },
+                    },
+                ]
+            },
+        },
+        "blocked": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "reason": {"type": "string"},
+                    "calls": {"type": "array", "items": {"type": "integer"}},
+                },
+                "required": ["id"],
+            },
+        },
+        "verified": {"type": "array", "items": {"type": "string"}},
+        "fired": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
 def doc_sheet_sql_enabled() -> bool:
     """Return True when ``DOC_SHEET_SQL`` is explicitly enabled (default OFF)."""
     return os.environ.get(DOC_SHEET_SQL_ENV, "").strip().lower() in _FLAG_ON
 
 
-def loop_tool_names(*, sheet_sql: bool | None = None, export: bool = False) -> tuple[str, ...]:
+def loop_tool_names(
+    *, sheet_sql: bool | None = None, export: bool = False, recap: bool = False
+) -> tuple[str, ...]:
     """Return the active loop tool name tuple for the active flags/closures."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
     base = LOOP_TOOL_NAMES_SQL if on else LOOP_TOOL_NAMES
-    return (*base, "export") if export else base
+    if export:
+        base = (*base, "export")
+    if recap:
+        base = (*base, "recap")
+    return base
 
 
 def loop_system(
@@ -344,6 +505,7 @@ def loop_system(
     sql_author_on: bool | None = None,
     docweb: bool = False,
     export: bool = False,
+    recap: bool = False,
 ) -> str:
     """Return the loop system prompt (byte-identical to ``LOOP_SYSTEM`` when flag off)."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
@@ -358,6 +520,10 @@ def loop_system(
     if export:
         marker = "The document above did not hold the answer,"
         prompt = prompt.replace(marker, f"{_EXPORT_TOOL_LINE}{marker}", 1)
+    if recap:
+        marker = "The document above did not hold the answer,"
+        prompt = prompt.replace(marker, f"{_RECAP_TOOL_LINE}{marker}", 1)
+        prompt = prompt + _RECAP_RULES_LINE
     if docweb:
         prompt = prompt.replace(
             '(there is no "web": these are the user\'s own files)',
@@ -376,17 +542,18 @@ def loop_schema(
     sql_author_on: bool | None = None,
     docweb: bool = False,
     export: bool = False,
+    recap: bool = False,
 ) -> dict[str, Any]:
     """Return the loop JSON schema (identical to ``LOOP_SCHEMA`` when flag off)."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
-    if not on and not docweb and not export:
+    if not on and not docweb and not export and not recap:
         return LOOP_SCHEMA
     arg_props: dict[str, Any] = {
         "query": {"type": "string"},
         "file": {"type": "string"},
         "expr": {"type": "string"},
     }
-    tool_names = list(loop_tool_names(sheet_sql=on, export=export))
+    tool_names = list(loop_tool_names(sheet_sql=on, export=export, recap=recap))
     if on:
         author_on = (
             sql_author.sql_author_enabled() if sql_author_on is None else bool(sql_author_on)
@@ -397,11 +564,15 @@ def loop_schema(
     if export:
         arg_props["title"] = {"type": "string"}
         arg_props["note"] = {"type": "string"}
+    if recap:
+        arg_props.update(RECAP_TOOL_ARGS_SCHEMA)
     extra_props: dict[str, Any] = {}
     status_enum = ["answer", "none", "tool"]
     if docweb:
         extra_props["web_question"] = {"type": ["string", "null"]}
         status_enum.append("web")
+    if recap:
+        extra_props["recap"] = RECAP_CLAIMS_SCHEMA
     return {
         "type": "object",
         "properties": {
@@ -425,12 +596,23 @@ def loop_schema(
 
 
 def parse_loop_reply(
-    obj: Any, *, sheet_sql: bool | None = None, export: bool = False
+    obj: Any, *, sheet_sql: bool | None = None, export: bool = False, recap: bool = False
 ) -> dict[str, Any] | None:
     """The model's loop tool call from a reply object (the loop's tool names only).
     See :func:`voice_pipeline.doc_reader.parse_tool_reply`."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
-    names = loop_tool_names(sheet_sql=on, export=export)
+    names = loop_tool_names(sheet_sql=on, export=export, recap=recap)
+    # ticket 420: the ``recap`` tool's args are structured (arrays of objects), so
+    # they must NOT pass through ``parse_tool_reply`` (which stringifies every arg).
+    if recap and isinstance(obj, dict) and isinstance(obj.get("tool"), dict):
+        tool_obj = obj["tool"]
+        if str(tool_obj.get("name") or "").strip() == "recap":
+            args = tool_obj.get("args")
+            if not isinstance(args, dict):
+                args = {k: v for k, v in tool_obj.items() if k != "name"}
+            if not isinstance(args, dict) or not args:
+                return None
+            return {"name": "recap", "args": args}
     normalized = obj
     if (
         on
@@ -625,6 +807,7 @@ async def cascade(
     sql_dedup: bool | None = None,
     export: Callable[..., Awaitable[Any]] | None = None,
     doc_export: bool | None = None,
+    hard_recap: bool | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     """The CASCADE entry (ticket 366). The caller runs step 0 - the unchanged
     single pass (``read_documents`` with its own gate) - first, and hands the
@@ -685,6 +868,9 @@ async def cascade(
     sql_dedup_on = doc_loop_sql_dedup_enabled() if sql_dedup is None else bool(sql_dedup)
     export_flag = doc_export_enabled() if doc_export is None else bool(doc_export)
     export_active = export_flag and (export is not None)
+    # ticket 420: the hard-mode RECAP is on only when the flag is set AND the
+    # caller says this is a hard turn (or the gate env). Off: byte-identical.
+    recap_on = doc_hard_recap_enabled() if hard_recap is None else bool(hard_recap)
     resolved_sql = sql
     resolved_cards: list[dict[str, Any]] = [dict(c) for c in (sheet_cards or ())]
     db_candidate = sheets_db or getattr(search_files, "_sheets_db", None)
@@ -842,6 +1028,7 @@ async def cascade(
             sql_dedup=sql_dedup_on,
             export_fn=export,
             export_active=export_active,
+            hard_recap=recap_on,
         )
         return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
@@ -871,6 +1058,7 @@ async def cascade(
         sql_dedup=sql_dedup_on,
         export_fn=export,
         export_active=export_active,
+        hard_recap=recap_on,
     )
 
 
@@ -904,6 +1092,7 @@ async def _run_loop(
     sql_dedup: bool | None = None,
     export_fn: Callable[..., Awaitable[Any]] | None = None,
     export_active: bool = False,
+    hard_recap: bool = False,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
@@ -920,6 +1109,77 @@ async def _run_loop(
     norm_on = doc_quote_norm_enabled()
     norm_trace: dict[str, Any] = {}
 
+    # ticket 420 (DOC_HARD_RECAP): the plan + the code-recorded evidence. ``recap``
+    # starts as the one-contract fallback (the model may replace it with the
+    # ``recap`` tool); every tool result is appended as Evidence with a call number.
+    recap_on = bool(hard_recap)
+    recap: recap_mod.Recap | None = recap_mod.default_recap(question) if recap_on else None
+    evidence: list[recap_mod.Evidence] = []
+    model_wrote_recap = False
+    rejected_answers = 0
+    abstain_refused = 0
+
+    def _record_evidence(tool_name: str, text: str) -> None:
+        evidence.append(
+            recap_mod.Evidence(
+                call_no=len(evidence) + 1,
+                tool=tool_name,
+                text=str(text)[: recap_mod.EVIDENCE_MAX_CHARS],
+            )
+        )
+        if recap is not None:
+            recap.evidence = evidence
+
+    def _recap_trace_obj() -> dict[str, Any]:
+        assert recap is not None
+        return {
+            "contracts": [
+                {"id": c.id, "status": c.status, "ask": c.ask, "calls": list(c.attempt_calls)}
+                for c in recap.contracts
+            ],
+            "assumptions": [
+                {"id": a.id, "verified": a.verified, "text": a.text} for a in recap.assumptions
+            ],
+            "edges_fired": [e.id for e in recap.edges if e.fired],
+            "evidence_calls": [e.call_no for e in recap.evidence],
+            "rejected_answers": rejected_answers,
+            "abstain_refused": abstain_refused,
+        }
+
+    def _recap_partial(stop_reason: str, loop_calls: int) -> tuple[DocResult, dict[str, Any]]:
+        assert recap is not None
+        text = recap_mod.partial_answer(recap)
+        res = DocResult("accepted", spoken=text, answer=text, sources=list(sources), calls=calls)
+        return res, _attach_sql_trace(
+            _trace(
+                step0,
+                entered=True,
+                loop_calls=loop_calls,
+                stop_reason=stop_reason,
+                loop_s=time.monotonic() - started,
+                extra_calls=prior_calls,
+            )
+        )
+
+    def _apply_recap_suffix(result: DocResult) -> DocResult:
+        assert recap is not None
+        answer0 = result.answer or ""
+        text = recap_mod.stated_assumptions(answer0, recap)
+        low = text.casefold()
+        for c in recap.contracts:
+            if c.status != "blocked" or not c.ask:
+                continue
+            if c.ask.casefold()[:40] in low:
+                continue
+            reason = f" ({c.reason})" if c.reason else ""
+            sep = "" if text.endswith((".", "!", "?")) else "."
+            text = f"{text}{sep} I could not find: {c.ask}{reason}."
+            low = text.casefold()
+        if text == answer0:
+            return result
+        suffix = text[len(answer0) :]
+        return replace(result, answer=text, spoken=(result.spoken or "") + suffix)
+
     def _attach_sql_trace(tr: dict[str, Any]) -> dict[str, Any]:
         if sheet_sql:
             tr["sql_calls"] = sql_calls
@@ -929,9 +1189,18 @@ async def _run_loop(
             tr["export_files"] = list(export_files)
         if norm_on and "quote_norm_used" in norm_trace:
             tr["quote_norm_used"] = bool(norm_trace["quote_norm_used"])
+        if recap_on and recap is not None:
+            tr["recap"] = _recap_trace_obj()
         return tr
 
     def _stop(stop_reason: str, loop_calls: int) -> tuple[DocResult, dict[str, Any]]:
+        if (
+            recap_on
+            and recap is not None
+            and evidence
+            and stop_reason in ("step_budget", "wall_clock")
+        ):
+            return _recap_partial(stop_reason, loop_calls)
         return step0, _attach_sql_trace(
             _trace(
                 step0,
@@ -965,7 +1234,7 @@ async def _run_loop(
     seed_was_empty = not files_text
     calcs_done: set[str] = set()
     calls = int(step0.calls) + int(prior_calls)
-    total_calls = LOOP_MAX_PROPOSAL_STEPS + 1  # proposals + the answer step
+    total_calls = LOOP_MAX_PROPOSAL_STEPS + 1 + (1 if recap_on else 0)  # proposals + answer
     # ticket 384 (one-shot retries, still within the 4-call budget): a single
     # no-progress tool step no longer ends the loop - the model gets one nudge
     # and one more call (two CONSECUTIVE no-progress steps still stop); an
@@ -1032,18 +1301,25 @@ async def _run_loop(
             sql_author_on=active_author,
             docweb=docweb_on and needs_web,
             export=export_active,
+            recap=recap_on,
         )
         schema = loop_schema(
             sheet_sql=sheet_sql,
             sql_author_on=active_author,
             docweb=docweb_on and needs_web,
             export=export_active,
+            recap=recap_on,
+        )
+        step_content = (
+            recap_mod.render_into(transcript, recap)
+            if recap_on and recap is not None
+            else transcript
         )
         try:
             raw = await asyncio.wait_for(
                 request(
                     sys_prompt,
-                    transcript,
+                    step_content,
                     schema,
                     thinking=READER_THINKING_CALC,
                     max_output_tokens=READER_MAX_OUTPUT_TOKENS_CALC,
@@ -1064,7 +1340,7 @@ async def _run_loop(
             # a malformed model reply counts as a no-progress step: it adds no
             # new file or segment
             return _stop("no_new_segment", call_no)
-        tool = parse_loop_reply(reply, sheet_sql=sheet_sql, export=export_active)
+        tool = parse_loop_reply(reply, sheet_sql=sheet_sql, export=export_active, recap=recap_on)
         if tool is None:
             # the final answer (a stray unrecognised "tool" field reads as a
             # final answer where the required fields are missing: a miss)
@@ -1085,6 +1361,44 @@ async def _run_loop(
                     continue
                 return _stop("unverified_answer", call_no)
             reply_status = reply.get("status")
+            # ticket 420 (DOC_HARD_RECAP): check the RECAP before the final answer.
+            if recap_on and recap is not None:
+                answer_text = str(reply.get("answer") or "")
+                answer_numbers = recap_mod.numbers_in(recap_mod.strip_citations(answer_text))
+                cited = recap_mod.cited_calls(answer_text)
+                claims: Any = reply.get("recap")
+                if not model_wrote_recap:
+                    calls = [
+                        n
+                        for n in (cited or [e.call_no for e in evidence])
+                        if 1 <= n <= len(evidence)
+                    ]
+                    claims = {"met": [{"id": c.id, "calls": calls} for c in recap.contracts]}
+                recap_mod.apply_answer_claims(recap, claims, cited, answer_numbers)
+                if reply_status == "none":
+                    if not recap_mod.can_abstain(recap):
+                        abstain_refused += 1
+                        if call_no < total_calls:
+                            transcript += (
+                                "\n\nYou may not abstain yet: every contract must be met or "
+                                "blocked after a tool attempt. Work the open contract(s) with "
+                                "a tool call, or mark each blocked with a reason and the calls "
+                                "you tried.\n"
+                            )
+                            continue
+                        return _recap_partial("step_budget", call_no)
+                    return _recap_partial("recap_abstain", call_no)
+                failures = recap_mod.answer_failures(recap, answer_text, question)
+                if failures:
+                    rejected_answers += 1
+                    if call_no < total_calls:
+                        transcript += (
+                            "\n\nRECAP check failed: "
+                            + "; ".join(failures)
+                            + ". Fix the answer and try again.\n"
+                        )
+                        continue
+                    return _recap_partial("step_budget", call_no)
             if (
                 export_calls > 0
                 and reply_status in (None, "answer")
@@ -1131,6 +1445,8 @@ async def _run_loop(
                 trace=norm_trace if norm_on else None,
             )
             if result.status == "accepted":
+                if recap_on and recap is not None:
+                    result = _apply_recap_suffix(result)
                 if docweb_on and needs_web:
                     web_q = str(reply.get("web_question") or "").strip() or question
                     if web is not None:
@@ -1186,6 +1502,14 @@ async def _run_loop(
             # never a silent extra call
             return _stop("step_budget", call_no)
         name = tool["name"]
+        if name == "recap":
+            # ticket 420: the model's ONE structured plan (replaces the fallback)
+            recap = recap_mod.parse_recap_args(tool["args"], question)
+            recap.evidence = evidence
+            model_wrote_recap = True
+            no_progress_streak = 0
+            transcript += _tool_block("recap", "recap recorded")
+            continue
         if name == "search_files":
             query = str(tool["args"].get("query") or "").strip()
             try:
@@ -1211,6 +1535,8 @@ async def _run_loop(
             files_seen.update(new_files)
             lines = [f"{f}: {_card_line(f, card)}" for f in found]
             transcript += _tool_block("search_files", "\n".join(lines))
+            if recap_on:
+                _record_evidence("search_files", "\n".join(lines))
         elif name == "read_segments":
             file_ = str(tool["args"].get("file") or "").strip()
             query = str(tool["args"].get("query") or "").strip()
@@ -1268,6 +1594,8 @@ async def _run_loop(
                     progress, "file" if seed_was_empty else "second_file", {"file": f}
                 )
             transcript += _tool_block("read_segments", doc_text(new_segs))
+            if recap_on:
+                _record_evidence("read_segments", doc_text(new_segs))
         elif name == "sql":
             if not sheet_sql or sql is None:
                 if no_progress_streak >= 1:
@@ -1350,6 +1678,8 @@ async def _run_loop(
                     f"{files_text[rk]}\n\n{result_text}" if rk in files_text else result_text
                 )
             transcript += _tool_block("sql", result_text)
+            if recap_on:
+                _record_evidence("sql", result_text)
         elif name == "export":
             if not export_active or export_fn is None:
                 if no_progress_streak >= 1:
@@ -1423,6 +1753,8 @@ async def _run_loop(
                     f"{files_text[rk]}\n\n{result_text}" if rk in files_text else result_text
                 )
             transcript += _tool_block("export", result_text)
+            if recap_on:
+                _record_evidence("export", result_text)
         else:  # calc
             expr = str(tool["args"].get("expr") or "").strip()
             if not expr or expr in calcs_done:
@@ -1447,6 +1779,8 @@ async def _run_loop(
             else:
                 result_text = trim_float(value)
             transcript += _tool_block("calc", result_text)
+            if recap_on:
+                _record_evidence("calc", result_text)
     # unreachable: every iteration returns
     return _stop("step_budget", total_calls)
 

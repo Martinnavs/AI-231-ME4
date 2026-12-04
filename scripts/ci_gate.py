@@ -2924,6 +2924,7 @@ def _make_default_ask_fn(
     doc_sql_dedup: bool | None = None,
     doc_export: bool = False,
     outbox_dir: Path | None = None,
+    doc_hard_recap: bool = False,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
     """Build real-lane or transport-backed ask_fn(row) -> result dict.
 
@@ -3133,6 +3134,8 @@ def _make_default_ask_fn(
                     cascade_kwargs["export"] = loop_export
                     if sheets_db_path is not None:
                         cascade_kwargs["sheets_db"] = sheets_db_path
+                if doc_hard_recap:
+                    cascade_kwargs["hard_recap"] = True
 
                 res, loop_trace = await _doc_loop.cascade(
                     question,
@@ -3203,6 +3206,8 @@ def _make_default_ask_fn(
         }
         if doc_export:
             row_out["export_files"] = list((loop_trace or {}).get("export_files") or ())
+        if doc_hard_recap:
+            row_out["recap"] = (loop_trace or {}).get("recap")
         return row_out
 
     guard["_index"] = index
@@ -3342,6 +3347,12 @@ def run_questions_stage(
     doc_conflict = _flag_on(flags, "DOC_CONFLICT")
     doc_sql_dedup = _flag_on(flags, "DOC_LOOP_SQL_DEDUP")
     doc_export = _flag_on(flags, "DOC_EXPORT")
+    # ticket 420: the hard-mode RECAP needs BOTH the flag and the gate's hard-mode
+    # env (large budget); either alone leaves the row keys unchanged.
+    hard_mode_gate = os.environ.get("CI_GATE_HARD_MODE", "").strip().lower() in frozenset(
+        {"1", "true", "on", "yes"}
+    )
+    doc_hard_recap = _flag_on(flags, "DOC_HARD_RECAP") and hard_mode_gate
     index_to_close: Any = None
     if ask_fn is None:
         if os.environ.get("CI_GATE_FAKE_ASK", "").strip():
@@ -3406,6 +3417,7 @@ def run_questions_stage(
                 doc_sql_dedup=doc_sql_dedup,
                 doc_export=doc_export,
                 outbox_dir=(out_dir / "outbox") if doc_export else None,
+                doc_hard_recap=doc_hard_recap,
             )
             index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:
@@ -3556,6 +3568,8 @@ def run_questions_stage(
                     rec["export_files"] = [
                         str(f) for f in (res.get("export_files") or ()) if str(f).strip()
                     ]
+                if doc_hard_recap:
+                    rec["recap"] = res.get("recap")
                 scored_rows.append(rec)
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 fh.flush()
