@@ -25,7 +25,14 @@ SUPPORTED_DIRECT_KINDS = frozenset(
 )
 ZIP_PREFLIGHT_KINDS = frozenset({"pptx", "xlsx", "epub"})
 _ALLOWED_ENGINES = frozenset({"markitdown", "direct"})
-_ALLOWED_CHILD_ENV_VARS = ("PATH", "HOME", "LANG", "LC_ALL", "VOICE_AGENT_RAG_TABLE_HEADERS")
+_ALLOWED_CHILD_ENV_VARS = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "VOICE_AGENT_RAG_TABLE_HEADERS",
+    "VOICE_AGENT_RAG_PDF_DIAGRAM",
+)
 _ALLOWED_STATUSES = frozenset({"ok", "unsupported", "unreadable", "empty", "too_large"})
 _RESULT_FIELDS = frozenset({"text", "status", "error", "converter", "raw_text", "fallback"})
 _MAX_CHILD_STDOUT_BYTES = 32 * 1024 * 1024
@@ -164,21 +171,59 @@ def _finalize_markdown(
     )
 
 
+def _attach_pdf_diagrams(
+    pages: Sequence[str],
+    raw_bytes: bytes,
+    converter: str,
+) -> tuple[list[str], str]:
+    """Append per-page diagram text when enabled and pypdfium2 finds diagrams."""
+    page_list = list(pages)
+    try:
+        from voice_agent.rag import pdf_diagram
+
+        if not pdf_diagram.enabled():
+            return page_list, converter
+        diagrams = pdf_diagram.extract_diagram(raw_bytes)
+    except Exception:
+        return page_list, converter
+
+    added = False
+    for diag in diagrams:
+        try:
+            diag_text = diag.to_text()
+        except Exception:
+            continue
+        if diag_text and 1 <= diag.page <= len(page_list):
+            existing = page_list[diag.page - 1]
+            page_list[diag.page - 1] = f"{existing}\n\n{diag_text}" if existing else diag_text
+            added = True
+
+    if added:
+        return page_list, f"{converter}+diag"
+    return page_list, converter
+
+
 def _finalize_pdf_pages(
     pages: Sequence[str],
     *,
     converter: str,
     raw_text: str,
     fallback: str | None = None,
+    raw_bytes: bytes | None = None,
 ) -> ConvertResult:
     """Post-process per-page PDF text and enforce non-empty and character-cap checks."""
-    processed = canonical.postprocess_pdf_pages(pages)
+    final_pages: Sequence[str] = pages
+    final_converter = converter
+    if raw_bytes is not None:
+        final_pages, final_converter = _attach_pdf_diagrams(pages, raw_bytes, converter)
+
+    processed = canonical.postprocess_pdf_pages(final_pages)
     if not processed.text.strip():
         return ConvertResult(
             text="",
             status="empty",
             error="pdf contains no text",
-            converter=converter,
+            converter=final_converter,
             fallback=fallback,
         )
 
@@ -187,7 +232,7 @@ def _finalize_pdf_pages(
             text="",
             status="too_large",
             error=f"pdf output exceeds {canonical.MAX_CANONICAL_CHARS} characters",
-            converter=converter,
+            converter=final_converter,
             fallback=fallback,
         )
 
@@ -195,7 +240,7 @@ def _finalize_pdf_pages(
         text=processed.text,
         status="ok",
         error=None,
-        converter=converter,
+        converter=final_converter,
         raw_text=raw_text,
         fallback=fallback,
     )
@@ -256,6 +301,7 @@ def convert_pdf(raw_bytes: bytes, mode: str = "markitdown") -> ConvertResult:
             pypdf_page_list,
             converter=pypdf_converter,
             raw_text=pypdf_raw_text,
+            raw_bytes=raw_bytes,
         )
 
     imported = _import_markitdown_converter("pdf")
@@ -271,6 +317,7 @@ def convert_pdf(raw_bytes: bytes, mode: str = "markitdown") -> ConvertResult:
             converter=pypdf_converter,
             raw_text=pypdf_raw_text,
             fallback="legacy",
+            raw_bytes=raw_bytes,
         )
 
     md_pages = _split_pdf_pages(raw_text, page_count)
@@ -280,12 +327,14 @@ def convert_pdf(raw_bytes: bytes, mode: str = "markitdown") -> ConvertResult:
             converter=pypdf_converter,
             raw_text=pypdf_raw_text,
             fallback="pypdf-pages",
+            raw_bytes=raw_bytes,
         )
 
     return _finalize_pdf_pages(
         md_pages,
         converter=converter_label,
         raw_text=raw_text,
+        raw_bytes=raw_bytes,
     )
 
 
