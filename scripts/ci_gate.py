@@ -2922,6 +2922,8 @@ def _make_default_ask_fn(
     doc_analyze_v2: bool = False,
     doc_conflict: bool = False,
     doc_sql_dedup: bool | None = None,
+    doc_export: bool = False,
+    outbox_dir: Path | None = None,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
     """Build real-lane or transport-backed ask_fn(row) -> result dict.
 
@@ -3021,8 +3023,12 @@ def _make_default_ask_fn(
     from voice_pipeline.doc_reader import read_documents
     from voice_pipeline.intent_parser import use_multifile
 
+    sheets_cand = db_path.with_name(f"{db_path.name}.sheets.db")
+    sheets_db_path = sheets_cand if sheets_cand.is_file() else None
+
     loop_search: Callable[[str], Awaitable[Sequence[str]]] | None = None
     loop_read: Callable[[str, str], Awaitable[Sequence[Mapping[str, Any]]]] | None = None
+    loop_export: Any = None
     if doc_loop and lane == "wholedoc":
         # ticket 366: the loop tools over the EXISTING index (the same wiring
         # the bench uses; no new retrieval engine). Default off: both None and
@@ -3030,6 +3036,10 @@ def _make_default_ask_fn(
         from voice_pipeline import doc_loop as _doc_loop
 
         loop_search, loop_read = _doc_loop.make_index_tools(index, file_names)
+        if doc_export and sheets_db_path is not None and outbox_dir is not None:
+            from voice_pipeline import outbox as _outbox
+
+            loop_export = _doc_loop.make_export_tool(sheets_db_path, _outbox.Outbox(outbox_dir))
 
     async def _single_context(q: str) -> list[dict[str, Any]]:
         if lane == "wholedoc":
@@ -3057,8 +3067,6 @@ def _make_default_ask_fn(
         context_fn = _single_context
 
     now_dt = datetime.strptime(today, "%Y-%m-%d")
-    sheets_cand = db_path.with_name(f"{db_path.name}.sheets.db")
-    sheets_db_path = sheets_cand if sheets_cand.is_file() else None
 
     async def ask_fn(row: Mapping[str, Any]) -> dict[str, Any]:
         current_row["id"] = row.get("id")
@@ -3119,6 +3127,13 @@ def _make_default_ask_fn(
                 assert loop_search is not None and loop_read is not None
                 from voice_pipeline import doc_loop as _doc_loop
 
+                cascade_kwargs: dict[str, Any] = {}
+                if doc_export:
+                    cascade_kwargs["doc_export"] = True
+                    cascade_kwargs["export"] = loop_export
+                    if sheets_db_path is not None:
+                        cascade_kwargs["sheets_db"] = sheets_db_path
+
                 res, loop_trace = await _doc_loop.cascade(
                     question,
                     res,
@@ -3135,6 +3150,7 @@ def _make_default_ask_fn(
                     # effective because the caller gates on doc_loop)
                     bridge_hop=doc_bridge,
                     sql_dedup=doc_sql_dedup,
+                    **cascade_kwargs,
                 )
             if run_v2_after_loop and getattr(res, "status", "error") in (
                 "none",
@@ -3169,7 +3185,7 @@ def _make_default_ask_fn(
         if guard["refused"]:
             guard["refused"] = False
             raise CapRefusedError(f"spend cap refused row {row['id']!r} (no model call made)")
-        return {
+        row_out: dict[str, Any] = {
             "status": getattr(res, "status", "error"),
             "spoken": getattr(res, "spoken", ""),
             "file": getattr(res, "file", None),
@@ -3185,6 +3201,9 @@ def _make_default_ask_fn(
             "faithfulness_dropped": list(getattr(res, "faithfulness_dropped", ()) or ()),
             "conflict_notes": list(getattr(res, "conflict_notes", ()) or ()),
         }
+        if doc_export:
+            row_out["export_files"] = list((loop_trace or {}).get("export_files") or ())
+        return row_out
 
     guard["_index"] = index
     return ask_fn, guard
@@ -3322,6 +3341,7 @@ def run_questions_stage(
     doc_analyze_v2 = _flag_on(flags, "DOC_ANALYZE_V2")
     doc_conflict = _flag_on(flags, "DOC_CONFLICT")
     doc_sql_dedup = _flag_on(flags, "DOC_LOOP_SQL_DEDUP")
+    doc_export = _flag_on(flags, "DOC_EXPORT")
     index_to_close: Any = None
     if ask_fn is None:
         if os.environ.get("CI_GATE_FAKE_ASK", "").strip():
@@ -3384,6 +3404,8 @@ def run_questions_stage(
                 doc_analyze_v2=doc_analyze_v2,
                 doc_conflict=doc_conflict,
                 doc_sql_dedup=doc_sql_dedup,
+                doc_export=doc_export,
+                outbox_dir=(out_dir / "outbox") if doc_export else None,
             )
             index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:
@@ -3503,7 +3525,7 @@ def run_questions_stage(
                         "reason": sec_scored.get("reason"),
                     }
 
-                rec = {
+                rec: dict[str, Any] = {
                     "id": row["id"],
                     "tier": row["tier"],
                     "stratum": row["stratum"],
@@ -3530,6 +3552,10 @@ def run_questions_stage(
                     "conflict_notes": conflict_notes,
                     "rubric_sections": rubric_sections,
                 }
+                if doc_export:
+                    rec["export_files"] = [
+                        str(f) for f in (res.get("export_files") or ()) if str(f).strip()
+                    ]
                 scored_rows.append(rec)
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 fh.flush()

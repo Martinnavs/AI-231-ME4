@@ -9,8 +9,11 @@ Markdown and self-contained HTML files and serves them on a tiny local page.
 from __future__ import annotations
 
 import contextlib
+import csv
 import html
+import io
 import logging
+import math
 import os
 import re
 import socket
@@ -35,7 +38,7 @@ DEFAULT_PORT = 8765
 POINTER_LINE = "The full answer is on the page at the top of the list."
 
 _TRUTHY = frozenset({"1", "true", "on", "yes"})
-_ITEM_FILE_RE = re.compile(r"^(\d{8}-\d{6})-([a-z0-9-]+)\.(md|html)$")
+_ITEM_FILE_RE = re.compile(r"^(\d{8}-\d{6})-([a-z0-9-]+)\.(md|csv|html)$")
 _TABLE_SEP_RE = re.compile(r"\|[\s:-]*-{3,}[\s:-]*\|")
 _LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
 _NUM_TOKEN = r"[+-]?[$€£₱]?\d+(?:,\d{3})*(?:\.\d+)?%?"
@@ -100,14 +103,23 @@ a.btn:hover { background: #eaeef2; }
 .sources { font-size: 0.9rem; color: #57606a; }
 """
 
+_TABLE_CSS = """\
+.table-wrap { overflow-x: auto; margin-top: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { border: 1px solid #d0d7de; padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: #f6f8fa; font-weight: 600; }
+tr:nth-child(even) td { background: #fafbfc; }
+"""
+
 
 @dataclass(frozen=True)
 class OutboxItem:
-    """Published outbox entry paths returned by :meth:`Outbox.publish`."""
+    """Published outbox entry paths returned by :meth:`Outbox.publish` and ``publish_table``."""
 
     name: str
-    md_path: Path
+    md_path: Path | None
     html_path: Path
+    csv_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -117,6 +129,7 @@ class _OutboxEntry:
     question: str
     seq: int
     mtime_ns: int
+    data_ext: str = "md"
 
 
 def outbox_enabled() -> bool:
@@ -334,14 +347,16 @@ def _format_index_html(entries: Sequence[_OutboxEntry]) -> str:
         rows: list[str] = []
         for entry in entries:
             html_name = f"{entry.name}.html"
-            md_name = f"{entry.name}.md"
+            data_name = f"{entry.name}.{entry.data_ext}"
+            data_label = "CSV" if entry.data_ext == "csv" else "Markdown"
             rows.append(
                 '<li class="item">'
                 f'<div class="meta">{_esc(entry.timestamp)}</div>'
                 f'<div class="q">{_esc(entry.question)}</div>'
                 '<div class="links">'
                 f'<a class="btn" href="{_esc(html_name)}" download="{_esc(html_name)}">HTML</a>'
-                f'<a class="btn" href="{_esc(md_name)}" download="{_esc(md_name)}">Markdown</a>'
+                f'<a class="btn" href="{_esc(data_name)}" download="{_esc(data_name)}">'
+                f"{data_label}</a>"
                 "</div>"
                 "</li>"
             )
@@ -367,6 +382,85 @@ def _format_index_html(entries: Sequence[_OutboxEntry]) -> str:
     )
 
 
+def _csv_cell(val: Any) -> str:
+    """Format one cell for CSV, leaving NULLs empty and neutralising leading formula chars."""
+    if val is None:
+        return ""
+    if isinstance(val, bool):
+        return "TRUE" if val else "FALSE"
+    if isinstance(val, (int, float)):
+        if isinstance(val, float) and not math.isfinite(val):
+            return ""
+        return str(val)
+    text = str(val)
+    if text.startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
+def _html_cell(val: Any) -> str:
+    """Format and HTML-escape one table cell, leaving NULLs empty."""
+    if val is None:
+        return ""
+    if isinstance(val, float) and not math.isfinite(val):
+        return ""
+    return _esc(str(val))
+
+
+def _format_table_csv(columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> bytes:
+    """Encode a table as UTF-8 with BOM using stdlib ``csv``."""
+    buf = io.StringIO(newline="")
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow([_csv_cell(col) for col in columns])
+    for row in rows:
+        writer.writerow([_csv_cell(val) for val in row])
+    return b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8")
+
+
+def _format_table_html(
+    title: str,
+    columns: Sequence[str],
+    rows: Sequence[Sequence[Any]],
+    note: str,
+    timestamp: str,
+    csv_filename: str,
+) -> str:
+    """Render a self-contained HTML page containing the escaped ``<table>`` and CSV download."""
+    th_html = "".join(f"<th>{_html_cell(col)}</th>" for col in columns)
+    body_rows: list[str] = []
+    for row in rows:
+        td_html = "".join(f"<td>{_html_cell(val)}</td>" for val in row)
+        body_rows.append(f"<tr>{td_html}</tr>")
+    note_html = f'<p class="sources">{_esc(note)}</p>\n' if note else ""
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n'
+        "<head>\n"
+        '<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{_esc(title)}</title>\n"
+        f"<style>{_PAGE_CSS}{_TABLE_CSS}</style>\n"
+        "</head>\n"
+        "<body>\n"
+        "<main>\n"
+        '<div class="links">'
+        '<a class="btn" href="index.html">Back to list</a>'
+        f'<a class="btn" href="{_esc(csv_filename)}" download="{_esc(csv_filename)}">'
+        "Download CSV</a>"
+        "</div>\n"
+        f"<h1>{_esc(title)}</h1>\n"
+        f'<div class="meta">{_esc(timestamp)} &middot; {len(rows)} rows</div>\n'
+        f"{note_html}"
+        '<div class="table-wrap">\n'
+        f"<table><thead><tr>{th_html}</tr></thead>"
+        f"<tbody>{''.join(body_rows)}</tbody></table>\n"
+        "</div>\n"
+        "</main>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
 def _read_disk_entry(path: Path) -> _OutboxEntry:
     question = path.stem
     timestamp = path.stem[:15]
@@ -384,6 +478,30 @@ def _read_disk_entry(path: Path) -> _OutboxEntry:
         question=question,
         seq=0,
         mtime_ns=path.stat().st_mtime_ns,
+        data_ext="md",
+    )
+
+
+def _read_disk_table_entry(csv_path: Path) -> _OutboxEntry:
+    title = csv_path.stem
+    timestamp = csv_path.stem[:15]
+    html_path = csv_path.with_suffix(".html")
+    if html_path.is_file():
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            text = html_path.read_text(encoding="utf-8")
+            m_title = re.search(r"<title>(.*?)</title>", text, re.DOTALL)
+            if m_title:
+                title = html.unescape(m_title.group(1)).strip() or title
+            m_meta = re.search(r'<div class="meta">(.*?) &middot;', text)
+            if m_meta:
+                timestamp = html.unescape(m_meta.group(1)).strip() or timestamp
+    return _OutboxEntry(
+        name=csv_path.stem,
+        timestamp=timestamp,
+        question=title,
+        seq=0,
+        mtime_ns=csv_path.stat().st_mtime_ns,
+        data_ext="csv",
     )
 
 
@@ -401,12 +519,51 @@ class Outbox:
         base = f"{stamp}-{slug}"
         candidate = base
         idx = 2
-        while (self.root / f"{candidate}.md").exists() or (
-            self.root / f"{candidate}.html"
-        ).exists():
+        while (
+            (self.root / f"{candidate}.md").exists()
+            or (self.root / f"{candidate}.csv").exists()
+            or (self.root / f"{candidate}.html").exists()
+        ):
             candidate = f"{base}-{idx}"
             idx += 1
         return candidate
+
+    def _refresh_index_locked(self) -> None:
+        disk_entries: dict[str, _OutboxEntry] = {}
+        for path in self.root.iterdir():
+            if not path.is_file():
+                continue
+            match = _ITEM_FILE_RE.match(path.name)
+            if match is None:
+                continue
+            ext = match.group(3)
+            stem = f"{match.group(1)}-{match.group(2)}"
+            if ext == "md":
+                disk_entries[stem] = self._entries.get(stem) or _read_disk_entry(path)
+            elif ext == "csv":
+                disk_entries[stem] = self._entries.get(stem) or _read_disk_table_entry(path)
+
+        ordered = sorted(
+            disk_entries.values(),
+            key=lambda item: (item.seq, item.mtime_ns, item.name),
+            reverse=True,
+        )
+        keep = ordered[: self.max_items]
+        keep_names = {item.name for item in keep}
+        self._entries = {k: v for k, v in disk_entries.items() if k in keep_names}
+
+        for path in self.root.iterdir():
+            if not path.is_file():
+                continue
+            match = _ITEM_FILE_RE.match(path.name)
+            if match is None:
+                continue
+            stem = f"{match.group(1)}-{match.group(2)}"
+            if stem not in keep_names:
+                _safe_child(self.root, path).unlink(missing_ok=True)
+
+        index_path = _safe_child(self.root, self.root / "index.html")
+        index_path.write_text(_format_index_html(keep), encoding="utf-8")
 
     def publish(
         self,
@@ -462,41 +619,58 @@ class Outbox:
                 question=clean_question,
                 seq=self._seq,
                 mtime_ns=md_path.stat().st_mtime_ns,
+                data_ext="md",
             )
-
-            disk_entries: dict[str, _OutboxEntry] = {}
-            for path in self.root.iterdir():
-                if not path.is_file():
-                    continue
-                match = _ITEM_FILE_RE.match(path.name)
-                if match is None or match.group(3) != "md":
-                    continue
-                stem = f"{match.group(1)}-{match.group(2)}"
-                disk_entries[stem] = self._entries.get(stem) or _read_disk_entry(path)
-
-            ordered = sorted(
-                disk_entries.values(),
-                key=lambda item: (item.seq, item.mtime_ns, item.name),
-                reverse=True,
-            )
-            keep = ordered[: self.max_items]
-            keep_names = {item.name for item in keep}
-            self._entries = {k: v for k, v in disk_entries.items() if k in keep_names}
-
-            for path in self.root.iterdir():
-                if not path.is_file():
-                    continue
-                match = _ITEM_FILE_RE.match(path.name)
-                if match is None:
-                    continue
-                stem = f"{match.group(1)}-{match.group(2)}"
-                if stem not in keep_names:
-                    _safe_child(self.root, path).unlink(missing_ok=True)
-
-            index_path = _safe_child(self.root, self.root / "index.html")
-            index_path.write_text(_format_index_html(keep), encoding="utf-8")
+            self._refresh_index_locked()
 
         return OutboxItem(name=name, md_path=md_path, html_path=html_path)
+
+    def publish_table(
+        self,
+        title: str,
+        columns: Sequence[str],
+        rows: Sequence[Sequence[Any]],
+        note: str = "",
+    ) -> OutboxItem:
+        """Write ``.csv`` (UTF-8 BOM) and ``.html`` table files and refresh ``index.html``."""
+        clean_title = " ".join((title or "").split()) or "Table"
+        clean_note = (note or "").strip()
+        clean_cols = [str(c) if c is not None else "" for c in columns]
+
+        with self._lock:
+            self.root.mkdir(parents=True, exist_ok=True)
+            now = datetime.now().astimezone()
+            stamp = now.strftime("%Y%m%d-%H%M%S")
+            timestamp = now.strftime("%Y-%m-%d %H:%M:%S %Z").strip()
+            name = self._next_stem(stamp, _slugify(clean_title))
+
+            csv_path = _safe_child(self.root, self.root / f"{name}.csv")
+            html_path = _safe_child(self.root, self.root / f"{name}.html")
+
+            csv_bytes = _format_table_csv(clean_cols, rows)
+            html_text = _format_table_html(
+                clean_title,
+                clean_cols,
+                rows,
+                clean_note,
+                timestamp,
+                csv_path.name,
+            )
+            csv_path.write_bytes(csv_bytes)
+            html_path.write_text(html_text, encoding="utf-8")
+
+            self._seq += 1
+            self._entries[name] = _OutboxEntry(
+                name=name,
+                timestamp=timestamp,
+                question=clean_title,
+                seq=self._seq,
+                mtime_ns=csv_path.stat().st_mtime_ns,
+                data_ext="csv",
+            )
+            self._refresh_index_locked()
+
+        return OutboxItem(name=name, md_path=None, html_path=html_path, csv_path=csv_path)
 
 
 def _is_unsafe_path(raw_target: str) -> bool:
@@ -514,6 +688,7 @@ class _OutboxHandler(SimpleHTTPRequestHandler):
     outbox_root: Path = Path(".")
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
+        ".csv": "text/csv; charset=utf-8",
         ".html": "text/html; charset=utf-8",
         ".md": "text/markdown; charset=utf-8",
     }

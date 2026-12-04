@@ -963,6 +963,7 @@ class AgentServer:
             doc_request = self.doc_json_request  # narrowed for the closures below
             doc_web = _web
             budget_s = DOCS_READER_BUDGET_S
+        exported_files: list[str] = []
         if DOC_LANE == "wholedoc":
             # ticket 280 (wholedoc T3): the whole-file single-call reader. Its context is
             # the doc_context MCP tool (DbIndex.doc_context: whole files with page markers,
@@ -1058,6 +1059,7 @@ class AgentServer:
 
             _loop_sql: Callable[[str], Awaitable[str]] | None = None
             _sheet_cards: list[dict[str, Any]] | None = None
+            _loop_export: Any = None
             # tickets 414a-d: the side DB also feeds the V2 analysis and the conflict check
             # inside read_documents (production used to pass none, so they never ran in voice)
             _sheets_db_kw: dict[str, Any] = {}
@@ -1067,6 +1069,14 @@ class AgentServer:
                     _sheets_db_kw["sheets_db"] = _sheets_path
                     if doc_loop.doc_sheet_sql_enabled():
                         _loop_sql, _sheet_cards = doc_loop.make_sql_tool(_sheets_path)
+                    if (
+                        doc_loop.doc_export_enabled()
+                        and outbox.outbox_enabled()
+                        and not self._outbox_disabled
+                    ):
+                        if self.outbox is None:
+                            self.outbox = outbox.Outbox(outbox.resolve_outbox_dir(self.docs_db))
+                        _loop_export = doc_loop.make_export_tool(_sheets_path, self.outbox)
 
             progress_hook: Callable[[str, dict[str, Any]], None] | None = None
             work_started = time.monotonic()
@@ -1095,7 +1105,9 @@ class AgentServer:
                 # stop conditions and verified-quote guards live in doc_loop)
                 if doc_loop_enabled():
                     cascade_extra: dict[str, Any] = {"web": doc_web} if use_hard else {}
-                    res, _ = await doc_loop.cascade(
+                    if _loop_export is not None:
+                        cascade_extra["export"] = _loop_export
+                    res, _loop_trace = await doc_loop.cascade(
                         said,
                         res,
                         context=_doc_ctx,
@@ -1112,6 +1124,7 @@ class AgentServer:
                         sheet_cards=_sheet_cards,
                         **cascade_extra,
                     )
+                    exported_files.extend(str(f) for f in (_loop_trace.get("export_files") or ()))
                 return res
 
             if DOC_NARRATION and on_say is not None:
@@ -1151,7 +1164,8 @@ class AgentServer:
             )
         if outbox.outbox_enabled() and not self._outbox_disabled and result.status == "accepted":
             spoken_orig = result.spoken or ""
-            if outbox.needs_outbox(
+            published = bool(exported_files)
+            if not published and outbox.needs_outbox(
                 spoken_orig, result.analysis_sections, outbox.outbox_max_words()
             ):
                 if self.outbox is None:
@@ -1168,21 +1182,24 @@ class AgentServer:
                 except Exception as exc:
                     _logger.warning("outbox publish failed; keeping original spoken: %s", exc)
                 else:
-                    new_spoken = (
-                        f"{headline} {outbox.POINTER_LINE}" if headline else outbox.POINTER_LINE
-                    )
-                    result = replace(result, spoken=new_spoken)
-                    if self.outbox_notice:
-                        notice_text = self.outbox_notice
-                        self.outbox_notice = None
-                        with contextlib.suppress(Exception):
-                            await agent_tools.emit_event(
-                                {
-                                    "event": "outbox",
-                                    "url": self.outbox_url or "",
-                                    "text": notice_text,
-                                }
-                            )
+                    published = True
+            if published:
+                headline = outbox.speakable_headline(spoken_orig)
+                new_spoken = (
+                    f"{headline} {outbox.POINTER_LINE}" if headline else outbox.POINTER_LINE
+                )
+                result = replace(result, spoken=new_spoken)
+                if self.outbox_notice:
+                    notice_text = self.outbox_notice
+                    self.outbox_notice = None
+                    with contextlib.suppress(Exception):
+                        await agent_tools.emit_event(
+                            {
+                                "event": "outbox",
+                                "url": self.outbox_url or "",
+                                "text": notice_text,
+                            }
+                        )
         self._doc_cache[key] = result
         self._sources[session] = list(dict.fromkeys(result.sources))
         return result

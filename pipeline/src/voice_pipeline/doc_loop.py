@@ -122,13 +122,20 @@ LOOP_TOOL_NAMES: tuple[str, ...] = ("search_files", "read_segments", "calc")
 LOOP_TOOL_NAMES_SQL: tuple[str, ...] = (*LOOP_TOOL_NAMES, "sql")
 
 DOC_SHEET_SQL_ENV = "DOC_SHEET_SQL"
+DOC_EXPORT_ENV = "DOC_EXPORT"
 _FLAG_ON = frozenset({"1", "true", "on", "yes"})
 SQL_DEFAULT_MAX_ROWS = 50
 #: ticket 406 (DOC_AGG_ROUTE): the row cap for pure aggregate SELECTs (the
 #: 50-row cap bounds row-detail reads, not aggregate results).
 SQL_AGGREGATE_MAX_ROWS = 500
+EXPORT_DEFAULT_MAX_ROWS = 2000
 SQL_DEFAULT_TIMEOUT_S = 2.0
 _SQL_PROGRESS_INTERVAL = 10_000
+
+
+def doc_export_enabled() -> bool:
+    """Return True when ``DOC_EXPORT`` is explicitly enabled (default OFF)."""
+    return os.environ.get(DOC_EXPORT_ENV, "").strip().lower() in _FLAG_ON
 
 
 def doc_sheet_dates_enabled() -> bool:
@@ -157,6 +164,19 @@ _SHEET_AGG_CUE_RE = re.compile(
     r"highest|lowest|most|least|list|which|compare|stock|units|sold|sku|price|"
     r"value|inventory|sales|sheet|reorder|expired|status)\b",
     re.IGNORECASE,
+)
+_EXPORT_CUE_RE = re.compile(
+    r"\b(?:export|csv|table|spreadsheet|fill\s+out|filled[-\s]in|completed\s+sheet|hand\s+me)\b",
+    re.IGNORECASE,
+)
+
+_EXPORT_TOOL_LINE = (
+    '- {"tool": {"name": "export", "args": {"query": "<single read-only SQLite SELECT ...>", '
+    '"title": "<short name>", "note": "<optional one line>"}}} '
+    "To hand the user a table or a filled-in sheet use `export` with the SELECT that "
+    "produces every row and column; columns that are physical inputs nobody can know from "
+    "the files stay NULL; never type a table into the answer; say how many rows you exported, "
+    "which columns are empty and why, and that the page has the file.\n"
 )
 
 _SQL_TOOL_DIRECT_LINE = (
@@ -311,10 +331,11 @@ def doc_sheet_sql_enabled() -> bool:
     return os.environ.get(DOC_SHEET_SQL_ENV, "").strip().lower() in _FLAG_ON
 
 
-def loop_tool_names(*, sheet_sql: bool | None = None) -> tuple[str, ...]:
-    """Return the active loop tool name tuple for the ``DOC_SHEET_SQL`` setting."""
+def loop_tool_names(*, sheet_sql: bool | None = None, export: bool = False) -> tuple[str, ...]:
+    """Return the active loop tool name tuple for the active flags/closures."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
-    return LOOP_TOOL_NAMES_SQL if on else LOOP_TOOL_NAMES
+    base = LOOP_TOOL_NAMES_SQL if on else LOOP_TOOL_NAMES
+    return (*base, "export") if export else base
 
 
 def loop_system(
@@ -322,6 +343,7 @@ def loop_system(
     sheet_sql: bool | None = None,
     sql_author_on: bool | None = None,
     docweb: bool = False,
+    export: bool = False,
 ) -> str:
     """Return the loop system prompt (byte-identical to ``LOOP_SYSTEM`` when flag off)."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
@@ -333,6 +355,9 @@ def loop_system(
         tool_line = _SQL_TOOL_AUTHOR_LINE if author_on else _SQL_TOOL_DIRECT_LINE
         marker = "The document above did not hold the answer,"
         prompt = prompt.replace(marker, f"{tool_line}{_SQL_RULES_LINE}{marker}", 1)
+    if export:
+        marker = "The document above did not hold the answer,"
+        prompt = prompt.replace(marker, f"{_EXPORT_TOOL_LINE}{marker}", 1)
     if docweb:
         prompt = prompt.replace(
             '(there is no "web": these are the user\'s own files)',
@@ -350,17 +375,18 @@ def loop_schema(
     sheet_sql: bool | None = None,
     sql_author_on: bool | None = None,
     docweb: bool = False,
+    export: bool = False,
 ) -> dict[str, Any]:
     """Return the loop JSON schema (identical to ``LOOP_SCHEMA`` when flag off)."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
-    if not on and not docweb:
+    if not on and not docweb and not export:
         return LOOP_SCHEMA
     arg_props: dict[str, Any] = {
         "query": {"type": "string"},
         "file": {"type": "string"},
         "expr": {"type": "string"},
     }
-    tool_names = list(LOOP_TOOL_NAMES_SQL if on else LOOP_TOOL_NAMES)
+    tool_names = list(loop_tool_names(sheet_sql=on, export=export))
     if on:
         author_on = (
             sql_author.sql_author_enabled() if sql_author_on is None else bool(sql_author_on)
@@ -368,6 +394,9 @@ def loop_schema(
         if author_on:
             arg_props["question"] = {"type": "string"}
             arg_props["tables"] = {"type": "string"}
+    if export:
+        arg_props["title"] = {"type": "string"}
+        arg_props["note"] = {"type": "string"}
     extra_props: dict[str, Any] = {}
     status_enum = ["answer", "none", "tool"]
     if docweb:
@@ -395,11 +424,13 @@ def loop_schema(
     }
 
 
-def parse_loop_reply(obj: Any, *, sheet_sql: bool | None = None) -> dict[str, Any] | None:
+def parse_loop_reply(
+    obj: Any, *, sheet_sql: bool | None = None, export: bool = False
+) -> dict[str, Any] | None:
     """The model's loop tool call from a reply object (the loop's tool names only).
     See :func:`voice_pipeline.doc_reader.parse_tool_reply`."""
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
-    names = loop_tool_names(sheet_sql=on)
+    names = loop_tool_names(sheet_sql=on, export=export)
     normalized = obj
     if (
         on
@@ -417,7 +448,7 @@ def parse_loop_reply(obj: Any, *, sheet_sql: bool | None = None) -> dict[str, An
     parsed = parse_tool_reply(normalized, names)
     if (
         parsed is not None
-        and parsed["name"] == "sql"
+        and parsed["name"] in ("sql", "export")
         and isinstance(parsed.get("args"), dict)
         and not parsed["args"].get("query")
         and parsed["args"].get("expr")
@@ -457,6 +488,7 @@ def loop_eligible(
     has_sheets: bool = False,
     docweb: bool | None = None,
     has_local_half: bool = False,
+    export: bool = False,
 ) -> bool:
     """The parser gate: the rules-only intent parser's kind is loop-eligible.
     ``DOC_LOOP_FORCE`` (test-only) bypasses THIS gate only - never step 0."""
@@ -464,6 +496,8 @@ def loop_eligible(
         return True
     kinds = loop_eligible_kinds(docweb=docweb, has_local_half=has_local_half)
     if parse_intent(question, list(file_names))["kind"] in kinds:
+        return True
+    if export and has_sheets and _EXPORT_CUE_RE.search(question or "") is not None:
         return True
     on = doc_sheet_sql_enabled() if sheet_sql is None else bool(sheet_sql)
     return on and has_sheets and _SHEET_AGG_CUE_RE.search(question or "") is not None
@@ -589,6 +623,8 @@ async def cascade(
     docweb: bool | None = None,
     web: Callable[[str], Awaitable[str | None]] | None = None,
     sql_dedup: bool | None = None,
+    export: Callable[..., Awaitable[Any]] | None = None,
+    doc_export: bool | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     """The CASCADE entry (ticket 366). The caller runs step 0 - the unchanged
     single pass (``read_documents`` with its own gate) - first, and hands the
@@ -647,20 +683,27 @@ async def cascade(
     dates_on = doc_sheet_dates_enabled() if sheet_dates is None else bool(sheet_dates)
     agg_route_on = doc_agg_route_enabled() if agg_route is None else bool(agg_route)
     sql_dedup_on = doc_loop_sql_dedup_enabled() if sql_dedup is None else bool(sql_dedup)
+    export_flag = doc_export_enabled() if doc_export is None else bool(doc_export)
+    export_active = export_flag and (export is not None)
     resolved_sql = sql
     resolved_cards: list[dict[str, Any]] = [dict(c) for c in (sheet_cards or ())]
+    db_candidate = sheets_db or getattr(search_files, "_sheets_db", None)
     if sheet_sql_on and resolved_sql is None:
-        db_candidate = sheets_db or getattr(search_files, "_sheets_db", None)
         if db_candidate is not None and Path(db_candidate).is_file():
             resolved_sql, loaded_cards = make_sql_tool(db_candidate)
             if not resolved_cards:
                 resolved_cards = loaded_cards
     elif (
-        sheet_sql_on and not resolved_cards and sheets_db is not None and Path(sheets_db).is_file()
+        (sheet_sql_on or export_active)
+        and not resolved_cards
+        and db_candidate is not None
+        and Path(db_candidate).is_file()
     ):
-        resolved_cards = load_sheet_cards(sheets_db)
+        resolved_cards = load_sheet_cards(db_candidate)
 
-    has_sheets = sheet_sql_on and (resolved_sql is not None or bool(resolved_cards))
+    has_sheets = (sheet_sql_on and (resolved_sql is not None or bool(resolved_cards))) or (
+        export_active
+    )
 
     # ticket 406: the deterministic aggregate router (DOC_AGG_ROUTE). Fires only
     # when EVERY condition holds: flag on, the SQL lane on with a runnable
@@ -700,6 +743,7 @@ async def cascade(
             has_sheets=has_sheets,
             docweb=docweb_on,
             has_local_half=has_local_half,
+            export=export_active,
         )
         or agg_forced
     ):
@@ -796,6 +840,8 @@ async def cascade(
             docweb_on=docweb_on,
             needs_web=needs_web,
             sql_dedup=sql_dedup_on,
+            export_fn=export,
+            export_active=export_active,
         )
         return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
@@ -823,6 +869,8 @@ async def cascade(
         docweb_on=docweb_on,
         needs_web=needs_web,
         sql_dedup=sql_dedup_on,
+        export_fn=export,
+        export_active=export_active,
     )
 
 
@@ -854,11 +902,18 @@ async def _run_loop(
     docweb_on: bool = False,
     needs_web: bool = False,
     sql_dedup: bool | None = None,
+    export_fn: Callable[..., Awaitable[Any]] | None = None,
+    export_active: bool = False,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
+    export_calls = 0
+    export_files: list[str] = []
     last_sql_result = ""
     last_sql_file = ""
+    last_export_query = ""
+    last_export_rows: int | None = None
+    last_export_total: int | None = None
     sql_queries: list[str] = []
     sql_dedup_on = doc_loop_sql_dedup_enabled() if sql_dedup is None else bool(sql_dedup)
     sql_queries_norm: set[str] = set()
@@ -869,6 +924,9 @@ async def _run_loop(
         if sheet_sql:
             tr["sql_calls"] = sql_calls
             tr["sql_queries"] = list(sql_queries)
+        if export_active:
+            tr["export_calls"] = export_calls
+            tr["export_files"] = list(export_files)
         if norm_on and "quote_norm_used" in norm_trace:
             tr["quote_norm_used"] = bool(norm_trace["quote_norm_used"])
         return tr
@@ -928,7 +986,7 @@ async def _run_loop(
     }
     schema_cards_text = (
         "\n\n".join(sql_author._format_card(c) for c in cards_list)
-        if sheet_sql and cards_list
+        if (sheet_sql or export_active) and cards_list
         else ""
     )
 
@@ -936,7 +994,7 @@ async def _run_loop(
     # The workbook's own "Report Date" when it was captured at ingest (in the
     # cards), else today. Empty when the flag is off (byte-identical prompt).
     date_note = ""
-    if sheet_sql and sheet_dates and cards_list:
+    if (sheet_sql or export_active) and sheet_dates and cards_list:
         report_date = next((str(c["report_date"]) for c in cards_list if c.get("report_date")), "")
         if not report_date:
             report_date = now.date().isoformat()
@@ -973,11 +1031,13 @@ async def _run_loop(
             sheet_sql=sheet_sql,
             sql_author_on=active_author,
             docweb=docweb_on and needs_web,
+            export=export_active,
         )
         schema = loop_schema(
             sheet_sql=sheet_sql,
             sql_author_on=active_author,
             docweb=docweb_on and needs_web,
+            export=export_active,
         )
         try:
             raw = await asyncio.wait_for(
@@ -1004,7 +1064,7 @@ async def _run_loop(
             # a malformed model reply counts as a no-progress step: it adds no
             # new file or segment
             return _stop("no_new_segment", call_no)
-        tool = parse_loop_reply(reply, sheet_sql=sheet_sql)
+        tool = parse_loop_reply(reply, sheet_sql=sheet_sql, export=export_active)
         if tool is None:
             # the final answer (a stray unrecognised "tool" field reads as a
             # final answer where the required fields are missing: a miss)
@@ -1013,7 +1073,7 @@ async def _run_loop(
             # come from the sql tool. An answer without a prior sql call (a
             # count from the partial document text) is not verified: one nudge,
             # then the stop stands (the step-0 result, never a guess).
-            if agg_forced and sql_calls == 0:
+            if agg_forced and (sql_calls + export_calls) == 0:
                 if answer_retries < 1 and call_no < total_calls:
                     answer_retries += 1
                     transcript += (
@@ -1025,18 +1085,37 @@ async def _run_loop(
                     continue
                 return _stop("unverified_answer", call_no)
             reply_status = reply.get("status")
+            if (
+                export_calls > 0
+                and reply_status in (None, "answer")
+                and _export_row_count_mismatch(
+                    str(reply.get("answer") or ""),
+                    last_export_rows,
+                    last_export_total,
+                )
+            ):
+                if answer_retries < 1 and call_no < total_calls:
+                    answer_retries += 1
+                    transcript += (
+                        "\n\nYour answer quoted a row count that does not match the "
+                        "export tool result. State the exact exported row count from "
+                        'the tool result, or reply status "none".\n'
+                    )
+                    continue
+                return _stop("unverified_answer", call_no)
             verify_reply = (
                 _normalize_sql_quote_files(reply, table_to_file, file_names)
-                if sql_calls > 0
+                if (sql_calls + export_calls) > 0
                 else reply
             )
-            if sql_calls > 0:
+            if (sql_calls + export_calls) > 0:
+                last_query = last_export_query or (sql_queries[-1] if sql_queries else "")
                 verify_reply = _adopt_sql_result_quote(
                     verify_reply,
                     last_sql_result,
                     last_sql_file,
                     files_text,
-                    f"{question} {sql_queries[-1] if sql_queries else ''}",
+                    f"{question} {last_query}",
                 )
             if docweb_on and needs_web and reply_status == "web":
                 verify_reply = {**verify_reply, "status": "answer"}
@@ -1271,6 +1350,79 @@ async def _run_loop(
                     f"{files_text[rk]}\n\n{result_text}" if rk in files_text else result_text
                 )
             transcript += _tool_block("sql", result_text)
+        elif name == "export":
+            if not export_active or export_fn is None:
+                if no_progress_streak >= 1:
+                    return _stop("no_new_segment", call_no)
+                no_progress_streak += 1
+                transcript += _tool_block("export", "table export is not available")
+                continue
+            args = tool["args"]
+            query_str = str(args.get("query") or "").strip()
+            title_str = str(args.get("title") or "").strip()
+            note_str = str(args.get("note") or "").strip()
+            if not query_str:
+                if no_progress_streak >= 1:
+                    return _stop("no_new_segment", call_no)
+                no_progress_streak += 1
+                transcript += _tool_block("export", "empty SQL query - provide a SELECT statement")
+                continue
+            try:
+                cleaned_sql = validate_readonly_sql(query_str)
+                _require_table_read(cleaned_sql)
+                raw_export = await export_fn(cleaned_sql, title_str, note_str)
+            except Exception as exc:
+                if sql_error_retries < 1:
+                    sql_error_retries += 1
+                    transcript += _tool_block(
+                        "export",
+                        f"SQL error: {exc}. Repair the query using the exact table and "
+                        "column names from the schema cards and try again.",
+                    )
+                    continue
+                if no_progress_streak >= 1:
+                    return _stop("no_new_segment", call_no)
+                no_progress_streak += 1
+                transcript += _tool_block("export", f"SQL error: {exc}")
+                continue
+            if isinstance(raw_export, tuple):
+                result_text = str(raw_export[0])
+                exported_names = [str(x) for x in raw_export[1]]
+            else:
+                result_text = str(raw_export)
+                exported_names = []
+            no_progress_streak = 0
+            sql_error_retries = 0
+            export_calls += 1
+            for fname in exported_names:
+                if fname and fname not in export_files:
+                    export_files.append(fname)
+            last_export_query = cleaned_sql
+            m_exp = re.search(
+                r"\bExported\s+(\d+)\s+rows?\b(?:[^)]*capped at \d+ of (\d+) rows)?",
+                result_text,
+            )
+            if m_exp:
+                last_export_rows = int(m_exp.group(1))
+                last_export_total = int(m_exp.group(2)) if m_exp.group(2) else None
+            await _emit_progress(progress, "compute", {})
+            touched = _touched_files_for_sql(cleaned_sql, cards_list)
+            if not touched:
+                if len(file_names) == 1:
+                    touched = [str(file_names[0])]
+                elif len(sources) == 1:
+                    touched = [sources[0]]
+                elif len(files_text) == 1:
+                    touched = [next(iter(files_text))]
+            last_sql_result = result_text
+            last_sql_file = touched[0] if touched else ""
+            for rk in touched:
+                if rk not in sources:
+                    sources.append(rk)
+                files_text[rk] = (
+                    f"{files_text[rk]}\n\n{result_text}" if rk in files_text else result_text
+                )
+            transcript += _tool_block("export", result_text)
         else:  # calc
             expr = str(tool["args"].get("expr") or "").strip()
             if not expr or expr in calcs_done:
@@ -1576,11 +1728,66 @@ def _tokenize_sql_fallback(sql: str) -> list[tuple[str, str]]:
     return tokens
 
 
+_COPIED_FIGURE_FALLBACK_RE = re.compile(r"(?<![\w.])(?:\d{2,}\.\d{2,}|\d{6,})(?![\w.])")
+
+
+def _select_list_texts_fallback(sql: str) -> list[str]:
+    blanked: list[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch in ("'", '"'):
+            j = i + 1
+            while j < n:
+                if sql[j] == ch:
+                    if j + 1 < n and sql[j + 1] == ch:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            blanked.append(" " * (j - i + 1))
+            i = j + 1
+            continue
+        blanked.append(ch)
+        i += 1
+    flat = "".join(blanked)
+    out: list[str] = []
+    for m in re.finditer(r"\bSELECT\b", flat, re.IGNORECASE):
+        depth = 0
+        k = m.end()
+        start = k
+        while k < n:
+            c = flat[k]
+            if c == "(":
+                depth += 1
+            elif c == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif depth == 0 and re.match(r"\bFROM\b", flat[k:], re.IGNORECASE):
+                break
+            k += 1
+        out.append(flat[start:k])
+    return out
+
+
 def _require_table_read(sql: str) -> None:
-    """Raise when ``sql`` never reads a table (sheet_sql.require_table_read, when importable)."""
+    """Raise when ``sql`` never reads a table (sheet_sql.require_table_read, or local fallback)."""
     mod = _import_sheet_sql()
     if mod is not None:
         mod.require_table_read(sql)
+        return
+    if not any(k == "word" and v.upper() == "FROM" for k, v in _tokenize_sql_fallback(sql)):
+        raise ValueError(
+            "the query must read from one of the spreadsheet tables (a SELECT of literal "
+            "values is not a computation): use FROM <table> with the table's columns"
+        )
+    for lst in _select_list_texts_fallback(sql):
+        if _COPIED_FIGURE_FALLBACK_RE.search(lst):
+            raise ValueError(
+                "the SELECT list contains a figure copied into the query: compute every "
+                "number from the table columns (SUM/COUNT/AVG over the table), do not type it"
+            )
 
 
 def validate_readonly_sql(sql: str) -> str:
@@ -1919,3 +2126,142 @@ def make_sql_tool(
         )
 
     return sql, cards
+
+
+def _export_row_count_mismatch(
+    answer_text: str, exported_rows: int | None, total_rows: int | None
+) -> bool:
+    """Return True if ``answer_text`` quotes a row count other than the exported/total count."""
+    if exported_rows is None or not answer_text:
+        return False
+    allowed = {str(exported_rows)}
+    if total_rows is not None:
+        allowed.add(str(total_rows))
+    for match in re.finditer(r"\b(\d[\d,]*)\s+rows?\b", answer_text, re.IGNORECASE):
+        num = match.group(1).replace(",", "").lstrip("0") or "0"
+        if num not in allowed:
+            return True
+    return False
+
+
+def _is_blank_export_cell(val: Any) -> bool:
+    return val is None or (isinstance(val, str) and not val.strip())
+
+
+def _run_export_query(
+    sheets_db: Path | str,
+    query: str,
+    *,
+    max_rows: int = EXPORT_DEFAULT_MAX_ROWS,
+    timeout_s: float = SQL_DEFAULT_TIMEOUT_S,
+) -> tuple[list[str], list[tuple[Any, ...]], int, bool]:
+    """Validate and execute a read-only SELECT for ``export`` (same guards as ``sql``)."""
+    cleaned = validate_readonly_sql(query)
+    _require_table_read(cleaned)
+    mod = _import_sheet_sql()
+    if mod is not None:
+        res = mod.run_readonly_sql(sheets_db, cleaned, max_rows=max_rows, timeout_s=timeout_s)
+        return (
+            list(res.columns),
+            [tuple(r) for r in res.rows],
+            int(res.row_count),
+            bool(res.truncated),
+        )
+    p = Path(sheets_db)
+    if not p.is_file():
+        raise FileNotFoundError(f"sheets database not found: {p}")
+    conn = sqlite3.connect(f"{p.as_uri()}?mode=ro", uri=True)
+    conn.execute("PRAGMA query_only = ON")
+    with contextlib.suppress(AttributeError, sqlite3.Error):
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)
+    deadline = time.monotonic() + max(0.05, float(timeout_s))
+
+    def _progress() -> int:
+        return 1 if time.monotonic() > deadline else 0
+
+    conn.set_progress_handler(_progress, _SQL_PROGRESS_INTERVAL)
+    try:
+        cur = conn.execute(cleaned)
+        columns = [str(d[0]) for d in (cur.description or ())]
+        rows = [tuple(r) for r in cur.fetchmany(max_rows)]
+        row_count = len(rows)
+        truncated = False
+        if row_count == max_rows:
+            while True:
+                extra = cur.fetchmany(1000)
+                if not extra:
+                    break
+                truncated = True
+                row_count += len(extra)
+    finally:
+        conn.set_progress_handler(None, 0)
+        conn.close()
+    return columns, rows, row_count, truncated
+
+
+def _format_export_result(
+    title: str,
+    columns: Sequence[str],
+    rows: Sequence[Sequence[Any]],
+    total_rows: int,
+    truncated: bool,
+) -> str:
+    empty_cols = (
+        [
+            col
+            for idx, col in enumerate(columns)
+            if all(_is_blank_export_cell(row[idx]) for row in rows)
+        ]
+        if rows
+        else []
+    )
+    empty_str = ", ".join(empty_cols) if empty_cols else "none"
+    if rows:
+        preview_rows = [
+            ", ".join(
+                f"{col}={_format_sql_val_fallback(val)}"
+                for col, val in zip(columns, row, strict=False)
+            )
+            for row in rows[:3]
+        ]
+        first_rows_str = "; ".join(preview_rows)
+    else:
+        first_rows_str = "none"
+    cap_note = f"; capped at {len(rows)} of {total_rows} rows" if truncated else ""
+    return (
+        f'Exported {len(rows)} rows x {len(columns)} columns as "{title}" '
+        f"(csv and html{cap_note}). "
+        f"Empty columns: {empty_str}. "
+        f"First rows: {first_rows_str}"
+    )
+
+
+def make_export_tool(
+    sheets_db: Path | str,
+    outbox: Any,
+    *,
+    max_rows: int = EXPORT_DEFAULT_MAX_ROWS,
+    timeout_s: float = SQL_DEFAULT_TIMEOUT_S,
+) -> Callable[[str, str, str], Awaitable[tuple[str, list[str]]]]:
+    """Build the loop's ``export`` closure writing a SQLite SELECT to ``outbox``."""
+    db_path = Path(sheets_db)
+
+    def _export_sync(query: str, title: str, note: str) -> tuple[str, list[str]]:
+        columns, rows, total_rows, truncated = _run_export_query(
+            db_path, query, max_rows=max_rows, timeout_s=timeout_s
+        )
+        clean_title = " ".join((title or "").split()) or "Table"
+        clean_note = (note or "").strip()
+        item = outbox.publish_table(clean_title, columns, rows, note=clean_note)
+        result_text = _format_export_result(clean_title, columns, rows, total_rows, truncated)
+        names = (
+            [item.csv_path.name, item.html_path.name]
+            if item.csv_path is not None
+            else [item.html_path.name]
+        )
+        return result_text, names
+
+    async def export(query: str, title: str = "Table", note: str = "") -> tuple[str, list[str]]:
+        return await asyncio.to_thread(_export_sync, query, title, note)
+
+    return export

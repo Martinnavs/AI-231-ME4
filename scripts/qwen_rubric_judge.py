@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +78,23 @@ def judge(question: str, must: list[str], answer: str) -> list[bool]:
     return [met.get(i + 1, False) for i in range(len(must))]
 
 
+def _attached_csv_text(run_dir: Path, row: Mapping[str, Any], max_lines: int = 60) -> str:
+    """Read up to ``max_lines`` of exported CSV files under ``<run_dir>/outbox/``."""
+    outbox_dir = (run_dir / "outbox").resolve()
+    parts: list[str] = []
+    for raw_name in row.get("export_files") or ():
+        name = Path(str(raw_name)).name
+        if not name.endswith(".csv"):
+            continue
+        cand = (outbox_dir / name).resolve()
+        if cand.parent != outbox_dir or not cand.is_file():
+            continue
+        lines = cand.read_text(encoding="utf-8-sig").splitlines()[:max_lines]
+        if lines:
+            parts.append("ATTACHED FILE (csv):\n" + "\n".join(lines))
+    return "\n\n".join(parts)
+
+
 def main(argv: list[str]) -> int:
     out_path, pairs = Path(argv[1]), argv[2:]
     results: list[dict[str, Any]] = []
@@ -95,8 +113,10 @@ def main(argv: list[str]) -> int:
             must = list(sc.get("must_do") or [])
             spoken = str(row.get("spoken") or "")
             sections = "\n".join(str(s) for s in (row.get("analysis_sections") or []))
+            attached = _attached_csv_text(Path(run_dir), row)
+            full_answer = "\n".join(part for part in (spoken, sections, attached) if part)
             a = judge(g["question"], must, spoken)
-            b = judge(g["question"], must, (spoken + "\n" + sections).strip())
+            b = judge(g["question"], must, full_answer)
             results.append(
                 {
                     "id": row["id"],
