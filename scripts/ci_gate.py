@@ -2316,6 +2316,9 @@ def _summarize_rows(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         # ticket 366: how many rows of this stratum entered the DOC_LOOP loop
         # (the per-row ``loop`` trace is additive; flag-off rows carry None)
         "loop_entered": sum(1 for r in rows if (r.get("loop") or {}).get("loop_entered")),
+        # ticket 386: how many rows entered the bridge hop (DOC_BRIDGE_HOP,
+        # inside the DOC_LOOP cascade; the bridge keys ride on the same dict)
+        "bridge_entered": sum(1 for r in rows if (r.get("loop") or {}).get("bridge_entered")),
     }
 
 
@@ -2340,6 +2343,33 @@ def _loop_summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "entered_ids": [str(r["id"]) for r in entered],
         "verified": sum(1 for r in entered if str(r["loop"].get("stop_reason")) == "verified"),
         "steps_histogram": {str(k): v for k, v in sorted(steps.items())},
+        "stop_reasons": dict(sorted(stops.items())),
+        "extra_p50_s": _percentile(extras, 0.50) if extras else None,
+        "extra_p95_s": _percentile(extras, 0.95) if extras else None,
+    }
+
+
+def _bridge_summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The ticket 386 bridge summary over the scored rows (additive keys only;
+    the bridge trace rides on the per-row ``loop`` dict): how many rows
+    entered the bridge hop (call A was made), how many it VERIFIED (its own
+    two-file answer landed - the free loop never ran), the stop reasons, and
+    the bridge's extra wall-clock (p50/p95) of the entered rows."""
+    entered = [r for r in rows if (r.get("loop") or {}).get("bridge_entered")]
+    stops: dict[str, int] = {}
+    extras: list[float] = []
+    for r in entered:
+        tr = r["loop"]
+        reason = str(tr.get("bridge_stop_reason") or "")
+        stops[reason] = stops.get(reason, 0) + 1
+        extras.append(float(tr.get("bridge_s") or 0.0))
+    return {
+        "rows": len(rows),
+        "entered": len(entered),
+        "entered_ids": [str(r["id"]) for r in entered],
+        "verified": sum(
+            1 for r in entered if str(r["loop"].get("bridge_stop_reason")) == "verified"
+        ),
         "stop_reasons": dict(sorted(stops.items())),
         "extra_p50_s": _percentile(extras, 0.50) if extras else None,
         "extra_p95_s": _percentile(extras, 0.95) if extras else None,
@@ -2637,6 +2667,7 @@ def _make_default_ask_fn(
     gemini_inner_request: Any | None = None,
     multifile: bool = False,
     doc_loop: bool = False,
+    doc_bridge: bool = False,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
     """Build real-lane or transport-backed ask_fn(row) -> result dict.
 
@@ -2645,6 +2676,13 @@ def _make_default_ask_fn(
     unchanged; only a step-0 miss with a loop-eligible intent kind enters the
     loop). The per-row result dict then carries the additive ``loop`` trace
     (loop_entered / loop_steps / stop_reason / loop_s / calls).
+
+    ``doc_bridge`` (ticket 386): the DOC_BRIDGE_HOP flag - the CODE-driven
+    bridge hop INSIDE the DOC_LOOP cascade (only effective when ``doc_loop``
+    is on; the caller already applied that condition). It is passed to the
+    cascade explicitly so the flag map is the source of truth (the env-var
+    fallback would not see the flag in the in-process questions mode). The
+    additive bridge trace keys ride on the same per-row ``loop`` dict.
     """
     from voice_agent.rag.dbindex import DbIndex
 
@@ -2813,6 +2851,9 @@ def _make_default_ask_fn(
                     now=now_dt,
                     budget_s=budget_s,
                     elapsed_s=time.perf_counter() - t0,
+                    # ticket 386: the bridge hop flag (default off; only
+                    # effective because the caller gates on doc_loop)
+                    bridge_hop=doc_bridge,
                 )
         else:
             loop_trace = None
@@ -2964,6 +3005,10 @@ def run_questions_stage(
     # ticket 366: the DOC_LOOP flag - the bounded agentic loop as a CASCADE
     # behind the single pass (step 0 unchanged); default off = unchanged path.
     doc_loop = _flag_on(flags, "DOC_LOOP")
+    # ticket 386: the DOC_BRIDGE_HOP flag - the code-driven bridge hop INSIDE
+    # the DOC_LOOP cascade; it only has an effect when DOC_LOOP is on (the
+    # pipeline's own env gate says the same); default off = unchanged path.
+    doc_bridge = _flag_on(flags, "DOC_BRIDGE_HOP") and doc_loop
     index_to_close: Any = None
     if ask_fn is None:
         if os.environ.get("CI_GATE_FAKE_ASK", "").strip():
@@ -3021,6 +3066,7 @@ def run_questions_stage(
                 gemini_inner_request=gemini_inner_request,
                 multifile=multifile,
                 doc_loop=doc_loop,
+                doc_bridge=doc_bridge,
             )
             index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:
@@ -3183,6 +3229,9 @@ def run_questions_stage(
     # (p50/p95) of the entered rows; against a baseline, the wins on loop-entered
     # rows by stratum
     loop_summary = _loop_summary(scored_rows)
+    # ticket 386: the bridge summary over the scored rows (additive; only
+    # meaningful when DOC_BRIDGE_HOP is on with DOC_LOOP)
+    bridge_summary = _bridge_summary(scored_rows)
     if baseline_cmp is not None:
         entered_ids = {
             str(r["id"]) for r in scored_rows if (r.get("loop") or {}).get("loop_entered")
@@ -3204,6 +3253,7 @@ def run_questions_stage(
         "answerer": answerer,
         "doc_multifile": multifile,
         "doc_loop": doc_loop,
+        "doc_bridge": doc_bridge,
         "strata": [str(s) for s in sorted(strata)] if strata is not None else None,
         "limit": limit,
         "counts": {
@@ -3219,6 +3269,7 @@ def run_questions_stage(
         "safety_subgate": safety_subgate,
         "per_stratum": per_stratum,
         "loop_summary": loop_summary,
+        "bridge_summary": bridge_summary,
         "skipped_web_rows": skipped_web,
         "pending_369_rows": pending_369,
         "pending_359c_rows": pending_359c,
@@ -3372,6 +3423,22 @@ def format_report_md(report: Mapping[str, Any]) -> str:
             )
         if q_s.get("limit") is not None:
             lines.append(f"- **Limit:** first {q_s['limit']} active rows only")
+        if q_s.get("doc_bridge"):
+            # ticket 386: the bridge-hop summary line (rows entered, verified,
+            # stop reasons, extra wall-clock of the entered rows)
+            bs = q_s.get("bridge_summary") or {}
+            stops_txt = (
+                ", ".join(f"{k}={v}" for k, v in sorted((bs.get("stop_reasons") or {}).items()))
+                or "-"
+            )
+            b50 = bs.get("extra_p50_s")
+            b95 = bs.get("extra_p95_s")
+            lines.append(
+                f"- **Bridge (ticket 386):** entered={bs.get('entered', 0)}/{bs.get('rows', 0)} "
+                f"rows, verified={bs.get('verified', 0)}, stop reasons: {stops_txt} "
+                f"(extra p50={'n/a' if b50 is None else f'{b50}s'}, "
+                f"p95={'n/a' if b95 is None else f'{b95}s'})"
+            )
         lines.extend(
             [
                 "",

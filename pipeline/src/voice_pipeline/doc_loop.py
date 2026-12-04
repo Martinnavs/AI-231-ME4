@@ -25,6 +25,17 @@ deterministic functions over the existing index (no new retrieval engine):
 * ``calc(expr)`` - the ticket-281 safe AST (incl. ``days_between`` /
   ``years_between``), local - no model call per tool.
 
+BEFORE the free loop, the ticket 386 code-driven BRIDGE HOP (flag
+``DOC_BRIDGE_HOP``, default OFF; only effective when ``DOC_LOOP`` is on;
+``voice_pipeline.doc_bridge``) runs for ``multi_hop`` questions: the model
+extracts the bridge value from the seed text (one small structured reply,
+thinking LOW), CODE verifies the quote verbatim and does the second
+retrieval (``search_files`` / ``read_segments``, up to two non-seed files -
+no model choice), and a second model call answers under the same
+verified-answer contract. A verified bridge answer returns there; an
+unverified or absent bridge falls through to the free loop below (no
+behaviour change versus pre-386). Flag off: byte-identical.
+
 The final ANSWER step carries the SAME verified-quote guards as
 ``finalize_multifile_answer``: every quote verbatim in the file it is attributed
 to (only text the loop actually read counts), the calc's operands in the quotes,
@@ -74,6 +85,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from voice_pipeline import doc_bridge
 from voice_pipeline.ask_documents import DocResult
 from voice_pipeline.doc_reader import (
     MULTIFILE_PER_FILE_CHARS,
@@ -82,6 +94,7 @@ from voice_pipeline.doc_reader import (
     READER_THINKING_CALC,
     _emit_progress,
     _now_stamp,
+    doc_bridge_hop_enabled,
     doc_loop_force,
     doc_text,
     doc_text_by_file,
@@ -257,16 +270,19 @@ def _trace(
     loop_calls: int,
     stop_reason: str | None,
     loop_s: float,
+    extra_calls: int = 0,
 ) -> dict[str, Any]:
     """The additive trace the caller rides on the row/report (ticket 366):
     ``loop_entered``, ``loop_steps`` (the loop's model calls), ``stop_reason``,
-    ``loop_s`` (the loop's own wall time), ``calls`` (step 0 + the loop)."""
+    ``loop_s`` (the loop's own wall time), ``calls`` (step 0 + the loop;
+    ``extra_calls`` is the ticket 386 bridge's model calls when the bridge
+    stage ran before the loop)."""
     return {
         "loop_entered": entered,
         "loop_steps": int(loop_calls),
         "stop_reason": stop_reason,
         "loop_s": round(loop_s, 3),
-        "calls": int(step0.calls) + int(loop_calls),
+        "calls": int(step0.calls) + int(extra_calls) + int(loop_calls),
     }
 
 
@@ -325,6 +341,7 @@ async def cascade(
     elapsed_s: float,
     card: Callable[[str], Mapping[str, Any] | None] | None = None,
     progress: Callable[[str, dict[str, Any]], Any] | None = None,
+    bridge_hop: bool | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     """The CASCADE entry (ticket 366). The caller runs step 0 - the unchanged
     single pass (``read_documents`` with its own gate) - first, and hands the
@@ -334,10 +351,24 @@ async def cascade(
       returned UNCHANGED (``trace["loop_entered"]`` is False, no model call);
     * step 0 missed but the parser kind is not loop-eligible: the step-0 result
       stands (``stop_reason="not_eligible"``);
-    * otherwise the bounded loop runs (step-0 context as seed; at most
+    * otherwise (ticket 386, when the bridge stage is on and the kind is
+      ``multi_hop`` - or ``DOC_LOOP_FORCE``) the code-driven BRIDGE HOP runs
+      first: a verified bridge answer returns there, an unverified or absent
+      bridge falls through to the loop;
+    * the bounded loop then runs (step-0 context as seed; at most
       ``LOOP_MAX_PROPOSAL_STEPS`` model-proposal steps + one answer step; the
       stop conditions and verified-quote guards in the module docstring), and
       the result is either the loop's verified answer or the step-0 result.
+
+    ``bridge_hop`` (ticket 386): the ``DOC_BRIDGE_HOP`` flag. ``None`` (the
+    default - the production wholedoc lane and the bench) reads the env flags
+    (:func:`voice_pipeline.doc_reader.doc_bridge_hop_enabled`: ON only when
+    BOTH ``DOC_BRIDGE_HOP`` and ``DOC_LOOP`` are on - the bridge is a stage
+    INSIDE this cascade, which the callers run only when ``DOC_LOOP`` is on).
+    An explicit bool (the ci_gate wiring, which reads its ``--flags`` map
+    instead of the env) is taken as-is: the caller has already applied the
+    ``DOC_LOOP`` condition by only calling the cascade when the loop flag is
+    on.
 
     ``budget_s`` is the caller's whole turn budget (e.g. the wholedoc turn
     budget or the gate's per-row budget); ``elapsed_s`` is everything elapsed
@@ -354,6 +385,68 @@ async def cascade(
         return step0, _trace(
             step0, entered=False, loop_calls=0, stop_reason="wall_clock", loop_s=0.0
         )
+    # the seed: step 0's OWN context (the SAME retrieval the single pass ran -
+    # local work, no model call). Fetched ONCE here: the ticket 386 bridge
+    # stage and the free loop share it (no duplicate retrieval).
+    try:
+        seed = list(await context(question))
+    except Exception:
+        seed = []
+    # ticket 386: the code-driven bridge hop BEFORE the free loop (flag
+    # DOC_BRIDGE_HOP, default off; only a step-0 miss of kind multi_hop - or
+    # DOC_LOOP_FORCE - enters). A verified bridge answer returns here; a
+    # fall-through runs the free loop exactly as before (the bridge trace
+    # rides on the row, additive). ``bridge_hop`` is the explicit wiring
+    # (the callers that pass their flag maps as booleans); None reads the env.
+    bridge_on = doc_bridge_hop_enabled() if bridge_hop is None else bool(bridge_hop)
+    if bridge_on and doc_bridge.bridge_eligible(question, file_names):
+        result, btrace = await doc_bridge.bridge_hop(
+            question,
+            step0,
+            request=request,
+            search_files=search_files,
+            read_segments=read_segments,
+            file_names=file_names,
+            card=card,
+            now=now,
+            budget_s=budget_s,
+            elapsed_s=elapsed_s,
+            progress=progress,
+            seed=seed,
+        )
+        if result is not None:
+            # the bridge is DECISIVE (a verified answer, or the step-0 honest
+            # miss standing): the free loop does not run
+            return result, doc_bridge.attach_bridge_trace(
+                _trace(
+                    step0,
+                    entered=False,
+                    loop_calls=0,
+                    stop_reason=None,
+                    loop_s=0.0,
+                    extra_calls=int(btrace["bridge_calls"]),
+                ),
+                btrace,
+            )
+        # fall-through: the free loop runs, carrying the bridge trace (its
+        # model calls count into the trace's total ``calls``)
+        result, trace = await _run_loop(
+            question,
+            step0,
+            context=context,
+            request=request,
+            search_files=search_files,
+            read_segments=read_segments,
+            file_names=file_names,
+            card=card,
+            now=now,
+            budget_s=budget_s,
+            elapsed_s=elapsed_s,
+            progress=progress,
+            seed=seed,
+            prior_calls=int(btrace["bridge_calls"]),
+        )
+        return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
         question,
         step0,
@@ -367,6 +460,7 @@ async def cascade(
         budget_s=budget_s,
         elapsed_s=elapsed_s,
         progress=progress,
+        seed=seed,
     )
 
 
@@ -384,6 +478,8 @@ async def _run_loop(
     budget_s: float,
     elapsed_s: float,
     progress: Callable[[str, dict[str, Any]], Any] | None,
+    seed: Sequence[Mapping[str, Any]] | None = None,
+    prior_calls: int = 0,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
 
@@ -394,15 +490,19 @@ async def _run_loop(
             loop_calls=loop_calls,
             stop_reason=stop_reason,
             loop_s=time.monotonic() - started,
+            extra_calls=prior_calls,
         )
 
     # the seed: step 0's OWN context (the SAME retrieval the single pass ran -
     # local work, no model call). The loop starts with the text in hand the
     # single pass saw, so a refined answer on the same text can verify.
-    try:
-        seed = list(await context(question))
-    except Exception:
-        seed = []
+    # ``cascade`` fetches it once (the ticket 386 bridge stage shares it);
+    # a direct caller may still let the loop fetch it itself.
+    if seed is None:
+        try:
+            seed = list(await context(question))
+        except Exception:
+            seed = []
     files_text: dict[str, str] = doc_text_by_file(seed)
     seen: set[tuple[str, str]] = set()
     for p in seed:
@@ -414,7 +514,7 @@ async def _run_loop(
     files_seen: set[str] = set(files_text)
     seed_was_empty = not files_text
     calcs_done: set[str] = set()
-    calls = int(step0.calls)
+    calls = int(step0.calls) + int(prior_calls)
     total_calls = LOOP_MAX_PROPOSAL_STEPS + 1  # proposals + the answer step
     # ticket 384 (one-shot retries, still within the 4-call budget): a single
     # no-progress tool step no longer ends the loop - the model gets one nudge
@@ -479,6 +579,7 @@ async def _run_loop(
                     loop_calls=call_no,
                     stop_reason="verified",
                     loop_s=time.monotonic() - started,
+                    extra_calls=prior_calls,
                 )
             # ticket 384: an unverified answer gets ONE retry - the model may
             # have had the facts in hand but a non-verbatim quote. The guard
