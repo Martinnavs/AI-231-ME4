@@ -30,3 +30,20 @@ Found by the owner's task h6 (hrd-013: "Fill out the 7-Eleven daily cycle count 
 No xlsx writer (CSV + HTML only), no editing of source files, no model-written file content (the file is always the SELECT result), no change to the `sql` tool's behaviour, no authentication, no commits.
 
 ## Execution Log
+
+### 2026-12-05 — agy
+- `pipeline/src/voice_pipeline/outbox.py`:
+  - Added `Outbox.publish_table(title, columns, rows, note="") -> OutboxItem` writing `<ts>-<slug>.csv` (UTF-8 with BOM via stdlib `csv`, NULL cells empty, strings starting with `=`, `+`, `-`, `@` prefixed with `'`) and a self-contained escaped `.html` `<table>` twin with optional note, reusing `_safe_child` and shared index-refresh/trimming (`_refresh_index_locked`, `_ITEM_FILE_RE` extended to `csv`, `OutboxItem.csv_path`).
+- `pipeline/src/voice_pipeline/doc_loop.py`:
+  - Added `DOC_EXPORT_ENV = "DOC_EXPORT"`, `EXPORT_DEFAULT_MAX_ROWS = 2000`, `doc_export_enabled()`, prompt line `_EXPORT_TOOL_LINE`, and `make_export_tool(sheets_db, outbox, *, max_rows=2000, timeout_s=2.0)`.
+  - Wired `export` tool into `loop_tool_names`, `loop_system`, `loop_schema`, `parse_loop_reply`, `loop_eligible`, `cascade`, and `_run_loop` ONLY when `DOC_EXPORT` is enabled AND an export closure is supplied (`export=None` or flag off keeps `LOOP_TOOL_NAMES`, `LOOP_SYSTEM`, `LOOP_SCHEMA`, and traces byte-identical).
+  - Execution enforces `validate_readonly_sql`, `_require_table_read` (with local fallback), header resolution/timeout via `sheet_sql.run_readonly_sql` (or read-only SQLite fallback), 2000-row cap (`capped at 2000 of N rows`), `Outbox.publish_table`, exact result text format (`Exported <R> rows x <C> columns as "<title>" (csv and html...). Empty columns: ... First rows: ...`), `_adopt_sql_result_quote` verification, row-count mismatch rejection (`unverified_answer`), and additive `export_calls`/`export_files` trace fields.
+- `pipeline/src/voice_pipeline/agent_server.py`:
+  - Wired `_loop_export = doc_loop.make_export_tool(_sheets_path, self.outbox)` in `_ask_docs` alongside `_loop_sql` when `DOC_EXPORT` and `DOC_OUTBOX` are enabled and outbox is not disabled; passed `export=_loop_export` into `doc_loop.cascade` and emitted the 418 headline + `POINTER_LINE` (and `outbox_notice` event) without duplicate `Outbox.publish` when `export` published files.
+- `scripts/ci_gate.py`:
+  - Plumbed `DOC_EXPORT` in `run_questions_stage` and `_make_default_ask_fn`: creates `Outbox(out_dir / "outbox")` (no server), passes `doc_export=True`, `export=loop_export`, and `sheets_db=sheets_db_path` to `doc_loop.cascade`, and adds `export_files` to per-row results (`row_out` and `questions_run.jsonl` `rec`) only when `DOC_EXPORT` is on.
+- `scripts/qwen_rubric_judge.py`:
+  - Added `_attached_csv_text` to read up to 60 lines of existing `.csv` files listed in `row["export_files"]` under `<run_dir>/outbox/` and append them as `ATTACHED FILE (csv):` to the full answer passed to `judge()`.
+- `pipeline/tests/test_doc_loop_export_419.py`:
+  - Added offline tests covering AC 1–5 (`Outbox.publish_table`, `export` tool format/cap/error parity/literal guard, loop 40-row verified & mismatched-count rejection, flag-off / missing-closure byte-identity, `ci_gate` plumbing, `agent_server` wiring, `qwen_rubric_judge` attached CSV).
+- Per AC 6, no `python`/`pytest`/`ruff` commands were executed by this agent; `from __future__ import annotations`, sorted imports, line length `<= 100` (`grep -n '.\{101\}'`), and `git status` / `git diff` were verified by static inspection.
