@@ -20,6 +20,7 @@ import os
 import re
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
@@ -208,7 +209,7 @@ def rewrite(
     said: str,
     carry: Carry | None = None,
     codes: Collection[str] = (),
-    acronyms: dict[str, str] | None = None,
+    acronyms: Lexicon | None = None,
 ) -> str:
     """The question to send to the documents. ``carry`` is updated with this turn's subject."""
     if not enabled() or not said.strip():
@@ -219,7 +220,7 @@ def rewrite(
         base, _, last = prev.partition(" | ")
         return f"{last} (context: {base})" if last else base
     normal = normalize_spoken(said, codes)
-    core = _tidy(expand_acronyms(strip_scope(normal), acronyms or {}))
+    core = _tidy(expand_acronyms(strip_scope(normal), acronyms))
     query = add_synonyms(core)
     followup = bool(prev) and is_followup(normal)
     if followup:
@@ -232,52 +233,162 @@ def rewrite(
 _PHRASE = re.compile(
     r"\b((?:[A-Z]{2} )?[A-Z][a-z]+(?:(?: (?:of|and|for|in)) [A-Z][a-z]+| [A-Z][a-z]+){1,4})\b"
 )
+# "Bachelor of Science in Applied Intelligence (BSAI)": the document defines it itself
+_DEFINED = re.compile(r"\b([A-Z][\w&'-]*(?: (?:[A-Z][\w&'-]*|of|and|in|for|the))*) \(([A-Z]{2,8})\)")
+# the course-coding legend ("AI      Applied Intelligence (major core ...)") and the category table
+# ("Computing & Systems     CS      6      18")
+_LEGEND = re.compile(
+    r"^([A-Z]{2,4})(?:[ \t]*/[ \t]*([A-Z]{2,4}))?[ \t]+([A-Z][a-z][^\n(]{2,70}?)(?:[ \t]*\(|[ \t]{2,}|$)",
+    re.M,
+)
+_CATEGORY = re.compile(
+    r"^([A-Z][A-Za-z&]+(?: [A-Za-z&]+){0,4}?)(?: Core)?[ \t]+([A-Z]{2,4})[ \t]+\d+[ \t]+\d+", re.M
+)
+_LEGEND_HEAD = re.compile(r"Coding System[^\n]*\n((?:[^\n]*\n){0,14})")
+# plain-English abbreviations a document uses without defining; kept only when it uses them
+_GENERIC = {
+    "AY": "Academic Year", "GWA": "General Weighted Average", "CIO": "Chief Information Officer",
+    "CEO": "Chief Executive Officer", "CFO": "Chief Financial Officer",
+    "NSTP": "National Service Training Program",
+}  # fmt: skip
+_PREFIX_CUE = re.compile(r"\b([A-Z]{2,4})(?= (?:courses?|subjects?|classes|prefix|major)\b)")
 
 
-def acronyms_from_phrases(phrases: Collection[str]) -> dict[str, str]:
-    """'BSAI' -> 'BS Applied Intelligence', 'UAI' -> 'University of Applied Intelligence':
-    the initials of a capitalised phrase (a leading two-letter degree word counts whole).
+@dataclass(frozen=True)
+class Lexicon:
+    """What the corpus's own abbreviations stand for."""
+
+    acronyms: dict[str, str]  # 'BSAI' -> 'BS Applied Intelligence', 'VC' -> 'Vice Chancellor'
+    prefixes: dict[str, str]  # course-code prefixes: 'AI' -> 'Applied Intelligence'
+
+
+def _initials(phrase: str) -> list[str]:
+    words = phrase.split()
+    caps = [w for w in words if w[0].isupper()]
+    forms = ["".join(w[0] for w in caps)]
+    if len(words[0]) == 2 and words[0].isupper() and len(caps) > 1:
+        forms.append(words[0] + "".join(w[0] for w in caps[1:]))
+    return forms
+
+
+def acronyms_from_phrases(phrases: Collection[str], present: Collection[str] = ()) -> dict[str, str]:
+    """'BSAI' -> 'BS Applied Intelligence', 'UAI' -> 'University of Applied Intelligence': the
+    initials of a capitalised phrase (a leading two-letter degree word counts whole). Two-letter
+    forms ('VC' for Vice Chancellor) only when the corpus itself writes them (``present``).
     ``phrases`` come most frequent first; the first phrase to claim an acronym keeps it."""
     out: dict[str, str] = {}
+    here = {p.upper() for p in present}
     for phrase in phrases:
-        words = phrase.split()
-        caps = [w for w in words if w[0].isupper()]
-        forms = {"".join(w[0] for w in caps)}
-        if len(words[0]) == 2 and words[0].isupper() and len(caps) > 1:
-            forms.add(words[0] + "".join(w[0] for w in caps[1:]))
-        for f in forms:
-            if 3 <= len(f) <= 6:
+        for f in _initials(phrase):
+            if 3 <= len(f) <= 6 or (len(f) == 2 and f in here):
                 out.setdefault(f, phrase)
     return out
 
 
-def acronyms_from_db(db_path: str | Path) -> dict[str, str]:
-    """Acronyms the corpus's own capitalised phrases make ('BSAI', 'UAI'), phrase seen 3+ times."""
-    from collections import Counter
+def _ngrams(text: str) -> Counter[str]:
+    """Every run of 2-5 capitalised words (small joiners allowed inside) in the prose."""
+    seen: Counter[str] = Counter()
+    for phrase in _PHRASE.findall(text):
+        words = phrase.split()
+        for i in range(len(words)):
+            for j in range(i + 2, min(len(words), i + 5) + 1):
+                run = words[i:j]
+                if run[0].islower() or run[-1].islower():
+                    continue
+                seen[" ".join(run)] += 1
+    return seen
 
+
+def lexicon_from_text(text: str) -> Lexicon:
+    """The acronyms and course prefixes a corpus's prose defines or implies. ``text`` is the
+    prose files only: product and person names in a spreadsheet make 'Virginia Can' -> VC."""
+    acr: dict[str, str] = {}
+    pre: dict[str, str] = {}
+    for phrase, abbr in _DEFINED.findall(text):
+        phrase = re.sub(r"^(?:of|and|in|for|the) ", "", phrase.strip())
+        if len(phrase.split()) >= 2 and any(abbr == f or abbr in f for f in _initials(phrase)):
+            acr.setdefault(abbr, phrase)
+    for title, code in _CATEGORY.findall(text):
+        pre.setdefault(code, title.strip())
+    for block in _LEGEND_HEAD.findall(text):
+        for code, code2, title in _LEGEND.findall(block):
+            title = title.strip(" ,")
+            if len(title) >= 4:
+                for c in (code, code2):
+                    if c:
+                        pre.setdefault(c, title)
+    for code, title in pre.items():
+        if len(code) >= 3:
+            acr.setdefault(code, title)
+    caps_n: Counter[str] = Counter(re.findall(r"\b[A-Z]{2,6}\b", text))
+    caps = set(caps_n)
+    best: dict[str, tuple[int, int, str]] = {}
+    for phrase, n in _ngrams(text).items():
+        for f in _initials(phrase):
+            # a phrase seen once still counts when the corpus writes its letters 2+ times
+            if n < 2 and not (len(f) >= 3 and caps_n[f] >= 2):
+                continue
+            # two letters are usually something else in a table ('UP' unit price, 'BS'): only
+            # when written 3+ times and the phrase is at least as common as the letters
+            if len(f) == 2 and (caps_n[f] < 3 or n < caps_n[f]):
+                continue
+            if f in caps and f not in acr and f not in pre:
+                key = (-n, len(phrase), phrase)
+                if f not in best or key < best[f]:
+                    best[f] = key
+    for f, (_n, _l, phrase) in best.items():
+        acr.setdefault(f, phrase)
+    for k, v in _GENERIC.items():
+        if k in caps:
+            acr.setdefault(k, v)
+    return Lexicon(acr, pre)
+
+
+def acronyms_from_db(db_path: str | Path) -> Lexicon:
+    """The corpus's acronyms ('BSAI', 'VC', 'UAI') and course prefixes ('AI', 'CS', 'MT')."""
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         try:
-            seen: Counter[str] = Counter()
-            for (text,) in conn.execute("SELECT text FROM chunk_data"):
-                seen.update(_PHRASE.findall(text or ""))
+            names = " ".join(
+                re.sub(r"[_/.-]", " ", r) for (r,) in conn.execute("SELECT DISTINCT rel_key FROM chunk_data")
+            )
+            text = names + "\n" + "\n".join(
+                t or ""
+                for (t,) in conn.execute(
+                    "SELECT text FROM chunk_data WHERE fmt NOT IN ('xlsx','xls','csv','tsv','ods')"
+                )
+            )
         finally:
             conn.close()
-        return acronyms_from_phrases([p for p, n in seen.most_common() if n >= 3])
+        return lexicon_from_text(text)
     except Exception:
-        return {}
+        return Lexicon({}, {})
 
 
-def expand_acronyms(text: str, acronyms: dict[str, str]) -> str:
-    """'a BSAI student' -> 'a BSAI (BS Applied Intelligence) student': the files write the phrase."""
-    if not acronyms:
+def expand_acronyms(text: str, lex: Lexicon | None) -> str:
+    """'a BSAI student' -> 'a BSAI (BS Applied Intelligence) student', 'AI courses' ->
+    'AI (Applied Intelligence) courses': the files write the phrase, people say the letters."""
+    if lex is None or not (lex.acronyms or lex.prefixes):
         return text
+    low = text.lower()
+
+    def spell(abbr: str, phrase: str, whole: str) -> str:
+        return whole if phrase.lower() in low else f"{whole} ({phrase})"
+
+    def prefix(m: re.Match[str]) -> str:
+        phrase = lex.prefixes.get(m.group(1))
+        return spell(m.group(1), phrase, m.group(0)) if phrase else m.group(0)
+
+    out = _PREFIX_CUE.sub(prefix, text)
 
     def one(m: re.Match[str]) -> str:
-        phrase = acronyms.get(m.group(0).upper())
-        return f"{m.group(0)} ({phrase})" if phrase and phrase.lower() not in text.lower() else m.group(0)
+        tok = m.group(0)
+        phrase = lex.acronyms.get(tok.upper())
+        if not phrase or (len(tok) == 2 and not tok.isupper()):
+            return tok
+        return spell(tok, phrase, tok)
 
-    return re.sub(r"\b[A-Za-z]{3,6}\b", one, text)
+    return re.sub(r"(?<![\w(])[A-Za-z]{2,6}(?![\w)])", one, out)
 
 
 def codes_from_db(db_path: str | Path) -> frozenset[str]:

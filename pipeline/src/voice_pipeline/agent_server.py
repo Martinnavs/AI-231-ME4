@@ -354,7 +354,7 @@ class AgentServer:
         self._doc_scoped = False  # this turn follows an earlier document question (no web guess)
         self._doc_carry = doc_query.Carry()  # the subject of the last document question
         self._doc_codes: frozenset[str] | None = None  # course/part codes in the corpus, lazily
-        self._doc_acronyms: dict[str, str] = {}  # 'BSAI' -> 'BS Applied Intelligence', from the corpus
+        self._doc_acronyms: doc_query.Lexicon | None = None  # 'BSAI' -> 'BS Applied Intelligence', from the corpus
         self._cards_con: Any = None  # lazily opened sqlite connection, or None
         # ticket 290: the wholedoc lane's step narrator (per-session: its phrasing
         # counter rotates across turns; it resolves <title> from the file cards)

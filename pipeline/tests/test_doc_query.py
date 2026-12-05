@@ -77,10 +77,39 @@ def test_off_switch(monkeypatch):
     )
 
 
-def test_acronyms_come_from_the_corpus_phrases():
-    ac = dq.acronyms_from_phrases(["BS Applied Intelligence", "University of Applied Intelligence"])
-    assert ac["BSAI"] == "BS Applied Intelligence" and ac["UAI"] == "University of Applied Intelligence"
-    q = dq.rewrite("How many AI courses will a BSAI student take in the first year?", dq.Carry(), (), ac)
-    assert "BSAI (BS Applied Intelligence)" in q
-    # already written out: no duplicate
-    assert dq.expand_acronyms("a BSAI (BS Applied Intelligence) student", ac).count("(") == 1
+_CORPUS = """Summary of Units by Course Category
+Course Category Prefix Courses Units % of Program
+Applied Intelligence Core AI 23 72 47.4
+Mathematics MT 4 12 7.9
+Capstone CAP 2 6 3.9
+Course Coding System
+AI Applied Intelligence (major core, electives)
+PE / NT Physical education and national service training (non-major)
+Numbering First digit = year level
+Bachelor of Science in Applied Intelligence (BSAI)
+Vice Chancellor for Research. Vice Chancellor for Administration. Vice Chancellor X. VC-Research VC-Admin VC-Student
+University of Applied Intelligence. University of Applied Intelligence.
+Effective AY 2027-2028. cumulative GWA of 2.25.
+UP UP UP unit price. Unit Price. Unit Price.
+"""
+
+
+def test_lexicon_from_the_corpus_text():
+    lx = dq.lexicon_from_text(_CORPUS + " UAI")
+    assert lx.prefixes["AI"] == "Applied Intelligence" and lx.prefixes["MT"] == "Mathematics"
+    assert lx.prefixes["PE"].startswith("Physical education") and lx.prefixes["NT"] == lx.prefixes["PE"]
+    assert lx.acronyms["BSAI"] == "Bachelor of Science in Applied Intelligence"
+    assert lx.acronyms["VC"] == "Vice Chancellor" and lx.acronyms["UAI"].startswith("University of")
+    assert lx.acronyms["AY"] == "Academic Year" and lx.acronyms["GWA"] == "General Weighted Average"
+    assert "UP" not in lx.acronyms  # a table column, not 'Unit Price'
+
+
+def test_expansion_spells_the_phrase_once_and_leaves_ordinary_words():
+    lx = dq.lexicon_from_text(_CORPUS + " UAI")
+    q = dq.rewrite("How many AI courses will a BSAI student take, and who is the VC?", dq.Carry(), (), lx)
+    assert "AI (Applied Intelligence) courses" in q and "BSAI (Bachelor of Science" in q
+    assert "VC (Vice Chancellor)" in q
+    # 'Embedded and Edge AI' is not a course prefix: no expansion
+    assert "(" not in dq.rewrite("Who chairs Embedded and Edge AI?", dq.Carry(), (), lx).split("?")[0]
+    assert dq.expand_acronyms("a BSAI (Bachelor of Science in Applied Intelligence) student", lx).count("(") == 1
+    assert dq.expand_acronyms("anything", None) == "anything"
