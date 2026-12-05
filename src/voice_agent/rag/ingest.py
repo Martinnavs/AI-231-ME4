@@ -545,6 +545,24 @@ def _remove_db(out: Path) -> None:
         for suffix in ("", "-wal", "-shm", "-journal"):
             p = out.parent / (base + suffix)
             p.unlink(missing_ok=True)
+    (out.parent / (out.name + ".insights.md")).unlink(missing_ok=True)
+
+
+def _maybe_ingest_insights(
+    conn: sqlite3.Connection,
+    out: Path,
+    retriever: Any,
+) -> int:
+    """Build and index the corpus-insights virtual document when enabled (ticket 450)."""
+    from voice_agent.rag import insights  # noqa: PLC0415
+
+    if not insights.insights_enabled():
+        return 0
+    try:
+        return insights.apply_ingest_insights(conn, out, retriever)
+    except Exception as exc:
+        print(f"insights: failed ({type(exc).__name__}: {exc}); continuing", file=sys.stderr)
+        return 0
 
 
 def _maybe_ingest_sheet_sql(
@@ -1005,6 +1023,7 @@ def ingest(
                 )
                 _mark_ocr_state(conn, ocr_run=True, started=False)
 
+            total_chunks += _maybe_ingest_insights(conn, out, retriever)
             retriever.close()
 
             # The staged members are only needed for the OCR phase; drop the dir.
@@ -1437,6 +1456,9 @@ def ingest(
                     if sheet_sql.sheet_sql_enabled():
                         with contextlib.suppress(Exception):
                             sheet_sql.remove_file_tables(sheet_sql.sheets_db_path(out), old_key)
+        # Clear derived insight rows so incremental rebuilds regenerate them cleanly.
+        conn.execute("DELETE FROM chunk_data WHERE rel_key = ?", ("insights/corpus-insights.md",))
+        conn.execute("DELETE FROM file_cards WHERE rel_key = ?", ("insights/corpus-insights.md",))
         conn.commit()
 
         # Renumber ord 0..N-1 in (rel_key, ord) order. This both fills gaps
@@ -1492,6 +1514,7 @@ def ingest(
                 )
                 conn.commit()
 
+        n_chunks += _maybe_ingest_insights(conn, out, retriever)
         retriever.close()
 
         fts_opt_val = 0 if no_optimize else 1
