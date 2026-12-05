@@ -91,6 +91,13 @@ guess). The additive ``recap`` trace object rides on the loop trace (final
 contract statuses, assumptions verified/not, edges fired, rejected-answer and
 abstain-refused counts). Flag off, or a normal turn: the loop prompts, tool
 list, schema, step content and traces are byte-identical.
+
+T2 (``DOC_TWO_ENTITY``, default OFF): a question that names two corpus entities
+(two files, by a distinctive entity phrase in the file name; or a two-entity cue
+such as "each", "both", "compare" or "which <x> has the higher ..." with exactly
+two step-0 sources in scope) is loop-eligible, and a final answer must state a
+figure next to each entity. One retry names the entities still missing a value;
+then the stop is ``"unverified_answer"``. Flag off: byte-identical.
 """
 
 from __future__ import annotations
@@ -113,6 +120,11 @@ from voice_pipeline import doc_bridge, sql_author
 from voice_pipeline import recap as recap_mod
 from voice_pipeline import recon as recon_mod
 from voice_pipeline.ask_documents import DocResult
+from voice_pipeline.doc_analyze_v2 import (
+    _extract_entity_phrases,
+    _match_entity_phrases,
+    _norm_name,
+)
 from voice_pipeline.doc_reader import (
     MULTIFILE_PER_FILE_CHARS,
     READER_MAX_OUTPUT_TOKENS_CALC,
@@ -150,6 +162,7 @@ DOC_SHEET_SQL_ENV = "DOC_SHEET_SQL"
 DOC_EXPORT_ENV = "DOC_EXPORT"
 DOC_HARD_RECAP_ENV = "DOC_HARD_RECAP"
 DOC_ZERO_EVIDENCE_ENV = "DOC_ZERO_EVIDENCE"
+DOC_TWO_ENTITY_ENV = "DOC_TWO_ENTITY"
 CI_GATE_HARD_MODE_ENV = "CI_GATE_HARD_MODE"
 _FLAG_ON = frozenset({"1", "true", "on", "yes"})
 SQL_DEFAULT_MAX_ROWS = 50
@@ -194,6 +207,13 @@ def doc_zero_evidence_enabled() -> bool:
     also active whenever the hard-mode RECAP flag is on (ticket 435 AC3).
     Flag off keeps the loop prompts, tools, schema and traces byte-identical."""
     return os.environ.get(DOC_ZERO_EVIDENCE_ENV, "").strip().lower() in _FLAG_ON
+
+
+def doc_two_entity_enabled() -> bool:
+    """T2: True when ``DOC_TWO_ENTITY`` is explicitly enabled (default OFF). A
+    question naming two corpus entities (files) then enters the loop and its answer
+    must state a value for each; flag off keeps every path byte-identical."""
+    return os.environ.get(DOC_TWO_ENTITY_ENV, "").strip().lower() in _FLAG_ON
 
 
 def ci_gate_hard_mode_enabled() -> bool:
@@ -309,7 +329,15 @@ LOOP_ELIGIBLE_KINDS: frozenset[str] = frozenset(
     {"multi_file", "comparison", "multi_hop", "computed", "aggregate"}
 )
 
+
 #: At most three model-PROPOSAL steps (tool calls) + one ANSWER step.
+def _trace_rejected_enabled() -> bool:
+    """Ticket T3: env ``DOC_LOOP_TRACE_REJECTED`` (default OFF) adds ``rejected_answer`` (<= 300
+    chars) and ``rejected_reason`` to the loop trace of an ``unverified_answer`` stop, so an
+    abstention on correct data can be diagnosed. Off: the trace is byte-identical."""
+    return os.environ.get("DOC_LOOP_TRACE_REJECTED", "").strip().lower() in _FLAG_ON
+
+
 LOOP_MAX_PROPOSAL_STEPS = 3
 
 #: A new step is refused when less than this much of the caller's budget remains.
@@ -1004,6 +1032,56 @@ def _handover_profile_request(question: str, file_names: Sequence[str]) -> tuple
     return directories[0], query
 
 
+_TWO_ENTITY_CUE_RE = re.compile(
+    r"\b(?:each|both|the two|compare[sd]?|comparing)\b"
+    r"|\bwhich\s+\w+\s+(?:has|have|had|is|are|was|were|did|does)\s+(?:the\s+)?"
+    r"(?:higher|highest|lower|lowest|more|most|less|least|larger|largest|smaller|smallest"
+    r"|greater|greatest|older|oldest|newer|newest|better|best|worse|worst)\b",
+    re.IGNORECASE,
+)
+
+
+def _two_entity_names(
+    question: str, file_names: Sequence[str], sources: Sequence[str]
+) -> dict[str, tuple[str, ...]] | None:
+    """T2: the files a question names as two entities, or None. A file is named by a
+    distinctive entity phrase (one that occurs in exactly one corpus file name). Two
+    named files enter; otherwise a two-entity cue ("each", "both", "the two", "compare",
+    "which <x> has the higher ...") with exactly two step-0 sources in scope enters.
+    Returns ``{file: phrases}`` - the phrases an answer must state a value next to."""
+    files = list(dict.fromkeys(str(f) for f in file_names if f))
+    phrases_of = {f: _extract_entity_phrases(Path(f).stem) for f in files}
+    owners: dict[str, int] = {}
+    for phrases in phrases_of.values():
+        for p in phrases:
+            owners[p] = owners.get(p, 0) + 1
+    distinctive = {f: tuple(p for p in ph if owners[p] == 1) for f, ph in phrases_of.items()}
+    named = [f for f in files if _match_entity_phrases(question, distinctive[f])]
+    if len(named) >= 2:
+        return {f: distinctive[f] for f in named}
+    if named or _TWO_ENTITY_CUE_RE.search(question or "") is None:
+        return None
+    in_scope = [f for f in dict.fromkeys(str(s) for s in sources) if f in files]
+    if len(in_scope) != 2:
+        return None
+    names = {f: distinctive[f] or phrases_of[f] for f in in_scope}
+    return names if all(names.values()) else None
+
+
+def _two_entity_missing(answer: str, names: Mapping[str, Sequence[str]]) -> list[str]:
+    """T2: the entity files whose name no sentence of the answer states next to a figure."""
+    sentences = [f" {_norm_name(sent)} " for sent in re.split(r"[.;!?\n]+", answer or "")]
+
+    def _stated(phrases: Sequence[str]) -> bool:
+        return any(
+            f" {p} " in sent and re.search(r"\s\d+\s", sent.replace(f" {p} ", " ")) is not None
+            for sent in sentences
+            for p in phrases
+        )
+
+    return [f for f, phrases in names.items() if not _stated(phrases)]
+
+
 async def cascade(
     question: str,
     step0: DocResult,
@@ -1188,6 +1266,9 @@ async def cascade(
     handover = (
         _handover_profile_request(question, file_names) if not needs_web and not recap_on else None
     )
+    two_entity = (
+        _two_entity_names(question, file_names, step0.sources) if doc_two_entity_enabled() else None
+    )
     if not step0_missed(step0) and not agg_forced and not (handover and derived_selection):
         return step0, _trace(step0, entered=False, loop_calls=0, stop_reason=None, loop_s=0.0)
     if not (
@@ -1202,6 +1283,7 @@ async def cascade(
         )
         or agg_forced
         or handover is not None
+        or two_entity is not None
     ):
         return step0, _trace(
             step0, entered=False, loop_calls=0, stop_reason="not_eligible", loop_s=0.0
@@ -1318,6 +1400,7 @@ async def cascade(
             hard_recap=recap_on,
             recon_db=db_candidate,
             zero_evidence=zero_on,
+            two_entity=two_entity,
         )
         return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
@@ -1350,6 +1433,7 @@ async def cascade(
         hard_recap=recap_on,
         recon_db=db_candidate,
         zero_evidence=zero_on,
+        two_entity=two_entity,
     )
 
 
@@ -1386,6 +1470,7 @@ async def _run_loop(
     hard_recap: bool = False,
     recon_db: str | Path | None = None,
     zero_evidence: bool = False,
+    two_entity: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
@@ -1547,7 +1632,13 @@ async def _run_loop(
             tr["zero_evidence"] = dict(zero_trace)
         return tr
 
-    def _stop(stop_reason: str, loop_calls: int) -> tuple[DocResult, dict[str, Any]]:
+    def _stop(
+        stop_reason: str,
+        loop_calls: int,
+        *,
+        reason: str = "",
+        answer: Any = None,
+    ) -> tuple[DocResult, dict[str, Any]]:
         if (
             recap_on
             and recap is not None
@@ -1555,7 +1646,7 @@ async def _run_loop(
             and stop_reason in ("step_budget", "wall_clock")
         ):
             return _recap_partial(stop_reason, loop_calls)
-        return step0, _attach_sql_trace(
+        tr = _attach_sql_trace(
             _trace(
                 step0,
                 entered=True,
@@ -1565,6 +1656,10 @@ async def _run_loop(
                 extra_calls=prior_calls,
             )
         )
+        if stop_reason == "unverified_answer" and _trace_rejected_enabled():
+            tr["rejected_answer"] = str(answer or "")[:300]
+            tr["rejected_reason"] = reason
+        return step0, tr
 
     # the seed: step 0's OWN context (the SAME retrieval the single pass ran -
     # local work, no model call). The loop starts with the text in hand the
@@ -1767,7 +1862,12 @@ async def _run_loop(
                         "and cannot be counted. Call the sql tool now.\n"
                     )
                     continue
-                return _stop("unverified_answer", call_no)
+                return _stop(
+                    "unverified_answer",
+                    call_no,
+                    reason="aggregate_without_sql",
+                    answer=reply.get("answer"),
+                )
             reply_status = reply.get("status")
             # ticket 420 (DOC_HARD_RECAP): check the RECAP before the final answer.
             if recap_on and recap is not None:
@@ -1845,7 +1945,25 @@ async def _run_loop(
                         'the tool result, or reply status "none".\n'
                     )
                     continue
-                return _stop("unverified_answer", call_no)
+                return _stop(
+                    "unverified_answer",
+                    call_no,
+                    reason="export_count_mismatch",
+                    answer=reply.get("answer"),
+                )
+            if two_entity and reply_status in (None, "answer"):
+                missing_entities = _two_entity_missing(str(reply.get("answer") or ""), two_entity)
+                if missing_entities:
+                    if answer_retries < 1 and call_no < total_calls:
+                        answer_retries += 1
+                        transcript += (
+                            "\n\nYour answer must give a value for each of these files, "
+                            "attributed to its entity: "
+                            + ", ".join(missing_entities)
+                            + '. State the figure for each, or reply status "none".\n'
+                        )
+                        continue
+                    return _stop("unverified_answer", call_no)
             verify_reply = (
                 _normalize_sql_quote_files(reply, table_to_file, file_names)
                 if (sql_calls + export_calls) > 0
@@ -1893,7 +2011,12 @@ async def _run_loop(
                             "instead of answering none from an empty filter.\n"
                         )
                         continue
-                    return _stop("unverified_answer", call_no)
+                    return _stop(
+                        "unverified_answer",
+                        call_no,
+                        reason="zero_claim_entity_missing",
+                        answer=reply.get("answer"),
+                    )
                 if _query_grounded(question, last_empty, cards_list):
                     positive_numbers = _numbers_in(answer_raw) - {"0"}
                     allowed_numbers = (
@@ -1912,7 +2035,12 @@ async def _run_loop(
                                 'tool result proves, or reply status "none".\n'
                             )
                             continue
-                        return _stop("unverified_answer", call_no)
+                        return _stop(
+                            "unverified_answer",
+                            call_no,
+                            reason="zero_claim_number_absent",
+                            answer=reply.get("answer"),
+                        )
                     suspects = _suspect_predicates(last_empty, recon_db, cards_list)
                     if suspects:
                         column, _op, literal = suspects[0]
@@ -1953,7 +2081,12 @@ async def _run_loop(
                                 "exists before answering none.\n"
                             )
                             continue
-                        return _stop("unverified_answer", call_no)
+                        return _stop(
+                            "unverified_answer",
+                            call_no,
+                            reason="zero_claim_filter_absent",
+                            answer=reply.get("answer"),
+                        )
                     clause = _checked_clause(last_empty)
                     new_answer = answer_raw.rstrip()
                     if "i checked" not in new_answer.casefold():
@@ -2071,7 +2204,9 @@ async def _run_loop(
                     'Answer again with verbatim quotes, or reply status "none".\n'
                 )
                 continue
-            return _stop("unverified_answer", call_no)
+            return _stop(
+                "unverified_answer", call_no, reason="quote_unverified", answer=reply.get("answer")
+            )
         if call_no >= total_calls:
             # the model wants a tool on the last allowed model call: a stop,
             # never a silent extra call
