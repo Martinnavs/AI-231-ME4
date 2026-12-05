@@ -480,6 +480,11 @@ def _build_rapidocr_engine() -> bool:
         return False
 
 
+def _local_engine_available() -> bool:
+    """True when RapidOCR (with models) or the tesseract binary can serve."""
+    return _build_rapidocr_engine() or shutil.which("tesseract") is not None
+
+
 def engine_available() -> bool:
     """True when an OCR engine can serve, per the active ``OCR_BACKEND``.
 
@@ -493,13 +498,27 @@ def engine_available() -> bool:
     backend = _ocr_backend()
     if backend == "vision":
         return vision_ocr.engine_available()
-    local_ok = _build_rapidocr_engine() or shutil.which("tesseract") is not None
+    local_ok = _local_engine_available()
     if backend == "local":
         return local_ok
     remote_ok = get_ocr_client().health() is not None
     if backend == "remote":
         return remote_ok
     return local_ok or remote_ok
+
+
+def backend_with_fallback_available() -> bool:
+    """True when the OCR phase can make progress (ticket 432).
+
+    For the ``vision`` backend this is true when vision is configured OR a
+    local engine can stand in — so the phase's "no ocr engine" skip in
+    :func:`voice_agent.rag.ingest._run_ocr_phase` does not drop image pages a
+    local engine could still read. Every other backend keeps
+    :func:`engine_available`'s answer unchanged.
+    """
+    if _ocr_backend() == "vision":
+        return vision_ocr.engine_available() or _local_engine_available()
+    return engine_available()
 
 
 # ------------------------------------------------------------------- backend
@@ -542,16 +561,33 @@ def get_ocr_client() -> OcrClient:
 
 
 def _record_provenance(
-    backend: str, engine: str, engine_version: str, image_sha256: str = ""
+    backend: str,
+    engine: str,
+    engine_version: str,
+    image_sha256: str = "",
+    *,
+    fallback_from: str | None = None,
+    fallback_reason: str | None = None,
 ) -> None:
     """Remember who produced the current page's OCR (thread-local; picked up
-    by :func:`ocr_image` into ``OcrSession.ocr_meta`` — S-4 persists it)."""
-    _PROVENANCE.meta = {
+    by :func:`ocr_image` into ``OcrSession.ocr_meta`` — S-4 persists it).
+
+    Ticket 432: ``fallback_from`` / ``fallback_reason`` are added ONLY when
+    the page was served by a fallback engine (the vision backend declined and
+    the local engine stood in). The keys are additive: existing readers see
+    the same four keys they always did and ignore the extras.
+    """
+    meta: dict[str, str] = {
         "backend": backend,
         "engine": engine,
         "engine_version": engine_version,
         "image_sha256": image_sha256,
     }
+    if fallback_from is not None:
+        meta["fallback_from"] = fallback_from
+    if fallback_reason is not None:
+        meta["fallback_reason"] = fallback_reason
+    _PROVENANCE.meta = meta
 
 
 def _take_provenance() -> dict[str, str] | None:
@@ -559,6 +595,53 @@ def _take_provenance() -> dict[str, str] | None:
     if meta is not None:
         _PROVENANCE.meta = None
     return meta
+
+
+# -------------------------------------------------------- vision fallback
+# Ticket 432: when OCR_BACKEND=vision declines a page (spend cap, failed call,
+# missing key) or returns nothing usable, the local engine reads it instead of
+# the page being skipped. These per-run counters (thread-safe: the OCR phase
+# can drive pages from a worker thread) let the ingest log how often it fired.
+_VISION_FALLBACK_LOCK = threading.Lock()
+_VISION_FALLBACK_REASONS = ("cap", "call", "nokey")
+_VISION_FALLBACK_COUNTS: dict[str, int] = dict.fromkeys(_VISION_FALLBACK_REASONS, 0)
+
+
+def reset_vision_fallback_counts() -> None:
+    """Zero the per-run vision-fallback counters (called at the OCR-phase start)."""
+    with _VISION_FALLBACK_LOCK:
+        for reason in _VISION_FALLBACK_REASONS:
+            _VISION_FALLBACK_COUNTS[reason] = 0
+
+
+def _record_vision_fallback(reason: str) -> None:
+    with _VISION_FALLBACK_LOCK:
+        _VISION_FALLBACK_COUNTS[reason] = _VISION_FALLBACK_COUNTS.get(reason, 0) + 1
+
+
+def vision_fallback_counts() -> dict[str, int]:
+    """A snapshot {reason: count} of the vision->local fallbacks this run."""
+    with _VISION_FALLBACK_LOCK:
+        return dict(_VISION_FALLBACK_COUNTS)
+
+
+def vision_fallback_count() -> int:
+    """Total pages served by the local engine after the vision backend declined."""
+    with _VISION_FALLBACK_LOCK:
+        return sum(_VISION_FALLBACK_COUNTS.values())
+
+
+def vision_fallback_line() -> str | None:
+    """The end-of-phase log line, or None when no fallback happened this run."""
+    counts = vision_fallback_counts()
+    total = sum(counts.values())
+    if total <= 0:
+        return None
+    return (
+        f"ocr: vision fallback to local on {total} page(s)"
+        f" (cap={counts.get('cap', 0)}, call={counts.get('call', 0)},"
+        f" nokey={counts.get('nokey', 0)})"
+    )
 
 
 # ------------------------------------------------------------- Tesseract TSV
@@ -722,28 +805,38 @@ def run_tesseract(image_bytes: bytes) -> tuple[str, float] | None:
     return text, conf
 
 
-def _run_ocr_local(image_bytes: bytes, *, kind: str = "") -> tuple[str, float, list[float]]:
-    """The original local path: RapidOCR primary, Tesseract (TSV) fallback."""
+def _run_ocr_local(
+    image_bytes: bytes, *, kind: str = "", fallback_reason: str | None = None
+) -> tuple[str, float, list[float]]:
+    """The original local path: RapidOCR primary, Tesseract (TSV) fallback.
+
+    Ticket 432: ``fallback_reason`` (cap/call/nokey) marks the provenance as a
+    vision->local fallback; it is passed straight to :func:`_record_provenance`
+    so ``ocr_meta`` carries ``fallback_from="vision"`` for the page.
+    """
+    fb: dict[str, str] = (
+        {"fallback_from": "vision", "fallback_reason": fallback_reason} if fallback_reason else {}
+    )
     lines_result = run_rapidocr_lines(image_bytes)
     if lines_result is not None:
         text, line_confs = lines_result
         if text.strip():
             conf = sum(line_confs) / len(line_confs) if line_confs else 0.0
-            _record_provenance("local", "rapidocr", _rapidocr_version())
+            _record_provenance("local", "rapidocr", _rapidocr_version(), **fb)
             return text, conf, line_confs
     tess = run_tesseract_lines(image_bytes)
     if tess is not None:
         text, line_confs, _boxes = tess
         conf = sum(line_confs) / len(line_confs) if line_confs else 0.0
-        _record_provenance("local", "tesseract", _tesseract_version())
+        _record_provenance("local", "tesseract", _tesseract_version(), **fb)
         return text, conf, line_confs
     # Neither engine produced output: still record provenance so a stale
     # thread-local entry from an earlier image can never be attributed here.
-    _record_provenance("local", "", "")
+    _record_provenance("local", "", "", **fb)
     return "", 0.0, []
 
 
-def _run_ocr_vision(image_bytes: bytes) -> tuple[str, float, list[float]]:
+def _run_ocr_vision(image_bytes: bytes) -> tuple[str, float, list[float], bool]:
     """Ticket 336 backend: a hosted vision model (OpenRouter) transcribes the
     SAME image bytes the ingest already produced (an embedded-object crop or
     the 200-dpi page render). The model's plain text is the OCR text with a
@@ -752,21 +845,76 @@ def _run_ocr_vision(image_bytes: bytes) -> tuple[str, float, list[float]]:
     ``VisionCallError`` (missing key/cap, call failed after the one retry)
     propagate so :func:`ocr_image` can skip the item without failing the
     ingest.
+
+    Returns ``(text, confidence, per_line_confidences, no_text)``: the fourth
+    element is True ONLY when the model replied exactly ``NO_TEXT`` (a genuine
+    "no text here" answer, ticket 432 AC 2) — an empty non-NO_TEXT reply is
+    distinguished from it so the caller can fall back on the latter.
     """
     model = vision_ocr.vision_model()
     result = vision_ocr.describe_image(image_bytes)
-    text = result.text.strip()
-    if text.upper() == vision_ocr.NO_TEXT:
-        text = ""
+    raw = result.text.strip()
+    no_text = raw.upper() == vision_ocr.NO_TEXT
+    text = "" if no_text else raw
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     _record_provenance("vision", model, f"vision:{model}")
     if not lines:
-        return "", 0.0, []
+        return "", 0.0, [], no_text
     return (
         "\n".join(lines),
         vision_ocr.VISION_CONFIDENCE,
         [vision_ocr.VISION_CONFIDENCE] * len(lines),
+        no_text,
     )
+
+
+def _vision_local_fallback(
+    image_bytes: bytes,
+    *,
+    kind: str,
+    reason: str,
+    exc: Exception | None = None,
+) -> tuple[str, float, list[float]]:
+    """Ticket 432: serve one page with the local engine after vision declined.
+
+    Falls back only when a local engine is installed AND it yields usable
+    text; if the local engine is absent or produced nothing, the original
+    ``exc`` is re-raised (or an empty result returned when there was no
+    exception) so :func:`ocr_image` keeps today's ``skipped vision ...``
+    behaviour — a fallback that reads nothing has gained nothing.
+    """
+    if _local_engine_available():
+        text, conf, line_confs = _run_ocr_local(image_bytes, kind=kind, fallback_reason=reason)
+        if text.strip():
+            _record_vision_fallback(reason)
+            _log.info("ocr: vision declined (%s); served the page locally", reason)
+            return text, conf, line_confs
+    if exc is not None:
+        raise exc
+    return "", 0.0, []
+
+
+def _run_ocr_vision_or_fallback(
+    image_bytes: bytes, *, kind: str = ""
+) -> tuple[str, float, list[float]]:
+    """Ticket 432: the vision backend, falling back to the local engine.
+
+    A ``VisionCapError`` / ``VisionCallError`` / missing key (``VisionCallError``
+    with no key file) or an unusable empty reply makes the page fall back to
+    the local engine (reason ``cap`` / ``call`` / ``nokey``). A genuine
+    ``NO_TEXT`` reply is a valid answer and does NOT fall back (AC 2).
+    """
+    try:
+        text, conf, line_confs, no_text = _run_ocr_vision(image_bytes)
+    except vision_ocr.VisionCapError as exc:
+        return _vision_local_fallback(image_bytes, kind=kind, reason="cap", exc=exc)
+    except vision_ocr.VisionCallError as exc:
+        reason = "nokey" if vision_ocr.load_api_key() is None else "call"
+        return _vision_local_fallback(image_bytes, kind=kind, reason=reason, exc=exc)
+    if text.strip() or no_text:
+        return text, conf, line_confs
+    # A successful call that produced nothing usable (empty, not NO_TEXT).
+    return _vision_local_fallback(image_bytes, kind=kind, reason="call")
 
 
 def run_ocr(
@@ -789,7 +937,7 @@ def run_ocr(
     """
     backend = _ocr_backend()
     if backend == "vision":
-        return _run_ocr_vision(image_bytes)
+        return _run_ocr_vision_or_fallback(image_bytes, kind=kind)
     if backend in ("remote", "auto"):
         try:
             resp = get_ocr_client().recognize(

@@ -32,3 +32,11 @@ With `OCR_BACKEND=vision`, a spend-cap refusal, a missing key or a failed call (
 No change to the vision prompt, model, cache or cap logic; no diagram/edge extraction (ticket 400 stays separate); no change to the default backend; no commits by the implementer.
 
 ## Execution Log
+
+- 2026-12-05 (implementer). `src/voice_agent/rag/ocr.py`: `_run_ocr_vision` now returns a 4th `no_text` flag; new `_run_ocr_vision_or_fallback` (run_ocr's vision branch) and `_vision_local_fallback`; `_run_ocr_local` / `_record_provenance` gained the additive `fallback_from` / `fallback_reason` keys; `_local_engine_available()` factored out and `backend_with_fallback_available()` added; per-run thread-safe counters `vision_fallback_count()` / `vision_fallback_counts()` / `vision_fallback_line()` / `reset_vision_fallback_counts()`.
+- `src/voice_agent/rag/ingest.py` (`_run_ocr_phase`): the availability check uses `backend_with_fallback_available()`, counters are reset at phase start, and the fallback line is printed only when N > 0.
+- Fallback fires only when a local engine is installed AND yields usable text; otherwise the original `skipped vision ...` note is preserved, so an unreadable page is never reported as a fallback. A genuine `NO_TEXT` reply never falls back (AC 2). Reasons: `cap` (VisionCapError), `call` (VisionCallError / unusable empty reply), `nokey` (VisionCallError with no key file).
+- `docs/ME4-PI-RUN.md`: new §2b "OCR backend policy" (recommended `OCR_BACKEND=vision` + `VISION_OCR_MAX_USD`, the fallback, the required Pi key).
+- Test-isolation fix (no assertion weakened): `tests/rag/test_ocr_stage_b.py`'s autouse `_fake_ocr` now assigns `ocr._ENGINE` via `monkeypatch`, so the fake engine no longer leaks into later files (the new fallback consults the cached local engine and would otherwise read through the stale fake in two 336 tests).
+- Tests: `tests/test_ocr_vision_fallback_432.py` (11 new, all green). `pytest tests -q -k "ocr or vision or ingest"` -> `414 passed, 1 skipped, 3074 deselected`. ruff format/check clean on all touched files.
+
