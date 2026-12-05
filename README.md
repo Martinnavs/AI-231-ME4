@@ -2,7 +2,7 @@
 
 A spoken and text document assistant built on top of the ME3 laptop-CPU + Raspberry Pi 4 voice stack. Drop a folder or `.zip` of mixed files (PDF, DOCX, XLSX, PPTX, CSV, HTML, Markdown, scans) and ask questions aloud or from the terminal. Documents are parsed once by a standalone ingest step into a read-only SQLite + FTS5 corpus with spreadsheet formula evaluation, SQL side tables, vector diagram extraction, and local or OpenRouter Gemini vision OCR. Questions run through a grounded document lane with quote verification, a bounded agentic read/SQL loop, conflict detection, and deterministic analysis; short answers are spoken aloud (headline <= 45 words) while long answers and exported CSV/HTML tables land on a mobile-friendly LAN outbox page.
 
-Read first: [`docs/FREEZE-DRAFT-2026-12-05.md`](docs/FREEZE-DRAFT-2026-12-05.md) (what ships, flag table, checklist), [`docs/TOMBSTONES.md`](docs/TOMBSTONES.md) (closed decisions — read before proposing changes), [`docs/QUICKSTART.md`](docs/QUICKSTART.md) (fresh clone to demo and your own zip), [`docs/CI-GATE.md`](docs/CI-GATE.md) (regression gate), [`docs/INGEST.md`](docs/INGEST.md) (standalone ingest and `DbIndex`), [`docs/EVAL-PROTOCOL-2026-12-04.md`](docs/EVAL-PROTOCOL-2026-12-04.md) (eval rules and final holdout), [`docs/HANDOFF-AGENT-PROMPT-2026-12-04-PM.md`](docs/HANDOFF-AGENT-PROMPT-2026-12-04-PM.md) (latest handoff), and [`docs/CLEANUP-PLAN-2026-12-05.md`](docs/CLEANUP-PLAN-2026-12-05.md) (freeze cleanup inventory). Full document list: [`docs/INDEX.md`](docs/INDEX.md).
+Status: **frozen 2026-12-05** (project closed). Read first: [`docs/FINAL-NUMBERS-2026-12-05.md`](docs/FINAL-NUMBERS-2026-12-05.md) (final results, shipped flags, open issues), [`docs/FREEZE.md`](docs/FREEZE.md), [`docs/FREEZE-DRAFT-2026-12-05.md`](docs/FREEZE-DRAFT-2026-12-05.md) (what ships, flag table, checklist), [`docs/TOMBSTONES.md`](docs/TOMBSTONES.md) (closed decisions — read before proposing changes), [`docs/QUICKSTART.md`](docs/QUICKSTART.md) (fresh clone to demo and your own zip), [`docs/CI-GATE.md`](docs/CI-GATE.md) (regression gate), [`docs/INGEST.md`](docs/INGEST.md) (standalone ingest and `DbIndex`), [`docs/EVAL-PROTOCOL-2026-12-04.md`](docs/EVAL-PROTOCOL-2026-12-04.md) (eval rules and final holdout), [`docs/HANDOFF-AGENT-PROMPT-2026-12-04-PM.md`](docs/HANDOFF-AGENT-PROMPT-2026-12-04-PM.md) (latest handoff), and [`docs/CLEANUP-PLAN-2026-12-05.md`](docs/CLEANUP-PLAN-2026-12-05.md) (freeze cleanup inventory). Full document list: [`docs/INDEX.md`](docs/INDEX.md).
 
 ## How a question flows
 
@@ -110,8 +110,19 @@ All answering, ingest, OCR, hard-mode, and outbox feature flags — along with t
 
 ## Results
 
-Headline numbers: deferred until the freeze (pending changes to the hard questions); see docs/FREEZE-DRAFT-2026-12-05.md for the current dev numbers.
+Frozen code, fresh `me4.zip` ingest, shipped flags; full tables, costs and caveats in [`docs/FINAL-NUMBERS-2026-12-05.md`](docs/FINAL-NUMBERS-2026-12-05.md).
+
+| Set | Model | Result |
+|---|---|---|
+| Sealed real-zip questions (25) | Gemini | 18/21 answerable right, 0 wrong, 3 abstained, decoys 3/4 refused; p50 3.9 s |
+| ME3 general questions (41, must not be answered from the files) | Gemini | 39/41 correctly not answered |
+| Golden paired gate (71 shared rows) | Gemini | 63 right (earlier baseline 59), no decoy answered |
+| Final holdout, fh-001..036 (one run) | Gemini | 27 right, 6 wrong, 2 abstained, 1 error (75%); weak spot: comparing the two stores (1/5) |
+| Final holdout, fh-037..040 (one run) | GLM 5.3 flash, hard mode | conflict rows 2/2; open-ended rows 0-1 of 6 rubric items (judge) |
+| Hard sets | GLM 5.3 flash | 27/54 hard, 3/52 sealed-hard spoken (see `docs/runs/hard-set-glm-onit-2026-12-05/`) |
+
+Production answers on Gemini. Hard mode is the spoken cue **"use GLM"** (OpenRouter `z-ai/glm-5.3-flash`, provider pinned to Cohere); it is OFF unless `DOC_HARD_MODE=1`. The RECAP notebook is OFF: no evidence that it helps. Known open issues: two-store comparisons, the "highest sales" decoy, general questions that name corpus items.
 
 ## Rules for working here
 
-Add files to git by explicit path only, never `git add -A` (`.venv`, `pipeline/.venv`, and `out` are symlinks in worktrees and must never be committed). Do not push without the owner's word, and never move tag `me4-rc-2026-11-27`. Never open `eval/final_holdout/` or tune on it. Never read or print anything under `~/.secrets/`. Never start paid runs without an explicit spend cap. Details: [`docs/TOMBSTONES.md`](docs/TOMBSTONES.md).
+Add files to git by explicit path only, never `git add -A` (`.venv`, `pipeline/.venv`, and `out` are symlinks in worktrees and must never be committed). Do not push without the owner's word, and never move tag `me4-rc-2026-11-27`. `eval/final_holdout/` has been run once per model: never tune, patch or add flags in response to it. Never read or print anything under `~/.secrets/`. Never start paid runs without an explicit spend cap. Details: [`docs/TOMBSTONES.md`](docs/TOMBSTONES.md).
