@@ -1,0 +1,173 @@
+2026-11-28 04:02:36.620 | INFO     | pipecat:<module>:54 - ᓚᘏᗢ Pipecat 1.13.0 (Python 3.12.14 (main, Sep  1 2026, 14:16:52) [Clang 22.1.3 ]) ᓚᘏᗢ
+[mode=gold] round 1/1: 50 rows
+  [ 1/50] imp-002 doc=accepted     verdict=stale          (gold)
+  [ 2/50] imp-003 doc=none         verdict=stale          (gold)
+  [ 3/50] imp-005 doc=check_failed verdict=stale          (gold)
+  [ 4/50] imp-008 doc=none         verdict=stale          (gold)
+  [ 5/50] imp-009 doc=none         verdict=stale          (gold)
+  [ 6/50] imp-012 doc=none         verdict=stale          (gold)
+  [ 7/50] imp-014 doc=none         verdict=stale          (gold)
+  [ 8/50] imp-016 doc=none         verdict=stale          (gold)
+  [ 9/50] imp-019 doc=none         verdict=stale          (gold)
+  [10/50] imp-020 doc=accepted     verdict=stale          (gold)
+  [11/50] imp-022 doc=none         verdict=missing_half   (gold)
+  [12/50] imp-026 doc=none         verdict=missing_half   (gold)
+  [13/50] imp-028 doc=none         verdict=missing_half   (gold)
+  [14/50] imp-029 doc=none         verdict=missing_half   (gold)
+  [15/50] imp-030 doc=none         verdict=missing_half   (gold)
+  [16/50] imp-031 doc=check_failed verdict=missing_half   (gold)
+  [17/50] imp-032 doc=none         verdict=stale          (gold)
+  [18/50] imp-035 doc=none         verdict=missing_half   (gold)
+  [19/50] imp-036 doc=accepted     verdict=missing_half   (gold)
+  [20/50] imp-037 doc=accepted     verdict=missing_half   (gold)
+  [21/50] imp-039 doc=accepted     verdict=stale          (gold)
+  [22/50] imp-041 doc=none         verdict=stale          (gold)
+  [23/50] imp-043 doc=none         verdict=stale          (gold)
+  [24/50] imp-045 doc=accepted     verdict=stale          (gold)
+  [25/50] imp-047 doc=accepted     verdict=sufficient     (gold)
+  [26/50] imp-051 doc=accepted     verdict=sufficient     (gold)
+  [27/50] imp-052 doc=accepted     verdict=sufficient     (gold)
+  [28/50] imp-055 doc=accepted     verdict=sufficient     (gold)
+  [29/50] imp-057 doc=accepted     verdict=sufficient     (gold)
+  [30/50] imp-062 doc=accepted     verdict=stale          (gold)
+  [31/50] imp-065 doc=check_failed verdict=stale          (gold)
+  [32/50] imp-066 doc=none         verdict=stale          (gold)
+  [33/50] imp-069 doc=none         verdict=sufficient     (gold)
+  [34/50] imp-070 doc=check_failed verdict=stale          (gold)
+  [35/50] imp-071 doc=accepted     verdict=stale          (gold)
+  [36/50] imp-072 doc=accepted     verdict=stale          (gold)
+  [37/50] imp-073 doc=accepted     verdict=sufficient     (gold)
+  [38/50] imp-074 doc=none         verdict=sufficient     (gold)
+  [39/50] imp-075 doc=accepted     verdict=sufficient     (gold)
+  [40/50] imp-076 doc=accepted     verdict=sufficient     (gold)
+  [41/50] imp-078 doc=check_failed verdict=sufficient     (gold)
+  [42/50] imp-079 doc=accepted     verdict=sufficient     (gold)
+  [43/50] imp-082 doc=check_failed verdict=sufficient     (gold)
+  [44/50] imp-084 doc=accepted     verdict=sufficient     (gold)
+  [45/50] imp-086 doc=none         verdict=missing_half   (gold)
+  [46/50] imp-090 doc=none         verdict=missing_half   (gold)
+  [47/50] imp-093 doc=none         verdict=missing_half   (gold)
+  [48/50] imp-095 doc=accepted     verdict=missing_half   (gold)
+  [49/50] imp-096 doc=accepted     verdict=stale          (gold)
+  [50/50] imp-100 doc=accepted     verdict=sufficient     (gold)
+sufficiency eval  mode=gold  today=2026-11-27  model=Qwen/Qwen3.8-27B  n=50
+set=both  split=test  files=/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-w250/eval/sufficiency/implicit_compound.jsonl, /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-w250/eval/sufficiency/implicit_compound_v2.jsonl
+doc lane:   accepted 22  none 22  check_failed 6
+verdict:    stale 22  sufficient 15  missing_half 13
+
+confusion by kind:
+kind                       n      sufficient           stale    missing_half  wrong_question            none
+docs_only_control         13              13               0               0               0               0
+needs_web_conflict         9               1               5               3               0               0
+needs_web_missing_half    11               0               1              10               0               0
+needs_web_stale           17               1              16               0               0               0
+
+needs-web recall by kind (headline: supplement-triggering only; wrong_question makes no web call and is counted separately):
+  needs_web_conflict        8/9   0.89  (wrong_question 0)
+  needs_web_missing_half   11/11  1.00  (wrong_question 0)
+  needs_web_stale          16/17  0.94  (wrong_question 0)
+  all needs_web            35/37  0.95
+wrong_question on needs-web rows (no web call): 0/37  rate 0.00
+needs-web recall, legacy any-triggered (pre-262 metric): 35/37  0.95
+over-trigger on controls: 0/13  rate 0.00
+verdict agreement: 48/50  0.96
+fast-path stale verdicts (date facts, no LLM call): 11
+latency s: doc p50=1.60 p95=2.78 | verdict p50=0.83 p95=1.06
+tokens: doc 294692 in / 4518 out | verdict 0 in / 0 out
+
+failures (2):
+  imp-069  needs_web_stale        sufficient     [none/gold] the figure provided is for the period requested
+  imp-100  needs_web_conflict     sufficient     [accepted/gold] the handbook provides the answer for the current policy
+wrote ../out/sufficiency_eval/gemini-test-gold.json
+Unclosed client session
+client_session: <aiohttp.client.ClientSession object at 0x738c99a194c0>
+Unclosed connector
+connections: ['deque([(<aiohttp.client_proto.ResponseHandler object at 0x738c98bd6150>, 881567.265221072)])']
+connector: <aiohttp.connector.TCPConnector object at 0x738c99956480>
+2026-11-28 04:04:44.502 | INFO     | pipecat:<module>:54 - ᓚᘏᗢ Pipecat 1.13.0 (Python 3.12.14 (main, Sep  1 2026, 14:16:52) [Clang 22.1.3 ]) ᓚᘏᗢ
+[mode=lane] round 1/1: 50 rows
+  [ 1/50] imp-002 doc=accepted     verdict=stale          (lane)
+  [ 2/50] imp-003 doc=none         verdict=stale          (gold)
+  [ 3/50] imp-005 doc=check_failed verdict=stale          (gold)
+  [ 4/50] imp-008 doc=none         verdict=stale          (gold)
+  [ 5/50] imp-009 doc=none         verdict=stale          (gold)
+  [ 6/50] imp-012 doc=none         verdict=stale          (gold)
+  [ 7/50] imp-014 doc=none         verdict=stale          (gold)
+  [ 8/50] imp-016 doc=none         verdict=stale          (gold)
+  [ 9/50] imp-019 doc=none         verdict=stale          (gold)
+  [10/50] imp-020 doc=accepted     verdict=stale          (lane)
+  [11/50] imp-022 doc=none         verdict=missing_half   (gold)
+  [12/50] imp-026 doc=none         verdict=missing_half   (gold)
+  [13/50] imp-028 doc=none         verdict=missing_half   (gold)
+  [14/50] imp-029 doc=none         verdict=missing_half   (gold)
+  [15/50] imp-030 doc=none         verdict=missing_half   (gold)
+  [16/50] imp-031 doc=check_failed verdict=missing_half   (gold)
+  [17/50] imp-032 doc=none         verdict=stale          (gold)
+  [18/50] imp-035 doc=none         verdict=missing_half   (gold)
+  [19/50] imp-036 doc=accepted     verdict=sufficient     (lane)
+  [20/50] imp-037 doc=accepted     verdict=stale          (lane)
+  [21/50] imp-039 doc=accepted     verdict=stale          (lane)
+  [22/50] imp-041 doc=none         verdict=stale          (gold)
+  [23/50] imp-043 doc=none         verdict=stale          (gold)
+  [24/50] imp-045 doc=accepted     verdict=stale          (lane)
+  [25/50] imp-047 doc=accepted     verdict=sufficient     (lane)
+  [26/50] imp-051 doc=accepted     verdict=sufficient     (lane)
+  [27/50] imp-052 doc=accepted     verdict=sufficient     (lane)
+  [28/50] imp-055 doc=accepted     verdict=sufficient     (lane)
+  [29/50] imp-057 doc=accepted     verdict=sufficient     (lane)
+  [30/50] imp-062 doc=accepted     verdict=stale          (lane)
+  [31/50] imp-065 doc=check_failed verdict=stale          (gold)
+  [32/50] imp-066 doc=none         verdict=stale          (gold)
+  [33/50] imp-069 doc=none         verdict=sufficient     (gold)
+  [34/50] imp-070 doc=check_failed verdict=stale          (gold)
+  [35/50] imp-071 doc=accepted     verdict=stale          (lane)
+  [36/50] imp-072 doc=accepted     verdict=stale          (lane)
+  [37/50] imp-073 doc=accepted     verdict=sufficient     (lane)
+  [38/50] imp-074 doc=none         verdict=sufficient     (gold)
+  [39/50] imp-075 doc=accepted     verdict=sufficient     (lane)
+  [40/50] imp-076 doc=accepted     verdict=sufficient     (lane)
+  [41/50] imp-078 doc=check_failed verdict=sufficient     (gold)
+  [42/50] imp-079 doc=accepted     verdict=sufficient     (lane)
+  [43/50] imp-082 doc=check_failed verdict=sufficient     (gold)
+  [44/50] imp-084 doc=accepted     verdict=sufficient     (lane)
+  [45/50] imp-086 doc=none         verdict=missing_half   (gold)
+  [46/50] imp-090 doc=none         verdict=missing_half   (gold)
+  [47/50] imp-093 doc=none         verdict=missing_half   (gold)
+  [48/50] imp-095 doc=accepted     verdict=missing_half   (lane)
+  [49/50] imp-096 doc=accepted     verdict=stale          (lane)
+  [50/50] imp-100 doc=accepted     verdict=sufficient     (lane)
+sufficiency eval  mode=lane  today=2026-11-27  model=Qwen/Qwen3.8-27B  n=50
+set=both  split=test  files=/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-w250/eval/sufficiency/implicit_compound.jsonl, /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-w250/eval/sufficiency/implicit_compound_v2.jsonl
+doc lane:   accepted 22  none 22  check_failed 6
+verdict:    stale 23  sufficient 16  missing_half 11
+
+confusion by kind:
+kind                       n      sufficient           stale    missing_half  wrong_question            none
+docs_only_control         13              13               0               0               0               0
+needs_web_conflict         9               2               6               1               0               0
+needs_web_missing_half    11               0               1              10               0               0
+needs_web_stale           17               1              16               0               0               0
+
+needs-web recall by kind (headline: supplement-triggering only; wrong_question makes no web call and is counted separately):
+  needs_web_conflict        7/9   0.78  (wrong_question 0)
+  needs_web_missing_half   11/11  1.00  (wrong_question 0)
+  needs_web_stale          16/17  0.94  (wrong_question 0)
+  all needs_web            34/37  0.92
+wrong_question on needs-web rows (no web call): 0/37  rate 0.00
+needs-web recall, legacy any-triggered (pre-262 metric): 34/37  0.92
+over-trigger on controls: 0/13  rate 0.00
+verdict agreement: 47/50  0.94
+fast-path stale verdicts (date facts, no LLM call): 9
+latency s: doc p50=1.20 p95=2.59 | verdict p50=0.81 p95=0.99
+tokens: doc 294692 in / 4518 out | verdict 0 in / 0 out
+
+failures (3):
+  imp-036  needs_web_conflict     sufficient     [accepted/lane] The file provides the current title IX coordinator.
+  imp-069  needs_web_stale        sufficient     [none/gold] the source provides the specific deadline for the requested period
+  imp-100  needs_web_conflict     sufficient     [accepted/lane] the document confirms the current status of the schedule for new hires
+wrote ../out/sufficiency_eval/gemini-test-lane.json
+Unclosed client session
+client_session: <aiohttp.client.ClientSession object at 0x7f8ca3c6a390>
+Unclosed connector
+connections: ['deque([(<aiohttp.client_proto.ResponseHandler object at 0x7f8ca2f19a50>, 881673.546721061)])']
+connector: <aiohttp.connector.TCPConnector object at 0x7f8ca66a5520>

@@ -1,0 +1,286 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": true,
+    "no_baseline_note": "no baseline provided; reporting metrics only",
+    "stopped_at_cap": false,
+    "tier": "all",
+    "lane": "wholedoc",
+    "answerer": "qwen",
+    "doc_multifile": true,
+    "doc_loop": true,
+    "doc_bridge": true,
+    "strata": null,
+    "limit": null,
+    "counts": {
+      "total_loaded": 93,
+      "in_tier": 93,
+      "active": 2,
+      "answered": 2,
+      "skipped_web": 17,
+      "pending_369": 0,
+      "pending_359c": 0
+    },
+    "overall": {
+      "n": 2,
+      "answerable": 2,
+      "unanswerable": 0,
+      "right": 2,
+      "wrong": 0,
+      "abstain": 0,
+      "error": 0,
+      "accuracy": 1.0,
+      "accuracy_all": 1.0,
+      "right_file_rate": 1.0,
+      "right_file_rate_exact": 0.5,
+      "acc_when_right_file": 1.0,
+      "acc_when_wrong_file": null,
+      "abstained_on_answerable": 0,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "war_clean": 0.0,
+      "p50_s": 3.818,
+      "p95_s": 4.462,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "loop_entered": 0,
+      "bridge_entered": 0,
+      "usd": 0.0
+    },
+    "safety_subgate": {
+      "passed": true,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "max_decoys_allowed": 1,
+      "war_clean": 0.0,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 0,
+      "hygiene_details": []
+    },
+    "per_stratum": {
+      "followup": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 1,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 3.103,
+        "p95_s": 3.103,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "multi_file_existing": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 1,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 4.533,
+        "p95_s": 4.533,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      }
+    },
+    "loop_summary": {
+      "rows": 2,
+      "entered": 0,
+      "entered_ids": [],
+      "verified": 0,
+      "steps_histogram": {},
+      "stop_reasons": {},
+      "extra_p50_s": null,
+      "extra_p95_s": null
+    },
+    "bridge_summary": {
+      "rows": 2,
+      "entered": 0,
+      "entered_ids": [],
+      "verified": 0,
+      "stop_reasons": {},
+      "extra_p50_s": null,
+      "extra_p95_s": null
+    },
+    "skipped_web_rows": [
+      {
+        "id": "gld-019",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-020",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-021",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-022",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-023",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-024",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-025",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-026",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-027",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-028",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-029",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-030",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-031",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-032",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-033",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-034",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-035",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      }
+    ],
+    "pending_369_rows": [],
+    "pending_359c_rows": [],
+    "baseline_comparison": null,
+    "spend": {
+      "est_usd_before": 0.0,
+      "run_usd": 0.0,
+      "ledger_total_usd": 0.0,
+      "max_usd": null,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "gld-011",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Aleyna Ert rk report: Aleyna Ertürk competes for Turkey, whose population in 2022 was 84,979,913.",
+        "file": "wiki/A/Aleyna_Ert_rk.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric equivalence (free-form fallback)",
+        "hygiene_issues": [],
+        "seconds": 4.533,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null
+      },
+      {
+        "id": "gld-090",
+        "tier": "extended",
+        "stratum": "followup",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the brambleton ridership spreadsheet: Harbor Line had 300,000 riders in 2024 and 350,000 in 2025. Westgate had 210,000 riders in 2024 and 245,000 in 2025.",
+        "file": "extra/sheets/brambleton_ridership.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 3.103,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null
+      }
+    ]
+  }
+}

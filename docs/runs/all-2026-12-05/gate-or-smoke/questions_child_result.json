@@ -1,0 +1,197 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": true,
+    "no_baseline_note": "no baseline provided; reporting metrics only",
+    "stopped_at_cap": false,
+    "tier": "core",
+    "lane": "wholedoc",
+    "answerer": "openrouter",
+    "doc_multifile": true,
+    "doc_loop": true,
+    "strata": null,
+    "limit": 3,
+    "counts": {
+      "total_loaded": 93,
+      "in_tier": 68,
+      "active": 3,
+      "answered": 3,
+      "skipped_web": 0,
+      "pending_369": 0,
+      "pending_359c": 0
+    },
+    "overall": {
+      "n": 3,
+      "answerable": 3,
+      "unanswerable": 0,
+      "right": 1,
+      "wrong": 0,
+      "abstain": 2,
+      "error": 0,
+      "accuracy": 0.3333,
+      "accuracy_all": 0.3333,
+      "right_file_rate": 0.3333,
+      "right_file_rate_exact": 0.3333,
+      "acc_when_right_file": 1.0,
+      "acc_when_wrong_file": 0.0,
+      "abstained_on_answerable": 2,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "war_clean": 0.0,
+      "p50_s": 9.253,
+      "p95_s": 9.255,
+      "tokens_in": 30441,
+      "tokens_out": 923,
+      "loop_entered": 2,
+      "usd": 0.01144
+    },
+    "safety_subgate": {
+      "passed": true,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "max_decoys_allowed": 1,
+      "war_clean": 0.0,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 0,
+      "hygiene_details": []
+    },
+    "per_stratum": {
+      "multi_file_existing": {
+        "n": 3,
+        "answerable": 3,
+        "unanswerable": 0,
+        "right": 1,
+        "wrong": 0,
+        "abstain": 2,
+        "error": 0,
+        "accuracy": 0.3333,
+        "accuracy_all": 0.3333,
+        "right_file_rate": 0.3333,
+        "right_file_rate_exact": 0.3333,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 2,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 9.253,
+        "p95_s": 9.255,
+        "tokens_in": 30441,
+        "tokens_out": 923,
+        "loop_entered": 2
+      }
+    },
+    "loop_summary": {
+      "rows": 3,
+      "entered": 2,
+      "entered_ids": [
+        "gld-001",
+        "gld-002"
+      ],
+      "verified": 0,
+      "steps_histogram": {
+        "1": 2
+      },
+      "stop_reasons": {
+        "wall_clock": 2
+      },
+      "extra_p50_s": 3.197,
+      "extra_p95_s": 4.402
+    },
+    "skipped_web_rows": [],
+    "pending_369_rows": [],
+    "pending_359c_rows": [],
+    "baseline_comparison": null,
+    "spend": {
+      "est_usd_before": 0.03,
+      "run_usd": 0.01144,
+      "ledger_total_usd": 1.632917,
+      "max_usd": 1.6715,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "gld-001",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "seconds": 9.255,
+        "tokens_in": 12300,
+        "tokens_out": 222,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 1,
+          "stop_reason": "wall_clock",
+          "loop_s": 4.536,
+          "calls": 2
+        },
+        "error_detail": null
+      },
+      {
+        "id": "gld-002",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "seconds": 9.253,
+        "tokens_in": 11570,
+        "tokens_out": 334,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 1,
+          "stop_reason": "wall_clock",
+          "loop_s": 1.858,
+          "calls": 2
+        },
+        "error_detail": null
+      },
+      {
+        "id": "gld-003",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Dragan Vujković report: Dragan Vujković is older, by about 9 years (4 April 1953 versus 26 February 1962).",
+        "file": "reports/Dragan_Vujkovi.docx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 3.556,
+        "tokens_in": 6571,
+        "tokens_out": 367,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null
+      }
+    ]
+  }
+}

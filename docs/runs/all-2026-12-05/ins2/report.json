@@ -1,0 +1,1599 @@
+{
+  "run_id": "ins2",
+  "timestamp": "2026-12-05T01:08:47+00:00",
+  "git_sha": "b146b2cda83f",
+  "stage": "parse",
+  "answerer": "qwen",
+  "lane": "wholedoc",
+  "tier": "core",
+  "limit": null,
+  "reuse_corpus": false,
+  "pipeline_python": null,
+  "pipeline_preflight": null,
+  "flags": {
+    "DOC_LANE": "wholedoc",
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1",
+    "DOC_BRIDGE_HOP": "1",
+    "DOC_SHEET_SQL": "1",
+    "DOC_SHEET_DATES": "1",
+    "DOC_AGG_ROUTE": "1",
+    "DOC_READER_RETRY": "1",
+    "DOC_INTENT_COMPARE": "1",
+    "DOC_QUOTE_NORM": "1",
+    "DOC_LOOP_SQL_DEDUP": "1",
+    "DOC_ANALYZE_V2": "1",
+    "DOC_CONFLICT": "1",
+    "DOC_EXPORT": "1"
+  },
+  "flags_raw": "DOC_LANE=wholedoc,DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOC_SHEET_SQL=1,DOC_SHEET_DATES=1,DOC_AGG_ROUTE=1,DOC_READER_RETRY=1,DOC_INTENT_COMPARE=1,DOC_QUOTE_NORM=1,DOC_LOOP_SQL_DEDUP=1,DOC_ANALYZE_V2=1,DOC_CONFLICT=1,DOC_EXPORT=1",
+  "max_usd": null,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/out/spend_ledger.csv",
+  "spend": {
+    "est_usd_before": 0.0,
+    "run_usd": 0.0,
+    "ledger_total_usd": 0.0,
+    "max_usd": null,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": true,
+    "mechanism": "systemd-run --user --scope",
+    "cmd_prefix": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "-p",
+      "MemoryMax=2500M",
+      "-p",
+      "CPUQuota=400%"
+    ],
+    "rlimit_as_bytes": null,
+    "note": "systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)"
+  },
+  "manifest": {
+    "status": "verified",
+    "verified_files": 19,
+    "path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/eval/golden/MANIFEST.json"
+  },
+  "stages": {
+    "parse": {
+      "enabled": true,
+      "passed": false,
+      "checked": 390,
+      "passed_files": 19,
+      "failed_files": 371,
+      "ignored_junk_ok": 5,
+      "unreadable_expected_ok": 0,
+      "pending_369": [
+        "data/worldbank/raw/adult_literacy.json",
+        "data/worldbank/raw/co2_per_capita.json",
+        "data/worldbank/raw/electric_power_use.json",
+        "data/worldbank/raw/gdp_current_usd.json",
+        "data/worldbank/raw/internet_users_pct.json",
+        "data/worldbank/raw/life_expectancy.json",
+        "data/worldbank/raw/population_total.json",
+        "data/worldbank/raw/under5_mortality.json",
+        "edge/canteen_hours.odt",
+        "edge/depot_closure.eml",
+        "edge/site_log.json",
+        "extra/alt/brambleton_dispatch.eml",
+        "extra/alt/kestrel_brief.odp",
+        "extra/alt/orchid_lab_schedule.odt",
+        "extra/alt/saffron_alerts.json",
+        "extra/alt/vespera_equipment.ods"
+      ],
+      "pending_359c": [
+        "extra/decks/kestrel_budget_2026.pptx"
+      ],
+      "unexpected_unreadable": [],
+      "mismatches": [
+        {
+          "rel_key": "data/worldbank/csv/adult_literacy.csv",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/csv/co2_per_capita.csv",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/csv/electric_power_use.csv",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/csv/gdp_current_usd.csv",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/csv/internet_users_pct.csv",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/csv/life_expectancy.csv",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/csv/population_total.csv",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/csv/under5_mortality.csv",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/legacy/adult_literacy.xls",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/legacy/co2_per_capita.xls",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/legacy/electric_power_use.xls",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/legacy/internet_users_pct.xls",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/legacy/life_expectancy.xls",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/legacy/population_total.xls",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/xlsx/adult_literacy.xlsx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/xlsx/co2_per_capita.xlsx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/xlsx/electric_power_use.xlsx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/xlsx/gdp_current_usd.xlsx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/xlsx/internet_users_pct.xlsx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/xlsx/life_expectancy.xlsx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/xlsx/population_total.xlsx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "data/worldbank/xlsx/under5_mortality.xlsx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "decks/Ben_Gulbranson.pptx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "decks/Catherine_Lubetzki.pptx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "decks/New_Bedford_Museum_of_Glass.pptx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "decks/Nicholas_H_Wolfinger.pptx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "decks/The_Best_of_Me_David_Foster_song.pptx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "decks/Vasily_Nebenzya.pptx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "edge/alpha/README.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "edge/beta/nested/deeper/README.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "edge/corrupt.pdf",
+          "reason": "missing from files table (expected status='unreadable')"
+        },
+        {
+          "rel_key": "edge/depot_roster.xls",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "edge/dir with spaces/réunion notes ünï.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "edge/gamma/README.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "edge/quarterly_site_notes_mixed.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "edge/scanned_like_blank.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/1923_24_Williams_Ephs_men_s_ice_hockey_season.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/1946_Ohio_State_Buckeyes_football_team.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/2012_United_States_Senate_election_in_Wyoming.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/A_G_Syjuco.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Aleyna_Ert_rk.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Barbie_in_the_12_Dancing_Princesses.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Benjamin_Scheuer.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Blonay.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Brechin_Monastery.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Carlos_Lyra.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Charles_Sis_Doc_Richardson.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Conflict_of_interest_editing_on_Wikipedia.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Cossack_Western_Australia.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Could_It_Be_Charlie_Worsham_song.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Cyclin_B.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/David_Polonsky.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/East_Gojjam_Zone.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/F_Warren_McFarlan.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Frances_Dickinson_prior.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Francis_Sayles.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Frank_Winters_basketball.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Gabriella_Bosco.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Hina_Altaf.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Home.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Il_mistero_di_Bellavista.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Irreligion_in_Egypt.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/James_Gardner_surveyor.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Jandhyala_Papayya_Sastry.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/John_Story_martyr.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/List_of_lakes_reservoirs_and_dams_in_Kansas.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Merrill_Elam.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Music_Hall_Center_for_the_Performing_Arts.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Naz_Ar_c.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Neue_Anthropologie.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Neuqu_n.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Novoorsky_District.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Onaji_Tsuki_o_Miteiru.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Panchalimedu.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Pedro_Nu_o_Col_n_de_Portugal_6th_Duke_of_Veragua.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Pooja_Sahasrabudhe.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Power_Rangers_S_P_D_video_game.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Quonahalla.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Ramblin_Man_Hank_Williams_song.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Relativity_Space.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Reminders_of_Him.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Rip_in_Time.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Scott_Voyles.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Tang_Fei.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/The_Story_of_a_Disappearance_and_an_Appearance.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/Western_rock_nuthatch.md",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Blumeria_americana.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Boss_video_games.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Chiloglottis_truncata.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Compare_the_Market.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/ECW_World_Tag_Team_Championship.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Elba_Rivera.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Favrile_glass.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Kelvim_Escobar.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Mahammad_Maharramov.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Maria_Pellegrino_Park.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Phil_Spence.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/RAF_15.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Thupten_Jinpa.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/USS_Lyon.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/USS_Newberry.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "notes/plain/Window_period.txt",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/astro-ph-CO/arxiv_2611.33550v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/astro-ph-CO/arxiv_2611.34111v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/astro-ph-CO/arxiv_2611.34172v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/astro-ph-CO/arxiv_2611.34212v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/astro-ph-CO/arxiv_2611.34332v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/astro-ph-CO/arxiv_2611.34350v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/astro-ph-CO/arxiv_2611.34439v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/astro-ph-CO/arxiv_2611.34512v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/astro-ph-CO/arxiv_2611.34650v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CL/arxiv_2611.34785v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CL/arxiv_2611.34819v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CL/arxiv_2611.34823v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CL/arxiv_2611.34831v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CL/arxiv_2611.34920v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CL/arxiv_2611.34923v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CL/arxiv_2611.34928v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CL/arxiv_2611.34935v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CL/arxiv_2611.34938v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CV/arxiv_2611.34863v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CV/arxiv_2611.34877v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CV/arxiv_2611.34884v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CV/arxiv_2611.34899v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CV/arxiv_2611.34912v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CV/arxiv_2611.34914v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-CV/arxiv_2611.34935v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-RO/arxiv_2611.34764v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-RO/arxiv_2611.34811v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-RO/arxiv_2611.34849v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-RO/arxiv_2611.34884v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-RO/arxiv_2611.34914v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/cs-RO/arxiv_2611.34915v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/math-CO/arxiv_2611.34620v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/math-CO/arxiv_2611.34697v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/math-CO/arxiv_2611.34710v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/math-CO/arxiv_2611.34736v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/math-CO/arxiv_2611.34737v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/math-CO/arxiv_2611.34794v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/math-CO/arxiv_2611.34835v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/math-CO/arxiv_2611.34837v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/math-CO/arxiv_2611.34855v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/physics-optics/arxiv_2611.34059v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/physics-optics/arxiv_2611.34146v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/physics-optics/arxiv_2611.34361v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/physics-optics/arxiv_2611.34391v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/physics-optics/arxiv_2611.34454v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/physics-optics/arxiv_2611.34552v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/physics-optics/arxiv_2611.34554v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/physics-optics/arxiv_2611.34578v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/physics-optics/arxiv_2611.34883v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/stat-ML/arxiv_2611.33892v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/stat-ML/arxiv_2611.33950v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/stat-ML/arxiv_2611.34039v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/stat-ML/arxiv_2611.34228v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/stat-ML/arxiv_2611.34452v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/stat-ML/arxiv_2611.34616v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/stat-ML/arxiv_2611.34840v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/stat-ML/arxiv_2611.34888v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "papers/stat-ML/arxiv_2611.34905v1.pdf",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/Alexander_Wade_House.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/Anders_Grubb.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/Dragan_Vujkovi.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/G_C_ng_ng.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/Jacqueline_Frances.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/James_Stewart_Murray_9th_Duke_of_Atholl.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/List_of_San_Diego_International_Film_Festival_awar.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/Maria_McAneny.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/Rick_Smith_American_football_born_1948.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/See_You_Later_Alligator.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "reports/Where_Do_I_Begin_Love_Story.docx",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/1/1000_z_oty_note.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/1/1908_United_States_presidential_election_in_Montana.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/1/1923_24_Williams_Ephs_men_s_ice_hockey_season.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/1/1943_South_Plains_Army_Air_Field_Winged_Commandoes_football_.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/1/1946_Ohio_State_Buckeyes_football_team.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/1/1974_in_Irish_television.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/1/1977_Wimbledon_Championships_Girls_singles.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/1/1991_Georgia_Southern_Eagles_football_team.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/1/1997_in_baseball.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/2/2002_03_Kuwaiti_Premier_League.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/2/2006_BWF_World_Junior_Championships_Boys_doubles.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/2/2012_Caloundra_International_Singles.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/2/2012_Hull_City_Council_election.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/2/2012_United_States_Senate_election_in_Wyoming.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/2/2016_USAC_National_Midget_Series.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/2/2022_Pac_12_Conference_women_s_basketball_tournament.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/2/2023_World_Judo_Championships_Women_s_48_kg.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/2/2024_Fiji_Senior_League.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/4/42nd_International_Emmy_Awards.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/A_D_Leones_de_Occidente.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/A_G_Syjuco.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/Akademia_e_Futbollit.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/Alexander_Volchkov_jurist.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/Alexander_Wade_House.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/Aleyna_Ert_rk.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/Anders_Grubb.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/Andi_Hoti.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/Andrew_Anderson_baseball.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/A/Arcadia_Victoria.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Bandera_Creek.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Barbie_in_the_12_Dancing_Princesses.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Ben_Gulbranson.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Benjamin_Scheuer.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Bie_dziadka.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Birendra_Nath_Mallick.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Black_Flag_Western_Australia.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Blonay.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Blumeria_americana.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Bonlier.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Boss_video_games.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Bradford_R_Wood.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/B/Brechin_Monastery.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/CHMA_FM.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Carlos_Lyra.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Catherine_Lubetzki.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Chandauli_Majhwar_railway_station.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Charles_Sis_Doc_Richardson.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Chiloglottis_truncata.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Clavicytherium.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Coat_of_arms_of_Valais.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Compare_the_Market.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Conference_of_European_Regional_Legislative_Assemblies.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Conflict_of_interest_editing_on_Wikipedia.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Cossack_Western_Australia.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Cotana_joiceyi.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Could_It_Be_Charlie_Worsham_song.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Culture_of_medieval_Poland.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Cyclin_B.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/C/Cynthia_Cidre.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/D/DD_Mizoram.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/D/David_Atkins.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/D/David_Polonsky.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/D/Deh_Mian_Lamerd.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/D/Douglas_High_School_Old_Boys_A_F_C.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/D/Dr_kovce.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/D/Dragan_Vujkovi.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/E/ECW_World_Tag_Team_Championship.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/E/East_Gojjam_Zone.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/E/Edwin_ap_Hywel.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/E/Elba_Rivera.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/E/Epeiromulona_roseata.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/E/Erich_Ahrendt.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/E/estajovice_N_chod_District.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/F_Warren_McFarlan.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/Favrile_glass.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/Firestone_Hydroelectric_Power_Station.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/First_Johnson_County_Asylum.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/First_Weapon_Drawn.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/Frances_Dickinson_prior.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/Francis_Harden_Hollis.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/Francis_Sayles.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/Francis_W_Parker_School_Chicago.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/Frank_Winters_basketball.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/F/Fujisaki_Line.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/G/G_C_ng_ng.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/G/Gabriella_Bosco.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/G/Grugapark.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/G/Guill.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/H/Haematoxylum.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/H/Halves_band.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/H/Hemiargus.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/H/Henry_Schmidt_American_football.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/H/Hina_Altaf.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/H/Hitia.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/H/Hoffmanns_s_titi_monkey.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/H/Home.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/H/Honey_Wheat_and_Laughter.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/I/Il_mistero_di_Bellavista.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/I/Ingrid_Michaelson_discography.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/I/Irreligion_in_Egypt.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/J/Jacqueline_Frances.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/J/James_Gardner_surveyor.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/J/James_Stewart_Murray_9th_Duke_of_Atholl.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/J/Jandhyala_Papayya_Sastry.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/J/John_G_Cotton.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/J/John_Story_martyr.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/K/Karol_Niemczycki.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/K/Kelvim_Escobar.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/K/Kurseong_community_development_block.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/Ladozhsky_Bridge.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/Lard.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/Laval_Two_Mountains.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/Lingga_state_constituency.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/List_of_Akron_Zips_head_football_coaches.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/List_of_Romanian_football_transfers_winter_2016_17.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/List_of_San_Diego_International_Film_Festival_award_winners.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/List_of_South_Korean_films_of_2025.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/List_of_lakes_reservoirs_and_dams_in_Kansas.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/Listed_buildings_in_Newbald.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/Listed_buildings_in_Tarvin.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/Lorenzo_Robitaille.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/Lot_36_Prince_Edward_Island.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/L/Lumbrerornis.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Mahammad_Maharramov.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Maria_McAneny.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Maria_Pellegrino_Park.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Maria_Roberta_Schranz.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Marlborough_Ridge.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Marquis_Opera_House.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Merrill_Elam.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Mettmach.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Mili_Vuka_inovi.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Miriam_Ram_n.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Most_Precious_Love.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Mount_Ney_Western_Australia.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/M/Music_Hall_Center_for_the_Performing_Arts.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/Nariinteel_v_rkhangai.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/National_Highway_161G_India.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/Naz_Ar_c.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/Neue_Anthropologie.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/Neuqu_n.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/New_Bedford_Museum_of_Glass.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/Nicholas_H_Wolfinger.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/Nigel_De_ath.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/Novonukutsky.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/N/Novoorsky_District.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/O/Onaji_Tsuki_o_Miteiru.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/O/Oru_Kal_Oru_Kannadi_soundtrack.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/P/Panchalimedu.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/P/Pedro_Nu_o_Col_n_de_Portugal_6th_Duke_of_Veragua.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/P/Phil_Spence.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/P/Poh_Siew_Wah.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/P/Pooja_Sahasrabudhe.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/P/Portrait_of_Queen_Victoria_Archer_Shee.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/P/Power_Rangers_S_P_D_video_game.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/P/Putinza_District.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/Q/Quonahalla.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/R/RAF_15.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/R/Radetina.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/R/Ramblin_Man_Hank_Williams_song.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/R/Relativity_Space.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/R/Reminders_of_Him.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/R/Rhys_McConnochie.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/R/Rick_Smith_American_football_born_1948.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/R/Rip_in_Time.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/R/Rowley_Lambert.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/SNAC.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/San_Joaquin_Street_station.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Sanjukta_Panigrahi.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Scott_Voyles.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/See_You_Later_Alligator.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Sena_Jeter_Naslund.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Shadows_in_a_Conflict.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Shawn_Medved.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Siml_ngsdalen.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Sir_David_Baird_1st_Baronet.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/St_Catherine_s_College_Wellington.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/St_Peter_s_Church_Wintringham.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Super_Girl_album.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Suterkopf.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/S/Symbols_for_Legacy_Computing.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/T/Tang_Fei.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/T/The_Best_of_Me_David_Foster_song.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/T/The_Story_of_a_Disappearance_and_an_Appearance.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/T/Thupten_Jinpa.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/T/Transtillaspis_armifera.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/T/Tridecahedron.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/T/Tuncheng.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/U/UAAP_Season_87.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/U/USS_Lyon.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/U/USS_Newberry.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/U/United_Nations_Security_Council_Resolution_1987.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/V/Valorant_Masters_Reykjav_k_2022.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/V/Vasily_Nebenzya.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/W/Western_rock_nuthatch.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/W/Where_Do_I_Begin_Love_Story.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/W/Window_period.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/Y/Yves_M_zard.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/Z/Zarach_County.html",
+          "reason": "missing from files table (expected status='ok')"
+        },
+        {
+          "rel_key": "wiki/Z/Zemstvo_of_Maritime_Territory.html",
+          "reason": "missing from files table (expected status='ok')"
+        }
+      ],
+      "corpus_dir": "/home/anthony.martin.navarez/AI-231-ME4-w250/out/ins2/corpus",
+      "db_path": "/home/anthony.martin.navarez/AI-231-ME4-w250/out/ins2/corpus.db",
+      "files_copied": 25,
+      "symlinks_found": 0,
+      "wall_s": 67.26,
+      "peak_rss_mb": 422.71,
+      "ceiling_failures": [],
+      "warm_reingest": {
+        "passed": true,
+        "wall_s": 35.921,
+        "peak_rss_mb": 132.0,
+        "diffs": []
+      },
+      "ocr_resume": {
+        "passed": true,
+        "skipped": false,
+        "chunks": 9
+      }
+    }
+  },
+  "error": null,
+  "passed": false,
+  "exit_code": 1
+}

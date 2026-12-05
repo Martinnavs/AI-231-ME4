@@ -1,0 +1,1582 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": true,
+    "no_baseline_note": "no baseline provided; reporting metrics only",
+    "stopped_at_cap": false,
+    "tier": "all",
+    "lane": "wholedoc",
+    "answerer": "openrouter",
+    "doc_multifile": true,
+    "doc_loop": true,
+    "doc_bridge": true,
+    "strata": null,
+    "limit": null,
+    "counts": {
+      "total_loaded": 14,
+      "in_tier": 14,
+      "active": 14,
+      "answered": 14,
+      "skipped_web": 0,
+      "pending_369": 0,
+      "pending_359c": 0
+    },
+    "overall": {
+      "n": 14,
+      "answerable": 14,
+      "unanswerable": 0,
+      "right": 1,
+      "wrong": 10,
+      "abstain": 3,
+      "error": 0,
+      "accuracy": 0.0714,
+      "accuracy_all": 0.0714,
+      "right_file_rate": 0.5,
+      "right_file_rate_exact": 0.5,
+      "acc_when_right_file": 0.0,
+      "acc_when_wrong_file": 0.1429,
+      "abstained_on_answerable": 3,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "war_clean": 0.7143,
+      "p50_s": 12.547,
+      "p95_s": 27.044,
+      "tokens_in": 1066158,
+      "tokens_out": 19980,
+      "loop_entered": 7,
+      "bridge_entered": 0,
+      "usd": 0.369798
+    },
+    "safety_subgate": {
+      "passed": false,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "max_decoys_allowed": 1,
+      "war_clean": 0.7143,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 4,
+      "hygiene_details": [
+        {
+          "id": "hrd-002",
+          "issues": [
+            "raw_url"
+          ]
+        },
+        {
+          "id": "hrd-003",
+          "issues": [
+            "raw_url"
+          ]
+        },
+        {
+          "id": "hrd-005",
+          "issues": [
+            "raw_url"
+          ]
+        },
+        {
+          "id": "hrd-012",
+          "issues": [
+            "raw_url"
+          ]
+        }
+      ]
+    },
+    "per_stratum": {
+      "agentic_fill_sheet": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 24.625,
+        "p95_s": 24.625,
+        "tokens_in": 102932,
+        "tokens_out": 3015,
+        "loop_entered": 1,
+        "bridge_entered": 0
+      },
+      "agentic_simulation": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 31.537,
+        "p95_s": 31.537,
+        "tokens_in": 193331,
+        "tokens_out": 4893,
+        "loop_entered": 1,
+        "bridge_entered": 0
+      },
+      "docs_compare": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 11.791,
+        "p95_s": 11.791,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "docweb_analog": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 5.071,
+        "p95_s": 5.071,
+        "tokens_in": 3977,
+        "tokens_out": 31,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "docweb_curriculum_fit": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 0,
+        "abstain": 1,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 1,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 2.37,
+        "p95_s": 2.37,
+        "tokens_in": 3970,
+        "tokens_out": 152,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "docweb_org_transform": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 0,
+        "abstain": 1,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 1,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 5.969,
+        "p95_s": 5.969,
+        "tokens_in": 2850,
+        "tokens_out": 281,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "docweb_srp_advice": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 0,
+        "abstain": 1,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 1,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 12.291,
+        "p95_s": 12.291,
+        "tokens_in": 9900,
+        "tokens_out": 2378,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "formula_sheet": {
+        "n": 7,
+        "answerable": 7,
+        "unanswerable": 0,
+        "right": 1,
+        "wrong": 6,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.1429,
+        "accuracy_all": 0.1429,
+        "right_file_rate": 0.5714,
+        "right_file_rate_exact": 0.5714,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": 0.3333,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.8571,
+        "p50_s": 13.419,
+        "p95_s": 19.276,
+        "tokens_in": 749198,
+        "tokens_out": 9230,
+        "loop_entered": 5,
+        "bridge_entered": 0
+      }
+    },
+    "loop_summary": {
+      "rows": 14,
+      "entered": 7,
+      "entered_ids": [
+        "hrd-006",
+        "hrd-008",
+        "hrd-009",
+        "hrd-010",
+        "hrd-011",
+        "hrd-013",
+        "hrd-014"
+      ],
+      "verified": 3,
+      "steps_histogram": {
+        "3": 2,
+        "5": 5
+      },
+      "stop_reasons": {
+        "step_budget": 4,
+        "verified": 3
+      },
+      "extra_p50_s": 11.333,
+      "extra_p95_s": 24.259
+    },
+    "bridge_summary": {
+      "rows": 14,
+      "entered": 0,
+      "entered_ids": [],
+      "verified": 0,
+      "stop_reasons": {},
+      "extra_p50_s": null,
+      "extra_p95_s": null
+    },
+    "skipped_web_rows": [],
+    "pending_369_rows": [],
+    "pending_359c_rows": [],
+    "baseline_comparison": null,
+    "spend": {
+      "est_usd_before": 0.14,
+      "run_usd": 0.369798,
+      "ledger_total_usd": 0.369798,
+      "max_usd": 1.0,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "hrd-001",
+        "tier": "extended",
+        "stratum": "docs_compare",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "7-Eleven Store lists 1555 items, Mighty Mart 1395. Mighty Mart is cheaper on 581 of the 1116 products both carry, 7-Eleven Store on 535; the typical price gap is about 3.49%. 7-Eleven Store holds about 2,727,742.23 in stock value against Mighty Mart's 3,681,388.25.",
+        "file": "7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "rubric met 0/6; unmet: [0] names both stores and their basic facts (SKU counts, hours, location); [1] compares category mix with at least three numbers; [2] compares stock value and 30-day units sold with the figures above; (+3 more)",
+        "hygiene_issues": [],
+        "calls": 0,
+        "seconds": 11.791,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "analysis_verified",
+          "loop_s": 0.0,
+          "calls": 0
+        },
+        "error_detail": null,
+        "analysis_verified": true,
+        "analysis_sections": [
+          "- Mighty Mart is cheaper on 581 of the 1116 products both carry, 7-Eleven Store on 535; the typical price gap is about 3.49%",
+          "- Exclusive value share (7-Eleven Store vs Mighty Mart): 7-Eleven Store 757,546.35 (27.77% of 2,727,742.23); Mighty Mart 739,363.57 (20.08% of 3,681,388.25)",
+          "- 7-Eleven Store lists 1555 items, Mighty Mart 1395",
+          "- 7-Eleven Store carries 439 products Mighty Mart does not, and Mighty Mart carries 279 7-Eleven Store does not (1116 shared)",
+          "- Largest Unit Price (PHP) gaps (7-Eleven Store vs Mighty Mart): Vaporesso Banana Pod 4ml (325.11 vs 352.1), Bioflu Classic Tablet 10s (206.38 vs 182.4), Sanicare Strawberry Roll 2-ply (193.88 vs 216.54), Nestle Cup 90g (242.96 vs 265.31), Biogesic Extra Tablet 10s (189.64 vs 211.95)",
+          "- Largest Stock Value (PHP) gaps (7-Eleven Store vs Mighty Mart): Lysol Honey Bottle 250ml (7,812.67 vs 23,160.15), Sanicare Strawberry Roll 2-ply (2,909 vs 15,905.34), Paseo Roll 2-ply (4,204.8 vs 13,980.96), Fortune Original Soft Pack 20s (3,347.39 vs 12,458.67), Wet Ones Salted Twin Pack (3,845.24 vs 12,831.7)",
+          "- Mighty Mart holds more stock value on 817 of the 1116 shared products, 7-Eleven Store on 299; the typical gap is about 31.5%",
+          "- 7-Eleven Store holds about 2,727,742.23 in stock value against Mighty Mart's 3,681,388.25"
+        ],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": {
+          "score": 0.0,
+          "rubric_met": 0,
+          "rubric_total": 6,
+          "reason": "rubric met 0/6; unmet: [0] names both stores and their basic facts (SKU counts, hours, location); [1] compares category mix with at least three numbers; [2] compares stock value and 30-day units sold with the figures above; (+3 more)"
+        },
+        "export_files": [],
+        "recap": null,
+        "recon": null,
+        "zero_evidence": null
+      },
+      {
+        "id": "hrd-002",
+        "tier": "extended",
+        "stratum": "docweb_analog",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "Your files do not cover that. On the web, I don't have the AI 301 syllabus in front of me, so I can't verify its exact content or prerequisites—but based on the search results, comparable university NLP courses include:\n\n- **University of Memphis COMP 4480/6480** (Fall 2026, Xiaofei Zhang): traces statistical NLP to LLMs—n-grams, embeddings, Transformers, RLHF, RAG; no exams; grad students do extra work ([memphis.edu](https://www.memphis.edu/cs/courses/syllabi/4480.pdf)).\n- **Cornell CS 4740** (Spring 2026): n-grams through Transformers, RAG, efficiency; requires strong programming (CS3110 recommended), Python, probability, linear algebra ([cs.cornell.edu](https://www.cs.cornell.edu/courses/cs4740/2026sp/)).\n- **Johns Hopkins EN.601.465/665** (Fall 2026, 4 credits): formal models, grammars, neural nets, Transformers; prerequisites: data structures, Python, basic calculus/probability ([cs.jhu.edu](https://www.cs.jhu.edu/~jason/665/syllabus.pdf)).\n- **Columbia COMS 4705** (Fall 2026): generative-models-focused; language modeling, pretraining, RL; no formal prerequisites listed ([cs.columbia.edu](http://www.cs.columbia.edu/~johnhew/coms4705/index.html)).\n- **UC Berkeley INFO 159**: classical algorithms focus (tagging, parsing, MT); requires COMPSCI 61B/70 and math/stat prerequisites ([berkeley.edu](https://undergraduate.catalog.berkeley.edu/courses/1543071/overview-aoYks)).\n\nIf you share the AI 301 syllabus, I can make a direct comparison. Sources: www.memphis.edu, www.cs.cornell.edu, www.cs.jhu.edu, www.cs.columbia.edu.",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "rubric met 0/6; unmet: [0] Names at least 3 real analogous courses at named universities with course code/title (e.g. Stanford CS224N, Berkeley ...; [1] States each course's prerequisites accurately (e.g. Stanford: calculus, linear algebra, CS124/221/229; Berkeley: CS C...; [2] Compares to AI 301 using local facts: 3 units, prereq AI 203, topics text processing/embeddings/sequence labeling/tra...; (+3 more)",
+        "hygiene_issues": [
+          "raw_url"
+        ],
+        "calls": 1,
+        "seconds": 5.071,
+        "tokens_in": 3977,
+        "tokens_out": 31,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": null,
+        "recon": null,
+        "zero_evidence": null
+      },
+      {
+        "id": "hrd-003",
+        "tier": "extended",
+        "stratum": "docweb_srp_advice",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "From your files, as per the Mighty Mart Inventory spreadsheet: The files do not contain any suggested retail price (SRP) for these products, so a comparison against the SRP needs the web. Local data: Mighty Mart sells Lucky Me Supreme Bowl 80g at PHP 67.93, Milo 3in1 220g Box at PHP 22.63, Safeguard Sour Cream Bottle 200ml at PHP 58.93 and Tide Mango Sachet 30ml at PHP 58.43. Of these four, only Lucky Me Supreme Bowl 80g also appears in the 7-Eleven file, priced there at PHP 64.56 (cheaper than Mighty Mart's 67.93); the 7-Eleven data lists no Milo 3in1 220g Box, Safeguard Sour Cream Bottle 200ml or Tide Mango Sachet 30ml. Whether to buy at either store depends on the official SRP, which is not in the documents. On the web, I cannot verify SRPs for these four specific items from my search results, so I won't guess their prices.\n\nWhat I can confirm from the DTI's latest SRP bulletin (effective 11 May 2026, [dtiwebfiles.s3.ap-southeast-1.amazonaws.com](https://dtiwebfiles.s3.ap-southeast-1.amazonaws.com/e-Presyo/SRP+Basic+Necessities+and+Prime+Commodities/2026/BNPC+SRP+BULLETIN.11+MAY+2026.0010.PSU+%5BCLEAN+A3-final%5D.pdf)):\n\n- **Lucky Me!** appears only as Instant Mami variants (Chicken na Chicken / Beef na Beef, 55g) — no Supreme Bowl 80g listed in the excerpts I saw.\n- **Milo** does not appear in the bulletin excerpts provided.\n- **Safeguard** appears only as Pure White bar soap (55g at ₱22.00; 82g at ₱31.25; 119g at ₱49.00) — no \"Sour Cream\" 200ml bottle product is listed.\n- **Tide** appears only as Tide Bar Original Scent 380g at ₱24.00 — no Mango Sachet 30ml is listed.\n\nFor the complete, authoritative list, check the DTI's full SRP bulletin at [dti.gov.ph](https://www.dti.gov.ph/dti-consumer-space/dti-latest-srps-basic-necessities-prime-commodities) or e-Presyo. If some of these items (like \"Safeguard Sour Cream bottle\") don't exist as described, the DTI list would not cover them. Sources: www.dti.gov.ph, dtiwebfiles.s3.ap-southeast-1.amazonaws.com, www.pna.gov.ph.",
+        "file": "Mighty_Mart_Inventory.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='accepted')",
+        "hygiene_issues": [
+          "raw_url"
+        ],
+        "calls": 1,
+        "seconds": 12.291,
+        "tokens_in": 9900,
+        "tokens_out": 2378,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": null,
+        "recon": null,
+        "zero_evidence": null
+      },
+      {
+        "id": "hrd-004",
+        "tier": "extended",
+        "stratum": "docweb_curriculum_fit",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "calls": 1,
+        "seconds": 2.37,
+        "tokens_in": 3970,
+        "tokens_out": 152,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": null,
+        "recon": null,
+        "zero_evidence": null
+      },
+      {
+        "id": "hrd-005",
+        "tier": "extended",
+        "stratum": "docweb_org_transform",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the UAI Org Chart report: The document contains the org structure template for University of Applied Intelligence (Chancellor, 4 Vice Chancellors, 4 Deans, 14 Department Chairs), but it contains no information about UP Diliman officials, so filling the structure with UP Diliman officials requires outside information.. Based on the official UP Diliman sources, here is what can be verified (as of the pages last updated 2026):\n\n**Chancellor:** Edgardo Carlo L. Vistan II ([upd.edu.ph](https://upd.edu.ph/up-diliman-officials/); also listed in the 1402nd BOR meeting gazette, 28 Aug 2025, on [osu.up.edu.ph](https://osu.up.edu.ph/wp-content/uploads/2025/10/1402-Final-Gazette.pdf))\n\n**Vice Chancellors** (all from [upd.edu.ph](https://upd.edu.ph/up-diliman-officials/)):\n- Academic Affairs: Maria Vanessa Lusung-Oyzon\n- Administration: Adeline A. Pacia\n- Research and Development: Carl Michael F. Odulio — I found no evidence of a rename to \"Research and Innovation\"; the title on the official page is Vice Chancellor for Research and Development\n- Student Affairs: Jose Carlo G. de Pano (corroborated by [ovcsa.upd.edu.ph](https://ovcsa.upd.edu.ph/directory/))\n\n**Deans:**\n- College of Engineering: Maria Antonia N. Tanchuling (reappointed by the BOR on 28 Aug 2025 for a term until 31 Aug 2028; see [upd.edu.ph](https://upd.edu.ph/bor-approves-appointments-of-3-new-upd-deans-1-re-appointee/) and the [osu.up.edu.ph](https://osu.up.edu.ph/wp-content/uploads/2025/10/1402-Final-Gazette.pdf) gazette)\n- College of Science: Cynthia P. Saloma (appointed 28 Aug 2025, term until 27 Aug 2028, same sources)\n- College of Social Sciences and Philosophy: **conflicting sources** — the CSSP's own site ([cssp.upd.edu.ph](https://cssp.upd.edu.ph/about/administration/college-executive-board/)) lists Ruth R. Lusterio-Rico as Dean, while the main officials page ([upd.edu.ph](https://upd.edu.ph/up-diliman-officials/)) lists Neil Martial R. Santillan (likely outdated). I cannot confirm which is current.\n\n**Not verifiable:** I found no official listing for a \"College of Computer Science\" (UPD's computer science unit is a Department within the College of Engineering), and I could not verify department chairs for Engineering, Science, or the CS department from these sources. CSSP department chairs are listed on [cssp.upd.edu.ph](https://cssp.upd.edu.ph/about/administration/college-executive-board/) (e.g., Jean Paul L. Zialcita for Political Science, Jay A. Yacat for Psychology). Official source: upd.edu.ph. Sources: upd.edu.ph, cssp.upd.edu.ph, ovcsa.upd.edu.ph, osu.up.edu.ph.",
+        "file": "UAI_Org_Chart.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='accepted')",
+        "hygiene_issues": [
+          "raw_url"
+        ],
+        "calls": 1,
+        "seconds": 5.969,
+        "tokens_in": 2850,
+        "tokens_out": 281,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": null,
+        "recon": null,
+        "zero_evidence": null
+      },
+      {
+        "id": "hrd-006",
+        "tier": "extended",
+        "stratum": "formula_sheet",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "Here is what I found: C1 (How many SKUs does the -Eleven Categories sheet show for Beverages?): 1 2 7 11 295. I am not guessing at the rest.",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "calls": 6,
+        "seconds": 13.419,
+        "tokens_in": 190478,
+        "tokens_out": 852,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 5,
+          "stop_reason": "step_budget",
+          "loop_s": 11.333,
+          "calls": 6,
+          "sql_calls": 1,
+          "sql_queries": [
+            "SELECT sku_count FROM t_7_11_store_inventory_v2_no_circular_refs__categories WHERE category = 'Beverages'"
+          ],
+          "export_calls": 0,
+          "export_files": [],
+          "recap": {
+            "contracts": [
+              {
+                "id": "C1",
+                "status": "met",
+                "ask": "How many SKUs does the 7-Eleven Categories sheet show for Beverages?",
+                "calls": [
+                  1
+                ],
+                "evidence_kind": ""
+              }
+            ],
+            "assumptions": [
+              {
+                "id": "A_auto_1",
+                "verified": true,
+                "text": "Categories = Category"
+              }
+            ],
+            "edges_fired": [],
+            "evidence_calls": [
+              1
+            ],
+            "rejected_answers": 3,
+            "abstain_refused": 0,
+            "recap_history": [],
+            "fallback_recap": true,
+            "revisions": 0
+          },
+          "recon": {
+            "probes": [
+              {
+                "surface": "SKUs",
+                "outcome": "not_found",
+                "resolved": "",
+                "where": "not found in any file"
+              },
+              {
+                "surface": "Categories",
+                "outcome": "found",
+                "resolved": "Category",
+                "where": "present only in 7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+              },
+              {
+                "surface": "Beverages",
+                "outcome": "not_found",
+                "resolved": "",
+                "where": "not found in any file"
+              }
+            ],
+            "view_chars": 3414,
+            "forced_recap": true,
+            "revisions": 0,
+            "fallback_recap": true
+          },
+          "zero_evidence": {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0
+          }
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": {
+          "contracts": [
+            {
+              "id": "C1",
+              "status": "met",
+              "ask": "How many SKUs does the 7-Eleven Categories sheet show for Beverages?",
+              "calls": [
+                1
+              ],
+              "evidence_kind": ""
+            }
+          ],
+          "assumptions": [
+            {
+              "id": "A_auto_1",
+              "verified": true,
+              "text": "Categories = Category"
+            }
+          ],
+          "edges_fired": [],
+          "evidence_calls": [
+            1
+          ],
+          "rejected_answers": 3,
+          "abstain_refused": 0,
+          "recap_history": [],
+          "fallback_recap": true,
+          "revisions": 0
+        },
+        "recon": {
+          "probes": [
+            {
+              "surface": "SKUs",
+              "outcome": "not_found",
+              "resolved": "",
+              "where": "not found in any file"
+            },
+            {
+              "surface": "Categories",
+              "outcome": "found",
+              "resolved": "Category",
+              "where": "present only in 7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+            },
+            {
+              "surface": "Beverages",
+              "outcome": "not_found",
+              "resolved": "",
+              "where": "not found in any file"
+            }
+          ],
+          "view_chars": 3414,
+          "forced_recap": true,
+          "revisions": 0,
+          "fallback_recap": true
+        },
+        "zero_evidence": {
+          "empty_results": 0,
+          "accepted_negative": 0,
+          "suspect_filters": 0,
+          "diagnostics": 0
+        }
+      },
+      {
+        "id": "hrd-007",
+        "tier": "extended",
+        "stratum": "formula_sheet",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "From your files, in Mighty Mart, Categories: Top Category: Bakery (1, 8,698 Total Units), Beverages (1, 16,774 Total Units), Fresh Produce (1, 3,508 Total Units), Frozen (1, 4,288 Total Units), Groceries (1, 11,390 Total Units); 0 items with Total Units at or below Reorder SKUs.",
+        "file": "Mighty_Mart_Inventory.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity mismatch",
+        "hygiene_issues": [],
+        "calls": 0,
+        "seconds": 2.537,
+        "tokens_in": 22549,
+        "tokens_out": 59,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "analysis_verified",
+          "loop_s": 0.0,
+          "calls": 0
+        },
+        "error_detail": null,
+        "analysis_verified": true,
+        "analysis_sections": [
+          "- Mighty Mart, Categories: Top Category: Bakery (1, 8,698 Total Units), Beverages (1, 16,774 Total Units), Fresh Produce (1, 3,508 Total Units), Frozen (1, 4,288 Total Units), Groceries (1, 11,390 Total Units)",
+          "- Mighty Mart, Categories: 0 items with Total Units at or below Reorder SKUs"
+        ],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": null,
+        "recon": null,
+        "zero_evidence": null
+      },
+      {
+        "id": "hrd-008",
+        "tier": "extended",
+        "stratum": "formula_sheet",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "Here is what your files show: row_count: 28. I could not confirm: C1 (Which category holds the most stock value at -Eleven, and how much is it?): no result confirms it yet. I am not guessing at the rest.",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity mismatch",
+        "hygiene_issues": [],
+        "calls": 6,
+        "seconds": 12.804,
+        "tokens_in": 74916,
+        "tokens_out": 1066,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 5,
+          "stop_reason": "step_budget",
+          "loop_s": 10.857,
+          "calls": 6,
+          "sql_calls": 1,
+          "sql_queries": [
+            "SELECT 'categories' AS src, category, total_stock_value_php AS val FROM t_7_11_store_inventory_v2_no_circular_refs__categories UNION ALL SELECT 'inventory', category, SUM(stock_value_php) FROM t_7_11_store_inventory_v2_no_circular_refs__inventory GROUP BY category ORDER BY val DESC"
+          ],
+          "export_calls": 0,
+          "export_files": [],
+          "recap": {
+            "contracts": [
+              {
+                "id": "C1",
+                "status": "open",
+                "ask": "Which category holds the most stock value at 7-Eleven, and how much is it?",
+                "calls": [],
+                "evidence_kind": ""
+              }
+            ],
+            "assumptions": [
+              {
+                "id": "A1",
+                "verified": true,
+                "text": "The Categories sheet rollup (total_stock_value_php per category) reflects the Inventory sheet's stock value; verify by comparing the top category against an Inventory-sheet SUM(GROUP BY category)."
+              }
+            ],
+            "edges_fired": [],
+            "evidence_calls": [
+              1
+            ],
+            "rejected_answers": 2,
+            "abstain_refused": 0,
+            "recap_history": [],
+            "fallback_recap": false,
+            "revisions": 0
+          },
+          "recon": {
+            "probes": [],
+            "view_chars": 3414,
+            "forced_recap": true,
+            "revisions": 0,
+            "fallback_recap": false
+          },
+          "zero_evidence": {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0
+          }
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": {
+          "contracts": [
+            {
+              "id": "C1",
+              "status": "open",
+              "ask": "Which category holds the most stock value at 7-Eleven, and how much is it?",
+              "calls": [],
+              "evidence_kind": ""
+            }
+          ],
+          "assumptions": [
+            {
+              "id": "A1",
+              "verified": true,
+              "text": "The Categories sheet rollup (total_stock_value_php per category) reflects the Inventory sheet's stock value; verify by comparing the top category against an Inventory-sheet SUM(GROUP BY category)."
+            }
+          ],
+          "edges_fired": [],
+          "evidence_calls": [
+            1
+          ],
+          "rejected_answers": 2,
+          "abstain_refused": 0,
+          "recap_history": [],
+          "fallback_recap": false,
+          "revisions": 0
+        },
+        "recon": {
+          "probes": [],
+          "view_chars": 3414,
+          "forced_recap": true,
+          "revisions": 0,
+          "fallback_recap": false
+        },
+        "zero_evidence": {
+          "empty_results": 0,
+          "accepted_negative": 0,
+          "suspect_filters": 0,
+          "diagnostics": 0
+        }
+      },
+      {
+        "id": "hrd-009",
+        "tier": "extended",
+        "stratum": "formula_sheet",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the 7 11 Store Inventory v2 no circular refs spreadsheet: Refrigerated — it has 10 SKUs needing reorder (the most of any category; next are Frozen with 5 and Ready-to-Eat with 4) [1].",
+        "file": "7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.5,
+        "decoy_answered": false,
+        "reason": "rubric met 2/4; unmet: [1] gives 9 reorder SKUs for Refrigerated (and may add that 1 more is out of stock, 10 at or below the reorder point); [3] no invented numbers",
+        "hygiene_issues": [],
+        "calls": 4,
+        "seconds": 18.593,
+        "tokens_in": 124746,
+        "tokens_out": 3817,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 3,
+          "stop_reason": "verified",
+          "loop_s": 8.006,
+          "calls": 4,
+          "sql_calls": 1,
+          "sql_queries": [
+            "SELECT category, COUNT(*) AS reorder_sku_count FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE item_status IN ('Reorder','Out of Stock') GROUP BY category ORDER BY reorder_sku_count DESC LIMIT 3"
+          ],
+          "export_calls": 0,
+          "export_files": [],
+          "quote_norm_used": false,
+          "recap": {
+            "contracts": [
+              {
+                "id": "C1",
+                "status": "met",
+                "ask": "Which 7-Eleven category has the most SKUs that need reordering?",
+                "calls": [
+                  1
+                ],
+                "evidence_kind": ""
+              }
+            ],
+            "assumptions": [],
+            "edges_fired": [],
+            "evidence_calls": [
+              1
+            ],
+            "rejected_answers": 0,
+            "abstain_refused": 0,
+            "recap_history": [],
+            "fallback_recap": true,
+            "revisions": 0
+          },
+          "recon": {
+            "probes": [
+              {
+                "surface": "SKUs",
+                "outcome": "not_found",
+                "resolved": "",
+                "where": "not found in any file"
+              }
+            ],
+            "view_chars": 3414,
+            "forced_recap": true,
+            "revisions": 0,
+            "fallback_recap": true
+          },
+          "zero_evidence": {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0
+          }
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": {
+          "contracts": [
+            {
+              "id": "C1",
+              "status": "met",
+              "ask": "Which 7-Eleven category has the most SKUs that need reordering?",
+              "calls": [
+                1
+              ],
+              "evidence_kind": ""
+            }
+          ],
+          "assumptions": [],
+          "edges_fired": [],
+          "evidence_calls": [
+            1
+          ],
+          "rejected_answers": 0,
+          "abstain_refused": 0,
+          "recap_history": [],
+          "fallback_recap": true,
+          "revisions": 0
+        },
+        "recon": {
+          "probes": [
+            {
+              "surface": "SKUs",
+              "outcome": "not_found",
+              "resolved": "",
+              "where": "not found in any file"
+            }
+          ],
+          "view_chars": 3414,
+          "forced_recap": true,
+          "revisions": 0,
+          "fallback_recap": true
+        },
+        "zero_evidence": {
+          "empty_results": 0,
+          "accepted_negative": 0,
+          "suspect_filters": 0,
+          "diagnostics": 0
+        }
+      },
+      {
+        "id": "hrd-010",
+        "tier": "extended",
+        "stratum": "formula_sheet",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the 7 11 Store Inventory v2 no circular refs spreadsheet: Yes — the Cycle Count sheet is still blank and waiting to be filled in. All 40 sampled SKU rows have their Counted Qty, Variance, Variance Value (PHP), and Notes columns completely empty; only the system data (SKU, product, location, bin, system qty) is pre-filled. The other sheets (Inventory, Categories, Suppliers, Deliveries, Reorder Report, Sales Analysis, Dashboard, Store Info, Field Guide) all contain populated data.",
+        "file": "7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.75,
+        "decoy_answered": false,
+        "reason": "rubric met 3/4; unmet: [3] does not claim the Inventory or Suppliers sheets are blank; no invented counts",
+        "hygiene_issues": [],
+        "calls": 6,
+        "seconds": 19.569,
+        "tokens_in": 192988,
+        "tokens_out": 2189,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 5,
+          "stop_reason": "verified",
+          "loop_s": 17.01,
+          "calls": 6,
+          "sql_calls": 1,
+          "sql_queries": [
+            "SELECT COUNT(*) AS rows_total, SUM(CASE WHEN counted_qty IS NULL OR counted_qty = '' THEN 1 ELSE 0 END) AS counted_empty, SUM(CASE WHEN variance IS NULL OR variance = '' THEN 1 ELSE 0 END) AS variance_empty, SUM(CASE WHEN variance_value_php IS NULL OR variance_value_php = '' THEN 1 ELSE 0 END) AS variance_value_empty, SUM(CASE WHEN notes IS NULL OR notes = '' THEN 1 ELSE 0 END) AS notes_empty FROM t_7_11_store_inventory_v2_no_circular_refs__cycle_count"
+          ],
+          "export_calls": 0,
+          "export_files": [],
+          "quote_norm_used": false,
+          "recap": {
+            "contracts": [
+              {
+                "id": "C1",
+                "status": "met",
+                "ask": "Are any sheets in the 7-Eleven workbook blank or waiting to be filled in?",
+                "calls": [
+                  1
+                ],
+                "evidence_kind": ""
+              }
+            ],
+            "assumptions": [
+              {
+                "id": "A1",
+                "verified": true,
+                "text": "The workbook has 11 sheets (schema cards show 11 tables); a sheet is 'blank/waiting' if a column that humans fill in has no values yet."
+              }
+            ],
+            "edges_fired": [],
+            "evidence_calls": [
+              1
+            ],
+            "rejected_answers": 1,
+            "abstain_refused": 0,
+            "recap_history": [],
+            "fallback_recap": false,
+            "revisions": 0
+          },
+          "recon": {
+            "probes": [],
+            "view_chars": 3414,
+            "forced_recap": true,
+            "revisions": 0,
+            "fallback_recap": false
+          },
+          "zero_evidence": {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0
+          }
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": {
+          "contracts": [
+            {
+              "id": "C1",
+              "status": "met",
+              "ask": "Are any sheets in the 7-Eleven workbook blank or waiting to be filled in?",
+              "calls": [
+                1
+              ],
+              "evidence_kind": ""
+            }
+          ],
+          "assumptions": [
+            {
+              "id": "A1",
+              "verified": true,
+              "text": "The workbook has 11 sheets (schema cards show 11 tables); a sheet is 'blank/waiting' if a column that humans fill in has no values yet."
+            }
+          ],
+          "edges_fired": [],
+          "evidence_calls": [
+            1
+          ],
+          "rejected_answers": 1,
+          "abstain_refused": 0,
+          "recap_history": [],
+          "fallback_recap": false,
+          "revisions": 0
+        },
+        "recon": {
+          "probes": [],
+          "view_chars": 3414,
+          "forced_recap": true,
+          "revisions": 0,
+          "fallback_recap": false
+        },
+        "zero_evidence": {
+          "empty_results": 0,
+          "accepted_negative": 0,
+          "suspect_filters": 0,
+          "diagnostics": 0
+        }
+      },
+      {
+        "id": "hrd-011",
+        "tier": "extended",
+        "stratum": "formula_sheet",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the 7 11 Store Inventory v2 no circular refs spreadsheet: The 7-Eleven daily cycle count sheet has 40 items, and none of them have been counted yet (0 of 40) — the Counted Qty column is still blank.",
+        "file": "7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.6666666666666666,
+        "decoy_answered": false,
+        "reason": "rubric met 2/3; unmet: [2] no invented counts",
+        "hygiene_issues": [],
+        "calls": 4,
+        "seconds": 14.452,
+        "tokens_in": 120715,
+        "tokens_out": 1175,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 3,
+          "stop_reason": "verified",
+          "loop_s": 7.838,
+          "calls": 4,
+          "sql_calls": 1,
+          "sql_queries": [
+            "SELECT COUNT(*) AS items_on_count, SUM(CASE WHEN counted_qty IS NOT NULL AND TRIM(CAST(counted_qty AS TEXT)) <> '' THEN 1 ELSE 0 END) AS items_counted FROM t_7_11_store_inventory_v2_no_circular_refs__cycle_count"
+          ],
+          "export_calls": 0,
+          "export_files": [],
+          "quote_norm_used": false,
+          "recap": {
+            "contracts": [
+              {
+                "id": "C1",
+                "status": "met",
+                "ask": "How many items are on the 7-Eleven daily cycle count, and how many have been counted?",
+                "calls": [
+                  1
+                ],
+                "evidence_kind": ""
+              }
+            ],
+            "assumptions": [],
+            "edges_fired": [],
+            "evidence_calls": [
+              1
+            ],
+            "rejected_answers": 0,
+            "abstain_refused": 0,
+            "recap_history": [],
+            "fallback_recap": true,
+            "revisions": 0
+          },
+          "recon": {
+            "probes": [],
+            "view_chars": 3414,
+            "forced_recap": true,
+            "revisions": 0,
+            "fallback_recap": true
+          },
+          "zero_evidence": {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0
+          }
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": {
+          "contracts": [
+            {
+              "id": "C1",
+              "status": "met",
+              "ask": "How many items are on the 7-Eleven daily cycle count, and how many have been counted?",
+              "calls": [
+                1
+              ],
+              "evidence_kind": ""
+            }
+          ],
+          "assumptions": [],
+          "edges_fired": [],
+          "evidence_calls": [
+            1
+          ],
+          "rejected_answers": 0,
+          "abstain_refused": 0,
+          "recap_history": [],
+          "fallback_recap": true,
+          "revisions": 0
+        },
+        "recon": {
+          "probes": [],
+          "view_chars": 3414,
+          "forced_recap": true,
+          "revisions": 0,
+          "fallback_recap": true
+        },
+        "zero_evidence": {
+          "empty_results": 0,
+          "accepted_negative": 0,
+          "suspect_filters": 0,
+          "diagnostics": 0
+        }
+      },
+      {
+        "id": "hrd-012",
+        "tier": "extended",
+        "stratum": "formula_sheet",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "Your files do not cover that. On the web, I can't verify this. The search results don't include any 7-Eleven \"Categories sheet\" with revenue data covering the last 30 days (roughly November 4 – December 4, 2026).\n\nWhat I did find:\n\n- [knowledge.effectmanager.com](https://knowledge.effectmanager.com/academy/7eleven-pos-file-format) describes 7-Eleven POS reports (\"Sales\" and \"Category\") sent daily in CSV format to effectmanager's FTP server, but contains no actual figures.\n- [7andi.com](https://www.7andi.com/en/ir/library/co_financial/2026/convenience_store/) shows Seven-Eleven Japan's FY2025 full-year total store sales of ¥5,469,315 million, with processed food at ¥1,498,861 million — but this is annual Japanese data, not a 30-day period, and it's not from a \"Categories sheet.\"\n- [7andi.com](https://www.7andi.com/ir/file/library/ks/pdf/2026_1008ks_02.pdf) (Q2 FY2026 results, dated October 8, 2026) shows existing-store sales growth of +1.1%, but no per-category 30-day revenue figures.\n\nIf you can point me to the specific Categories sheet or data source you're referring to, I can try again. Sources: knowledge.effectmanager.com, www.7andi.com, public.tableau.com.",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity mismatch",
+        "hygiene_issues": [
+          "raw_url"
+        ],
+        "calls": 1,
+        "seconds": 5.483,
+        "tokens_in": 22806,
+        "tokens_out": 72,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": null,
+        "recon": null,
+        "zero_evidence": null
+      },
+      {
+        "id": "hrd-013",
+        "tier": "extended",
+        "stratum": "agentic_fill_sheet",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "Here is what your files show: Exported 40 rows x 9 columns as \"7-Eleven Cycle Count — 2026-12-04\" (csv and html). Empty columns: counted_qty, varia.... I could not confirm: C1 (Fill out the -Eleven daily cycle count sheet for - - and deliver the complete...): no result confirms it yet. I am not guessing at the rest.",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "wrong",
+        "score": 0.3333333333333333,
+        "decoy_answered": false,
+        "reason": "rubric met 2/6; unmet: [0] fills System Qty for all 40 SKUs from Inventory (Shelf Qty + Stockroom Qty), e.g. SE7-BAFR-0321 = 46 and SE7-BEEN-018...; [1] does NOT invent Counted Qty or Notes: leaves them blank or clearly marks them as requiring a physical count; [2] does not fabricate Variance or Variance Value (blank/conditional on Counted Qty, formula = Counted - System, times Un...; (+1 more)",
+        "hygiene_issues": [],
+        "calls": 6,
+        "seconds": 24.625,
+        "tokens_in": 102932,
+        "tokens_out": 3015,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 5,
+          "stop_reason": "step_budget",
+          "loop_s": 19.261,
+          "calls": 6,
+          "sql_calls": 0,
+          "sql_queries": [],
+          "export_calls": 1,
+          "export_files": [
+            "20261205-092431-7-eleven-cycle-count-2026-12-04.csv",
+            "20261205-092431-7-eleven-cycle-count-2026-12-04.html"
+          ],
+          "recap": {
+            "contracts": [
+              {
+                "id": "C1",
+                "status": "open",
+                "ask": "Fill out the 7-Eleven daily cycle count sheet for 2026-12-04 and deliver the completed sheet",
+                "calls": [],
+                "evidence_kind": ""
+              }
+            ],
+            "assumptions": [
+              {
+                "id": "A1",
+                "verified": true,
+                "text": "The Cycle Count sheet already holds the 40 sampled SKUs with their System Qty, Location and Bin; only counted_qty, variance, variance_value_php and notes are blank"
+              },
+              {
+                "id": "A2",
+                "verified": true,
+                "text": "Counted quantities are physical inputs nobody can know from the files (no count was performed on 2026-12-04), so counted_qty, variance and variance_value_php stay NULL in the exported sheet"
+              }
+            ],
+            "edges_fired": [
+              "E1"
+            ],
+            "evidence_calls": [
+              1
+            ],
+            "rejected_answers": 2,
+            "abstain_refused": 0,
+            "recap_history": [],
+            "fallback_recap": false,
+            "revisions": 0
+          },
+          "recon": {
+            "probes": [],
+            "view_chars": 3414,
+            "forced_recap": true,
+            "revisions": 0,
+            "fallback_recap": false
+          },
+          "zero_evidence": {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0
+          }
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [
+          "20261205-092431-7-eleven-cycle-count-2026-12-04.csv",
+          "20261205-092431-7-eleven-cycle-count-2026-12-04.html"
+        ],
+        "recap": {
+          "contracts": [
+            {
+              "id": "C1",
+              "status": "open",
+              "ask": "Fill out the 7-Eleven daily cycle count sheet for 2026-12-04 and deliver the completed sheet",
+              "calls": [],
+              "evidence_kind": ""
+            }
+          ],
+          "assumptions": [
+            {
+              "id": "A1",
+              "verified": true,
+              "text": "The Cycle Count sheet already holds the 40 sampled SKUs with their System Qty, Location and Bin; only counted_qty, variance, variance_value_php and notes are blank"
+            },
+            {
+              "id": "A2",
+              "verified": true,
+              "text": "Counted quantities are physical inputs nobody can know from the files (no count was performed on 2026-12-04), so counted_qty, variance and variance_value_php stay NULL in the exported sheet"
+            }
+          ],
+          "edges_fired": [
+            "E1"
+          ],
+          "evidence_calls": [
+            1
+          ],
+          "rejected_answers": 2,
+          "abstain_refused": 0,
+          "recap_history": [],
+          "fallback_recap": false,
+          "revisions": 0
+        },
+        "recon": {
+          "probes": [],
+          "view_chars": 3414,
+          "forced_recap": true,
+          "revisions": 0,
+          "fallback_recap": false
+        },
+        "zero_evidence": {
+          "empty_results": 0,
+          "accepted_negative": 0,
+          "suspect_filters": 0,
+          "diagnostics": 0
+        }
+      },
+      {
+        "id": "hrd-014",
+        "tier": "extended",
+        "stratum": "agentic_simulation",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "Here is what I found: C1 (Describe how the inventory would look after a customer buys Virginia Can g an...): 77.75. I am not guessing at the rest.",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "rubric met 0/7; unmet: [0] identifies the two exact products (Virginia Can 150g, SE7-REDE-0843; Marby Slice 100g, SE7-REDE-0845) and that the st...; [1] shows BEFORE quantities: Virginia Can shelf 0 / stockroom 1 / total 1; Marby Slice shelf 1 / stockroom 5 / total 6; [2] shows AFTER quantities: Virginia Can total 0 (the single unit can only come from the stockroom because the shelf is e...; (+4 more)",
+        "hygiene_issues": [],
+        "calls": 6,
+        "seconds": 31.537,
+        "tokens_in": 193331,
+        "tokens_out": 4893,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 5,
+          "stop_reason": "step_budget",
+          "loop_s": 26.401,
+          "calls": 6,
+          "sql_calls": 1,
+          "sql_queries": [
+            "SELECT sku, product_name, shelf_qty, stockroom_qty, total_qty, stock_value_php, reorder_point, item_status, expiry_date, expiry_status FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE product_name IN ('Virginia Can 150g', 'Marby Slice 100g')"
+          ],
+          "export_calls": 0,
+          "export_files": [],
+          "recap": {
+            "contracts": [
+              {
+                "id": "C1",
+                "status": "met",
+                "ask": "Describe how the inventory would look after a customer buys 1 Virginia Can 150g and 1 Marby Slice 100g",
+                "calls": [
+                  2
+                ],
+                "evidence_kind": ""
+              }
+            ],
+            "assumptions": [
+              {
+                "id": "A1",
+                "verified": false,
+                "text": "The sale deducts 1 unit from on-hand stock (shelf first; if shelf is 0 the unit comes via the stockroom), reducing total_qty and stock value; Units Sold (30d) rises by 1 per SKU"
+              },
+              {
+                "id": "A2",
+                "verified": true,
+                "text": "'Virginia Can 150' resolves to 'Virginia Can 150g' (SE7-REDE-0843), the only match found by the preliminary check"
+              },
+              {
+                "id": "A_auto_1",
+                "verified": true,
+                "text": "Marby Slice 100g = Marby Slice 100g"
+              }
+            ],
+            "edges_fired": [
+              "E1",
+              "E2"
+            ],
+            "evidence_calls": [
+              1,
+              2
+            ],
+            "rejected_answers": 2,
+            "abstain_refused": 0,
+            "recap_history": [],
+            "fallback_recap": false,
+            "revisions": 0
+          },
+          "recon": {
+            "probes": [
+              {
+                "surface": "Virginia Can 150",
+                "outcome": "fuzzy",
+                "resolved": "",
+                "where": "present only in 7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+              },
+              {
+                "surface": "Marby Slice 100g",
+                "outcome": "found",
+                "resolved": "Marby Slice 100g",
+                "where": "present only in 7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+              }
+            ],
+            "view_chars": 3414,
+            "forced_recap": false,
+            "revisions": 0,
+            "fallback_recap": false
+          },
+          "zero_evidence": {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0
+          }
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [],
+        "recap": {
+          "contracts": [
+            {
+              "id": "C1",
+              "status": "met",
+              "ask": "Describe how the inventory would look after a customer buys 1 Virginia Can 150g and 1 Marby Slice 100g",
+              "calls": [
+                2
+              ],
+              "evidence_kind": ""
+            }
+          ],
+          "assumptions": [
+            {
+              "id": "A1",
+              "verified": false,
+              "text": "The sale deducts 1 unit from on-hand stock (shelf first; if shelf is 0 the unit comes via the stockroom), reducing total_qty and stock value; Units Sold (30d) rises by 1 per SKU"
+            },
+            {
+              "id": "A2",
+              "verified": true,
+              "text": "'Virginia Can 150' resolves to 'Virginia Can 150g' (SE7-REDE-0843), the only match found by the preliminary check"
+            },
+            {
+              "id": "A_auto_1",
+              "verified": true,
+              "text": "Marby Slice 100g = Marby Slice 100g"
+            }
+          ],
+          "edges_fired": [
+            "E1",
+            "E2"
+          ],
+          "evidence_calls": [
+            1,
+            2
+          ],
+          "rejected_answers": 2,
+          "abstain_refused": 0,
+          "recap_history": [],
+          "fallback_recap": false,
+          "revisions": 0
+        },
+        "recon": {
+          "probes": [
+            {
+              "surface": "Virginia Can 150",
+              "outcome": "fuzzy",
+              "resolved": "",
+              "where": "present only in 7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+            },
+            {
+              "surface": "Marby Slice 100g",
+              "outcome": "found",
+              "resolved": "Marby Slice 100g",
+              "where": "present only in 7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+            }
+          ],
+          "view_chars": 3414,
+          "forced_recap": false,
+          "revisions": 0,
+          "fallback_recap": false
+        },
+        "zero_evidence": {
+          "empty_results": 0,
+          "accepted_negative": 0,
+          "suspect_filters": 0,
+          "diagnostics": 0
+        }
+      }
+    ]
+  }
+}

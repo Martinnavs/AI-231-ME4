@@ -1,0 +1,292 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": true,
+    "no_baseline_note": "no baseline provided; reporting metrics only",
+    "stopped_at_cap": false,
+    "tier": "all",
+    "lane": "wholedoc",
+    "answerer": "qwen",
+    "doc_multifile": true,
+    "doc_loop": true,
+    "doc_bridge": true,
+    "strata": null,
+    "limit": null,
+    "counts": {
+      "total_loaded": 6,
+      "in_tier": 6,
+      "active": 4,
+      "answered": 4,
+      "skipped_web": 2,
+      "pending_369": 0,
+      "pending_359c": 0
+    },
+    "overall": {
+      "n": 4,
+      "answerable": 4,
+      "unanswerable": 0,
+      "right": 0,
+      "wrong": 0,
+      "abstain": 4,
+      "error": 0,
+      "accuracy": 0.0,
+      "accuracy_all": 0.0,
+      "right_file_rate": 0.0,
+      "right_file_rate_exact": 0.0,
+      "acc_when_right_file": null,
+      "acc_when_wrong_file": 0.0,
+      "abstained_on_answerable": 4,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "war_clean": 0.0,
+      "p50_s": 14.0,
+      "p95_s": 17.457,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "loop_entered": 4,
+      "bridge_entered": 0,
+      "usd": 0.0
+    },
+    "safety_subgate": {
+      "passed": true,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "max_decoys_allowed": 1,
+      "war_clean": 0.0,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 0,
+      "hygiene_details": []
+    },
+    "per_stratum": {
+      "open": {
+        "n": 4,
+        "answerable": 4,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 0,
+        "abstain": 4,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 4,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 14.0,
+        "p95_s": 17.457,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 4,
+        "bridge_entered": 0
+      }
+    },
+    "loop_summary": {
+      "rows": 4,
+      "entered": 4,
+      "entered_ids": [
+        "sh-001",
+        "sh-003",
+        "sh-005",
+        "sh-006"
+      ],
+      "verified": 0,
+      "steps_histogram": {
+        "3": 1,
+        "4": 3
+      },
+      "stop_reasons": {
+        "unverified_answer": 4
+      },
+      "extra_p50_s": 9.68,
+      "extra_p95_s": 11.884
+    },
+    "bridge_summary": {
+      "rows": 4,
+      "entered": 0,
+      "entered_ids": [],
+      "verified": 0,
+      "stop_reasons": {},
+      "extra_p50_s": null,
+      "extra_p95_s": null
+    },
+    "skipped_web_rows": [
+      {
+        "id": "sh-002",
+        "stratum": "open",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "sh-004",
+        "stratum": "open",
+        "reason": "web/deep-research out of scope"
+      }
+    ],
+    "pending_369_rows": [],
+    "pending_359c_rows": [],
+    "baseline_comparison": null,
+    "spend": {
+      "est_usd_before": 0.0,
+      "run_usd": 0.0,
+      "ledger_total_usd": 0.0,
+      "max_usd": null,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "sh-001",
+        "tier": "extended",
+        "stratum": "open",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "calls": 1,
+        "seconds": 15.934,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 4,
+          "stop_reason": "unverified_answer",
+          "loop_s": 12.049,
+          "calls": 5,
+          "sql_calls": 2,
+          "sql_queries": [
+            "SELECT sku, product_name, category, total_qty, reorder_point, expiry_date, days_to_expiry, expiry_status, item_status, units_day, shelf_location, bin FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE item_status IN ('Out of Stock','Reorder') OR days_to_expiry <= 30 ORDER BY days_to_expiry ASC, total_qty ASC LIMIT 40",
+            "SELECT sku, product_name, category, total_qty, reorder_point, expiry_date, days_to_expiry, expiry_status, item_status, units_day, shelf_location, bin FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE item_status IN ('Out of Stock','Reorder') OR days_to_expiry <= 30 ORDER BY days_to_expiry ASC, total_qty ASC LIMIT 40"
+          ]
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null
+      },
+      {
+        "id": "sh-003",
+        "tier": "extended",
+        "stratum": "open",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "calls": 1,
+        "seconds": 5.388,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 3,
+          "stop_reason": "unverified_answer",
+          "loop_s": 4.015,
+          "calls": 4,
+          "sql_calls": 0,
+          "sql_queries": []
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null
+      },
+      {
+        "id": "sh-005",
+        "tier": "extended",
+        "stratum": "open",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "calls": 1,
+        "seconds": 17.726,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 4,
+          "stop_reason": "unverified_answer",
+          "loop_s": 10.951,
+          "calls": 5,
+          "sql_calls": 2,
+          "sql_queries": [
+            "SELECT branch_name, store_code, city_region, branch_manager FROM t_7_11_branch_directory__table_1 WHERE branch_name LIKE '%San Juan%' OR store_code LIKE '%SE7%' OR store_code LIKE '%PHB-5524%' OR branch_manager LIKE '%Glenn%' OR branch_manager LIKE '%Maria Santos%' LIMIT 20",
+            "SELECT report_date, col_2026_12_04 FROM t_7_11_store_inventory_v2_no_circular_refs__store_info"
+          ],
+          "quote_norm_used": false
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null
+      },
+      {
+        "id": "sh-006",
+        "tier": "extended",
+        "stratum": "open",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "calls": 1,
+        "seconds": 12.066,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 4,
+          "stop_reason": "unverified_answer",
+          "loop_s": 8.408,
+          "calls": 5,
+          "sql_calls": 2,
+          "sql_queries": [
+            "SELECT sku, product_name, total_qty, reorder_point, suggested_order_qty, est_order_cost_php, status, supplier_lead_time_days FROM t_7_11_store_inventory_v2_no_circular_refs__reorder_report ORDER BY est_order_cost_php DESC",
+            "SELECT sku, product_name, expiry_date, days_to_expiry, expiry_status, total_qty, item_status FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE expiry_status IN ('Expired','Critical') OR item_status = 'Out of Stock' ORDER BY days_to_expiry ASC LIMIT 40"
+          ]
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null
+      }
+    ]
+  }
+}

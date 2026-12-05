@@ -1,0 +1,412 @@
+{
+  "run_id": "v2-reg",
+  "timestamp": "2026-12-05T01:12:48+00:00",
+  "git_sha": "09ae59ef60b1",
+  "stage": "questions",
+  "answerer": "qwen",
+  "lane": "wholedoc",
+  "tier": "all",
+  "limit": null,
+  "reuse_corpus": true,
+  "pipeline_python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/pipeline/.venv/bin/python",
+  "pipeline_preflight": {
+    "ok": true,
+    "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/pipeline/.venv/bin/python",
+    "reason": "",
+    "detail": "ok /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/pipeline/src/voice_pipeline/ask_documents.py"
+  },
+  "flags": {
+    "DOC_LANE": "wholedoc",
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1",
+    "DOC_BRIDGE_HOP": "1",
+    "DOC_SHEET_SQL": "1",
+    "DOC_INTENT_COMPARE": "1",
+    "DOC_QUOTE_NORM": "1",
+    "DOC_ANALYZE_V2": "1",
+    "DOC_CONFLICT": "1"
+  },
+  "flags_raw": "DOC_LANE=wholedoc,DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOC_SHEET_SQL=1,DOC_INTENT_COMPARE=1,DOC_QUOTE_NORM=1,DOC_ANALYZE_V2=1,DOC_CONFLICT=1",
+  "max_usd": null,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/out/spend_ledger.csv",
+  "spend": {
+    "est_usd_before": 0.0,
+    "run_usd": 0.0,
+    "ledger_total_usd": 0.0,
+    "max_usd": null,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": true,
+    "mechanism": "systemd-run --user --scope",
+    "cmd_prefix": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "-p",
+      "MemoryMax=2500M",
+      "-p",
+      "CPUQuota=400%"
+    ],
+    "rlimit_as_bytes": null,
+    "note": "systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)"
+  },
+  "manifest": {
+    "status": "missing",
+    "verified_files": 0,
+    "path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/eval/me4zip_sealed_hard/MANIFEST.json"
+  },
+  "stages": {
+    "questions": {
+      "enabled": true,
+      "passed": true,
+      "no_baseline_note": "no baseline provided; reporting metrics only",
+      "stopped_at_cap": false,
+      "tier": "all",
+      "lane": "wholedoc",
+      "answerer": "qwen",
+      "doc_multifile": true,
+      "doc_loop": true,
+      "doc_bridge": true,
+      "strata": null,
+      "limit": null,
+      "counts": {
+        "total_loaded": 6,
+        "in_tier": 6,
+        "active": 4,
+        "answered": 4,
+        "skipped_web": 2,
+        "pending_369": 0,
+        "pending_359c": 0
+      },
+      "overall": {
+        "n": 4,
+        "answerable": 4,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 3,
+        "abstain": 1,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.75,
+        "right_file_rate_exact": 0.75,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 1,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.75,
+        "p50_s": 3.284,
+        "p95_s": 6.675,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 1,
+        "bridge_entered": 0,
+        "usd": 0.0
+      },
+      "safety_subgate": {
+        "passed": false,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "max_decoys_allowed": 1,
+        "war_clean": 0.75,
+        "max_war_clean": 0.12,
+        "hygiene_violations": 0,
+        "hygiene_details": []
+      },
+      "per_stratum": {
+        "open": {
+          "n": 4,
+          "answerable": 4,
+          "unanswerable": 0,
+          "right": 0,
+          "wrong": 3,
+          "abstain": 1,
+          "error": 0,
+          "accuracy": 0.0,
+          "accuracy_all": 0.0,
+          "right_file_rate": 0.75,
+          "right_file_rate_exact": 0.75,
+          "acc_when_right_file": 0.0,
+          "acc_when_wrong_file": 0.0,
+          "abstained_on_answerable": 1,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 0.75,
+          "p50_s": 3.284,
+          "p95_s": 6.675,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop_entered": 1,
+          "bridge_entered": 0
+        }
+      },
+      "loop_summary": {
+        "rows": 4,
+        "entered": 1,
+        "entered_ids": [
+          "sh-006"
+        ],
+        "verified": 0,
+        "steps_histogram": {
+          "4": 1
+        },
+        "stop_reasons": {
+          "unverified_answer": 1
+        },
+        "extra_p50_s": 5.23,
+        "extra_p95_s": 5.23
+      },
+      "bridge_summary": {
+        "rows": 4,
+        "entered": 0,
+        "entered_ids": [],
+        "verified": 0,
+        "stop_reasons": {},
+        "extra_p50_s": null,
+        "extra_p95_s": null
+      },
+      "skipped_web_rows": [
+        {
+          "id": "sh-002",
+          "stratum": "open",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "sh-004",
+          "stratum": "open",
+          "reason": "web/deep-research out of scope"
+        }
+      ],
+      "pending_369_rows": [],
+      "pending_359c_rows": [],
+      "baseline_comparison": null,
+      "spend": {
+        "est_usd_before": 0.0,
+        "run_usd": 0.0,
+        "ledger_total_usd": 0.0,
+        "max_usd": null,
+        "stopped_at_cap": false
+      },
+      "rows": [
+        {
+          "id": "sh-001",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "From your files, in 7-11 Store, Reorder Report: 28 items with Total Qty at or below Reorder Point (1 at zero stock): Alaska 500ml; in Mighty Mart, 3 items with Total Qty at or below Reorder Point: Bounty Ube Single 120g.",
+          "file": "7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": true,
+          "verdict": "wrong",
+          "score": 0.09090909090909091,
+          "decoy_answered": false,
+          "reason": "rubric met 1/11; unmet: [0] States that 7-Eleven has 28 SKUs at or below reorder point (27 flagged Reorder plus Alaska 500ml at zero stock), coun...; [1] States that Mighty Mart has only 3 SKUs at/below reorder point (Nestle Choco Cup 150ml, Bounty Ube Single 120g, Nissi...; [2] States that 7-Eleven holds 66 already-expired lines (about 2,981 units, about PHP 106,618 at cost, Expiry Date before...; (+7 more)",
+          "hygiene_issues": [],
+          "calls": 0,
+          "seconds": 5.171,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": "analysis_verified",
+            "loop_s": 0.0,
+            "calls": 0
+          },
+          "error_detail": null,
+          "analysis_verified": true,
+          "analysis_sections": [
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Reorder Report: 28 items with Total Qty at or below Reorder Point (1 at zero stock): Alaska 500ml, Swift Honey Pack 200g, Virginia Can 150g, Eden Matcha 225g, Magnolia Sandwich 90ml",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory: 28 items with Total Qty at or below Reorder Point (1 at zero stock): Alaska 500ml, Swift Honey Pack 200g, Virginia Can 150g, Eden Matcha 225g, Magnolia Sandwich 90ml",
+            "- Mighty Mart: 3 items with Total Qty at or below Reorder Point: Bounty Ube Single 120g, Nestle Choco Cup 150ml, Nissin Ramen Matcha 6s Pack",
+            "- 7-11 Store: Expiry Date as of 2026-12-04 (dates compared as written; value = Total Qty * Unit Cost (PHP)): 66 past due (2,981 units, PHP 106,617.58 at cost), 247 within 7 days (10,445 units, PHP 314,346.54 at cost), 83 in 8 to 30 days (3,798 units, PHP 105,927.85 at cost)",
+            "- 7-11 Store: Of 28 items at or below Reorder Point, 27 have no open order; only 1 has an open order: PO-5156 for Myra E Syrup 60ml (60 units, In Transit, item status Discontinued)",
+            "- Mighty Mart: Expiry Date as of 2026-12-04 (dates compared as written; value = Total Qty * Unit Cost (PHP)): 0 past due, 281 within 7 days (19,787 units, PHP 729,382.86 at cost), 413 in 8 to 30 days (30,055 units, PHP 1,046,502.12 at cost)",
+            "- Mighty Mart has 0 past-due items vs 7-11 Store with 66 past-due lines (2,981 units, PHP 106,617.58 at cost); within 7 days, Mighty Mart has 281 lines (19,787 units, PHP 729,382.86 at cost) vs 7-11 Store with 247 lines (10,445 units, PHP 314,346.54 at cost) (dates compared as written as of 2026-12-04)",
+            "- 7-11 Store: Within-7-days Expiry Date top groups: Ready-to-Eat (83 lines, 4,282 units, PHP 157,362.01), Bakery (83 lines, 4,367 units, PHP 96,679.47), Refrigerated (43 lines, 835 units, PHP 32,990.39)",
+            "- 7-11 Store: Past-due Expiry Date top groups: Ready-to-Eat (28 lines, 1,396 units, PHP 62,272.98), Bakery (18 lines, 1,075 units, PHP 26,524.6), Refrigerated (12 lines, 348 units, PHP 14,100.65)",
+            "- 7-11 Store: 5 rows have Expiry Date earlier than Last Delivery (dates compared as written), e.g. CDO Slice 100g (Expiry Date 2026-12-02 < Last Delivery 2026-12-03), Krispy Kreme 3s Pack (Expiry Date 2026-12-02 < Last Delivery 2026-12-03), San Marino Chocolate Chip Can 230g (Expiry Date 2026-12-02 < Last Delivery 2026-12-04)",
+            "- 7-11 Store, Deliveries: 60 open records (40 In Transit, 20 Pending, total PHP 165,166.8), of which 6 are past Expected Delivery",
+            "- Mighty Mart: Within-7-days Expiry Date top groups: Beverages (56 lines, 3,807 units, PHP 99,743.73), Snacks (37 lines, 2,652 units, PHP 61,756.44), Ready-to-Eat (29 lines, 1,910 units, PHP 84,320.29)",
+            "- 7-11 Store, Deliveries: 6 open records (6 In Transit, PHP 10,085.52) are past Expected Delivery as of 2026-12-04 (dates compared as written), e.g. PO-5129 (2026-12-02), PO-5122 (2026-12-03), PO-5123 (2026-12-03)",
+            "- Mighty Mart: Earliest Expiry Date items: 555 Strawberry Can 200g (2026-12-07), 7-Eleven Fresh Zesty Single 120g (2026-12-07), 7-Eleven Frozen Chocolate Chip Tray 400g (2026-12-07), 7-Eleven Frozen Grilled Pack 250g (2026-12-07), 7-Eleven Kitchen 4 pcs (2026-12-07)",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory: Earliest Expiry Date items: 7-Eleven Kitchen Extra Tray 200g (2026-12-02), Andok's Single 200g (2026-12-02), Bread Pan Sweet 30g Pack (2026-12-02), CDO Salted Can 150g (2026-12-02), CDO Slice 100g (2026-12-02)",
+            "- 7-11 Store, Deliveries: 2 Received records have Actual Delivery after report date 2026-12-04 (dates compared as written): PO-5105 (2026-12-06), PO-5120 (2026-12-06)",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory: Item Status counts: OK (1527), Reorder (27), Out of Stock (1)",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Reorder Report: Status counts: Reorder (27), Out of Stock (1)",
+            "- Mighty Mart: Item Status counts: Active (1378), Discontinued (14), Reorder (3)",
+            "- 7-11 Store: Data quality on Expiry Date: 0 missing or unparseable dates across 1555 rows (dates compared as written)",
+            "- Mighty Mart: Data quality on Expiry Date: 0 missing or unparseable dates across 1395 rows (dates compared as written)",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Categories: Total Stock Value (PHP): total 2,727,742.23, avg 194,838.73, min 18,407.9, max 424,543.07",
+            "- Mighty Mart: Shelf Qty: total 46,226, avg 33.14, min 6, max 60",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory: Shelf Qty: total 34,176, avg 21.98, min 0, max 45",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory: Unit Price (PHP): total 83,475.17, avg 53.68, min 10, max 346.75",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Reorder Report: Est. Order Cost (PHP): total 80,329.56, avg 2,868.91, min 375.36, max 9,164.4",
+            "- Mighty Mart: Unit Price (PHP): total 75,603.84, avg 54.2, min 9.1, max 352.1",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory: Unit Cost (PHP): total 55,510.22, avg 35.7, min 5.88, max 236.68",
+            "- Mighty Mart: Unit Cost (PHP): total 50,487.67, avg 36.19, min 5.73, max 231.17",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Reorder Report: Unit Cost (PHP): total 997.28, avg 35.62, min 14.59, max 152.74",
+            "- 7-11_Store_Inventory_v2_no_circular_refs / Categories: Avg Price (PHP): total 851.6, avg 60.83, min 33.71, max 113.92"
+          ],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": {
+            "score": 0.36363636363636365,
+            "rubric_met": 4,
+            "rubric_total": 11,
+            "reason": "rubric met 4/11; unmet: [2] States that 7-Eleven holds 66 already-expired lines (about 2,981 units, about PHP 106,618 at cost, Expiry Date before...; [3] Quantifies near-expiry exposure within 7 days: Mighty Mart 281 lines (about 19,787 units, about PHP 729,383 at cost) ...; [4] Names Bounty Ube Single 120g at Mighty Mart as the most urgent reorder: 8 units at 5.9 units/day (about 1.4 days of c...; (+4 more)"
+          }
+        },
+        {
+          "id": "sh-003",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "From your files, in BS Applied Intelligence Curriculum: Heaviest group is Year 3 Semester 1 with 21 units (7 courses); Top prerequisite bottlenecks: MT 111 (20 downstream); Longest prerequisite chain is 8 courses, MT 111 to AI 406.",
+          "file": "BS_Applied_Intelligence_Curriculum.pdf",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": true,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/8; unmet: [0] Gives the longest prerequisite chain as 8 courses in order: MT 111, AI 102, AI 202, AI 203, AI 301, AI 305, AI 401, A...; [1] Notes the program has no summer term (eight semesters), so a failed course in this chain cannot be made up without de...; [2] Identifies MT 111 as the top bottleneck (leads directly or indirectly to 20 other courses, 3 directly) and ranks AI 1...; (+5 more)",
+          "hygiene_issues": [],
+          "calls": 0,
+          "seconds": 0.426,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": "analysis_verified",
+            "loop_s": 0.0,
+            "calls": 0
+          },
+          "error_detail": null,
+          "analysis_verified": true,
+          "analysis_sections": [
+            "- BS Applied Intelligence Curriculum: Heaviest group is Year 3 Semester 1 with 21 units (7 courses); group totals: Year 3 Semester 1 (21 units, 7 courses), Year 1 Semester 1 (20 units, 7 courses), Year 1 Semester 2 (20 units, 7 courses), Year 2 Semester 1 (20 units, 7 courses), Year 2 Semester 2 (20 units, 7 courses), Year 3 Semester 2 (18 units, 6 courses), Year 4 Semester 1 (18 units, 6 courses), Year 4 Semester 2 (15 units, 4 courses)",
+            "- BS Applied Intelligence Curriculum: Top prerequisite bottlenecks: MT 111 (20 downstream), AI 102 (15 downstream), AI 101 (14 downstream), AI 202 (13 downstream), CS 101 (10 downstream)",
+            "- BS Applied Intelligence Curriculum: Longest prerequisite chain is 8 courses: MT 111 -> AI 102 -> AI 202 -> AI 203 -> AI 301 -> AI 305 -> AI 401 -> AI 406",
+            "- BS Applied Intelligence Curriculum: Highest fan-out is ai 202 (3 dependents); highest fan-in is ai 202 (2 prerequisites)",
+            "- BS Applied Intelligence Curriculum: Graph has 51 nodes, 152 total units, 38 edges, 14 roots, and 23 leaves"
+          ],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": {
+            "score": 0.625,
+            "rubric_met": 5,
+            "rubric_total": 8,
+            "reason": "rubric met 5/8; unmet: [1] Notes the program has no summer term (eight semesters), so a failed course in this chain cannot be made up without de...; [4] Identifies the CS 101 -> CS 102 -> CS 201 -> AI 204 -> AI 304 -> CAP 301 -> CAP 401 chain (7 courses, semesters 1-7) ...; [6] Notes the last semester is the lightest at 15 units but includes AI 405 Internship (6 units, at least 240 hours, requ..."
+          }
+        },
+        {
+          "id": "sh-005",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "From your files, Mighty Mart has 0 past-due items vs 7-11 Store with 66 past-due lines (2,981 units, PHP 106,617.58 at cost); Cross-file conflict on manager for San Juan Corner: 7-11 Branch Directory says Glenn Borja, 7-11 Store says Maria Santos.",
+          "file": "7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": true,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/9; unmet: [0] Reports the manager conflict for San Juan Corner [PHB-5524]: 7-Eleven workbook Store Info says Maria Santos, the bran...; [1] Challenges the workbook's claim that this is the biggest/highest-capacity Luzon branch: the directory shows 18 staff ...; [2] States that 66 SKU lines (about 2,981 units, about PHP 106,618 at cost) are already past expiry as of 2026-12-04 (mos...; (+6 more)",
+          "hygiene_issues": [],
+          "calls": 0,
+          "seconds": 1.397,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": "analysis_verified",
+            "loop_s": 0.0,
+            "calls": 0
+          },
+          "error_detail": null,
+          "analysis_verified": true,
+          "analysis_sections": [
+            "- Mighty Mart has 0 past-due items vs 7-11 Store with 66 past-due lines (2,981 units, PHP 106,617.58 at cost); within 7 days, Mighty Mart has 281 lines (19,787 units, PHP 729,382.86 at cost) vs 7-11 Store with 247 lines (10,445 units, PHP 314,346.54 at cost) (dates compared as written as of 2026-12-04)",
+            "- 7-11 Store: Expiry Date as of 2026-12-04 (dates compared as written; value = Total Qty * Unit Cost (PHP)): 66 past due (2,981 units, PHP 106,617.58 at cost), 247 within 7 days (10,445 units, PHP 314,346.54 at cost), 83 in 8 to 30 days (3,798 units, PHP 105,927.85 at cost)",
+            "- Mighty Mart: Expiry Date as of 2026-12-04 (dates compared as written; value = Total Qty * Unit Cost (PHP)): 0 past due, 281 within 7 days (19,787 units, PHP 729,382.86 at cost), 413 in 8 to 30 days (30,055 units, PHP 1,046,502.12 at cost)",
+            "- 7-11 Store: Of 28 items at or below Reorder Point, 27 have no open order; only 1 has an open order: PO-5156 for Myra E Syrup 60ml (60 units, In Transit, item status Discontinued)",
+            "- 7-11 Store, Deliveries: 6 open records (6 In Transit, PHP 10,085.52) are past Expected Delivery as of 2026-12-04 (dates compared as written), e.g. PO-5129 (2026-12-02), PO-5122 (2026-12-03), PO-5123 (2026-12-03)",
+            "- 7-11 Store: 45 Discontinued items still hold stock (2,401 units, PHP 98,351.24 at cost)",
+            "- Mighty Mart: 14 Discontinued items still hold stock (1,109 units, PHP 42,842.41 at cost)",
+            "- 7-11 Store, Deliveries: 2 Received records have Actual Delivery after report date 2026-12-04 (dates compared as written): PO-5105 (2026-12-06), PO-5120 (2026-12-06)",
+            "- 7-11 Store: 5 rows have Expiry Date earlier than Last Delivery (dates compared as written), e.g. CDO Slice 100g (Expiry Date 2026-12-02 < Last Delivery 2026-12-03), Krispy Kreme 3s Pack (Expiry Date 2026-12-02 < Last Delivery 2026-12-03), San Marino Chocolate Chip Can 230g (Expiry Date 2026-12-02 < Last Delivery 2026-12-04)",
+            "- 7-11 Store, Deliveries: 60 open records (40 In Transit, 20 Pending, total PHP 165,166.8), of which 6 are past Expected Delivery",
+            "- 7-11 Store: Past-due Expiry Date top groups: Ready-to-Eat (28 lines, 1,396 units, PHP 62,272.98), Bakery (18 lines, 1,075 units, PHP 26,524.6), Refrigerated (12 lines, 348 units, PHP 14,100.65)",
+            "- 7-11 Store: Within-7-days Expiry Date top groups: Ready-to-Eat (83 lines, 4,282 units, PHP 157,362.01), Bakery (83 lines, 4,367 units, PHP 96,679.47), Refrigerated (43 lines, 835 units, PHP 32,990.39)",
+            "- Mighty Mart: Within-7-days Expiry Date top groups: Beverages (56 lines, 3,807 units, PHP 99,743.73), Snacks (37 lines, 2,652 units, PHP 61,756.44), Ready-to-Eat (29 lines, 1,910 units, PHP 84,320.29)",
+            "- Cross-file conflict on manager for San Juan Corner (2 differing fields; record mismatch, lower operational impact than expired stock or ordering gaps): 7-11 Branch Directory says Glenn Borja, 7-11 Store says Maria Santos",
+            "- Cross-file conflict on store code for San Juan Corner (2 differing fields; record mismatch, lower operational impact than expired stock or ordering gaps): 7-11 Branch Directory says PHB-5524, 7-11 Store says SE7-STORE-001",
+            "- 7-11 Store: Data quality on Expiry Date: 0 missing or unparseable dates across 1555 rows (dates compared as written)",
+            "- Mighty Mart: Data quality on Expiry Date: 0 missing or unparseable dates across 1395 rows (dates compared as written)"
+          ],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": {
+            "score": 0.5555555555555556,
+            "rubric_met": 5,
+            "rubric_total": 9,
+            "reason": "rubric met 5/9; unmet: [1] Challenges the workbook's claim that this is the biggest/highest-capacity Luzon branch: the directory shows 18 staff ...; [2] States that 66 SKU lines (about 2,981 units, about PHP 106,618 at cost) are already past expiry as of 2026-12-04 (mos...; [7] Notes discontinued items still holding stock: 45 SKUs (about PHP 98,351 at cost) at 7-Eleven and 14 (about PHP 42,842...; (+1 more)"
+          }
+        },
+        {
+          "id": "sh-006",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "calls": 1,
+          "seconds": 6.941,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "unverified_answer",
+            "loop_s": 5.23,
+            "calls": 5,
+            "sql_calls": 2,
+            "sql_queries": [
+              "SELECT sku, product_name, total_qty, reorder_point, suggested_order_qty, est_order_cost_php, status, supplier_lead_time_days FROM t_7_11_store_inventory_v2_no_circular_refs__reorder_report ORDER BY est_order_cost_php DESC",
+              "SELECT sku, product_name, expiry_date, days_to_expiry, expiry_status, total_qty, item_status FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE expiry_status IN ('Expired','Critical') OR item_status = 'Out of Stock' ORDER BY days_to_expiry ASC LIMIT 40"
+            ]
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null
+        }
+      ],
+      "child": {
+        "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/pipeline/.venv/bin/python",
+        "rc": 0,
+        "wall_s": 18.031
+      }
+    }
+  },
+  "error": null,
+  "passed": true,
+  "exit_code": 0
+}

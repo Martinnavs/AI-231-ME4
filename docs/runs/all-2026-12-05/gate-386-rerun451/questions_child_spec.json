@@ -1,0 +1,26 @@
+{
+  "marker": "ci-gate-questions-child",
+  "db_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h386/out/gate-386-rerun451/corpus.db",
+  "corpus_dir": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h386/out/gate-386-rerun451/corpus",
+  "questions_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h386/eval/golden/questions.jsonl",
+  "out_dir": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h386/out/gate-386-rerun451",
+  "answerer": "qwen",
+  "max_usd": null,
+  "tier": "all",
+  "lane": "wholedoc",
+  "flags": {
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1",
+    "DOC_BRIDGE_HOP": "1"
+  },
+  "baseline": null,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h386/out/spend_ledger.csv",
+  "expect_369": true,
+  "expect_359c": true,
+  "model": "Qwen/Qwen3.8-27B",
+  "base_url": "http://127.0.0.1:18080/v1",
+  "limit": null,
+  "strata": null,
+  "spec_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h386/out/gate-386-rerun451/questions_child_spec.json",
+  "result_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h386/out/gate-386-rerun451/questions_child_result.json"
+}

@@ -1,0 +1,174 @@
+{
+  "run_id": "gate-ocr-359",
+  "timestamp": "2026-12-03T09:28:43+00:00",
+  "git_sha": "7e6f1c4f9c95",
+  "stage": "ocr",
+  "answerer": "qwen",
+  "lane": "wholedoc",
+  "tier": "core",
+  "flags": {},
+  "flags_raw": "",
+  "max_usd": null,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h359/out/spend_ledger.csv",
+  "spend": {
+    "est_usd_before": 0.0,
+    "run_usd": 0.0,
+    "ledger_total_usd": 0.0,
+    "max_usd": null,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": false,
+    "mechanism": "off",
+    "cmd_prefix": [],
+    "rlimit_as_bytes": null,
+    "note": "pi-limits disabled via --pi-limits off"
+  },
+  "manifest": {
+    "status": "verified",
+    "verified_files": 19,
+    "path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h359/eval/golden/MANIFEST.json"
+  },
+  "stages": {
+    "ocr": {
+      "enabled": true,
+      "passed": false,
+      "engines": {
+        "rapidocr_available": true,
+        "tesseract_available": false,
+        "tesseract_status": "SKIPPED (binary absent)"
+      },
+      "files_checked": 7,
+      "files": [
+        {
+          "rel_key": "extra/scans/brambleton_fares_table_scan.pdf",
+          "ocr_metric": "cer_uf",
+          "cer_strict": 0.0,
+          "cer_f": 0.0,
+          "cer_uf": 0.0,
+          "selected_cer": 0.0,
+          "max_cer": 0.12,
+          "number_recall": 1.0,
+          "min_number_recall": 0.9,
+          "must_contain_found": 4,
+          "must_contain_total": 4,
+          "passed": true,
+          "failures": []
+        },
+        {
+          "rel_key": "extra/scans/harbor_cafe_receipt.jpg",
+          "ocr_metric": "cer_f",
+          "cer_strict": 0.0,
+          "cer_f": 0.0,
+          "cer_uf": 0.0,
+          "selected_cer": 0.0,
+          "max_cer": 0.15,
+          "number_recall": 1.0,
+          "min_number_recall": 0.9,
+          "must_contain_found": 6,
+          "must_contain_total": 6,
+          "passed": true,
+          "failures": []
+        },
+        {
+          "rel_key": "extra/scans/kestrel_grant_clean.pdf",
+          "ocr_metric": "cer_f",
+          "cer_strict": 0.0,
+          "cer_f": 0.0,
+          "cer_uf": 0.0,
+          "selected_cer": 0.0,
+          "max_cer": 0.05,
+          "number_recall": 1.0,
+          "min_number_recall": 0.98,
+          "must_contain_found": 5,
+          "must_contain_total": 5,
+          "passed": true,
+          "failures": []
+        },
+        {
+          "rel_key": "extra/scans/mixed_inspection_report.pdf",
+          "ocr_metric": "cer_f",
+          "cer_strict": 1.0,
+          "cer_f": 1.0,
+          "cer_uf": 1.0,
+          "selected_cer": 1.0,
+          "max_cer": 0.05,
+          "number_recall": 1.0,
+          "min_number_recall": 0.98,
+          "must_contain_found": 4,
+          "must_contain_total": 4,
+          "passed": false,
+          "failures": [
+            "cer_f=1.0000 > max_cer=0.0500"
+          ]
+        },
+        {
+          "rel_key": "extra/scans/orchid_notice_lowcontrast.pdf",
+          "ocr_metric": "cer_f",
+          "cer_strict": 0.0,
+          "cer_f": 0.0,
+          "cer_uf": 0.0,
+          "selected_cer": 0.0,
+          "max_cer": 0.25,
+          "number_recall": 1.0,
+          "min_number_recall": 0.85,
+          "must_contain_found": 4,
+          "must_contain_total": 4,
+          "passed": true,
+          "failures": []
+        },
+        {
+          "rel_key": "extra/scans/saffron_bulletin_twocol.pdf",
+          "ocr_metric": "cer_uf",
+          "cer_strict": 0.4396,
+          "cer_f": 0.4396,
+          "cer_uf": 0.0,
+          "selected_cer": 0.0,
+          "max_cer": 0.12,
+          "number_recall": 1.0,
+          "min_number_recall": 0.9,
+          "must_contain_found": 4,
+          "must_contain_total": 4,
+          "passed": true,
+          "failures": []
+        },
+        {
+          "rel_key": "extra/scans/vespera_memo_noisy.pdf",
+          "ocr_metric": "cer_f",
+          "cer_strict": 0.0,
+          "cer_f": 0.0,
+          "cer_uf": 0.0,
+          "selected_cer": 0.0,
+          "max_cer": 0.15,
+          "number_recall": 1.0,
+          "min_number_recall": 0.9,
+          "must_contain_found": 4,
+          "must_contain_total": 4,
+          "passed": true,
+          "failures": []
+        }
+      ],
+      "pages_no_text": [
+        {
+          "rel_key": "papers/cs-RO/arxiv_2611.34811v1.pdf",
+          "locator": "page 2 / image 102",
+          "status": "unread",
+          "kind": "pdf_image",
+          "error": ""
+        },
+        {
+          "rel_key": "papers/cs-RO/arxiv_2611.34811v1.pdf",
+          "locator": "page 2 / image 105",
+          "status": "unread",
+          "kind": "pdf_image",
+          "error": ""
+        }
+      ],
+      "failures": [
+        "extra/scans/mixed_inspection_report.pdf: cer_f=1.0000 > max_cer=0.0500"
+      ]
+    }
+  },
+  "passed": false,
+  "exit_code": 1
+}

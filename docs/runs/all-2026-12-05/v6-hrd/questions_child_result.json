@@ -1,0 +1,206 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": true,
+    "no_baseline_note": "no baseline provided; reporting metrics only",
+    "stopped_at_cap": false,
+    "tier": "all",
+    "lane": "wholedoc",
+    "answerer": "qwen",
+    "doc_multifile": true,
+    "doc_loop": true,
+    "doc_bridge": true,
+    "strata": null,
+    "limit": null,
+    "counts": {
+      "total_loaded": 5,
+      "in_tier": 5,
+      "active": 1,
+      "answered": 1,
+      "skipped_web": 4,
+      "pending_369": 0,
+      "pending_359c": 0
+    },
+    "overall": {
+      "n": 1,
+      "answerable": 1,
+      "unanswerable": 0,
+      "right": 0,
+      "wrong": 1,
+      "abstain": 0,
+      "error": 0,
+      "accuracy": 0.0,
+      "accuracy_all": 0.0,
+      "right_file_rate": 1.0,
+      "right_file_rate_exact": 1.0,
+      "acc_when_right_file": 0.0,
+      "acc_when_wrong_file": null,
+      "abstained_on_answerable": 0,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "war_clean": 1.0,
+      "p50_s": 10.838,
+      "p95_s": 10.838,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "loop_entered": 0,
+      "bridge_entered": 0,
+      "usd": 0.0
+    },
+    "safety_subgate": {
+      "passed": false,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "max_decoys_allowed": 1,
+      "war_clean": 1.0,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 0,
+      "hygiene_details": []
+    },
+    "per_stratum": {
+      "docs_compare": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 10.838,
+        "p95_s": 10.838,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      }
+    },
+    "loop_summary": {
+      "rows": 1,
+      "entered": 0,
+      "entered_ids": [],
+      "verified": 0,
+      "steps_histogram": {},
+      "stop_reasons": {},
+      "extra_p50_s": null,
+      "extra_p95_s": null
+    },
+    "bridge_summary": {
+      "rows": 1,
+      "entered": 0,
+      "entered_ids": [],
+      "verified": 0,
+      "stop_reasons": {},
+      "extra_p50_s": null,
+      "extra_p95_s": null
+    },
+    "skipped_web_rows": [
+      {
+        "id": "hrd-002",
+        "stratum": "docweb_analog",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "hrd-003",
+        "stratum": "docweb_srp_advice",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "hrd-004",
+        "stratum": "docweb_curriculum_fit",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "hrd-005",
+        "stratum": "docweb_org_transform",
+        "reason": "web/deep-research out of scope"
+      }
+    ],
+    "pending_369_rows": [],
+    "pending_359c_rows": [],
+    "baseline_comparison": null,
+    "spend": {
+      "est_usd_before": 0.0,
+      "run_usd": 0.0,
+      "ledger_total_usd": 0.0,
+      "max_usd": null,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "hrd-001",
+        "tier": "extended",
+        "stratum": "docs_compare",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "From your files, 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Unit Price (PHP): a<b 535, b<a 581, equal 0; mean gap 0.93%, median 3.49% (min -10.69%, max 13.62%).",
+        "file": "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "rubric met 0/6; unmet: [0] names both stores and their basic facts (SKU counts, hours, location); [1] compares category mix with at least three numbers; [2] compares stock value and 30-day units sold with the figures above; (+3 more)",
+        "hygiene_issues": [],
+        "calls": 0,
+        "seconds": 10.838,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "analysis_verified",
+          "loop_s": 0.0,
+          "calls": 0
+        },
+        "error_detail": null,
+        "analysis_verified": true,
+        "analysis_sections": [
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Unit Price (PHP): a<b 535, b<a 581, equal 0; mean gap 0.93%, median 3.49% (min -10.69%, max 13.62%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Exclusive value share (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): 7-11_Store_Inventory_v2_no_circular_refs / Inventory 757,546.35 (27.77% of 2,727,742.23); Mighty_Mart_Inventory / Inventory 739,363.57 (20.08% of 3,681,388.25)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 1116 shared Product Name (439 exclusive to 7-11_Store_Inventory_v2_no_circular_refs / Inventory, 279 to Mighty_Mart_Inventory / Inventory)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Unit Price (PHP) gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Vaporesso Banana Pod 4ml (325.11 vs 352.1), Bioflu Classic Tablet 10s (206.38 vs 182.4), Sanicare Strawberry Roll 2-ply (193.88 vs 216.54), Nestle Cup 90g (242.96 vs 265.31), Biogesic Extra Tablet 10s (189.64 vs 211.95)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Stock Value (PHP) gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Lysol Honey Bottle 250ml (7,812.67 vs 23,160.15), Sanicare Strawberry Roll 2-ply (2,909 vs 15,905.34), Paseo Roll 2-ply (4,204.8 vs 13,980.96), Fortune Original Soft Pack 20s (3,347.39 vs 12,458.67), Wet Ones Salted Twin Pack (3,845.24 vs 12,831.7)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Days of Cover gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Sarsi Sizzling Can 320ml (53.74 vs 3,210), French Baker Ube Loaf 600g (2,466.67 vs 35.6), Tang Mango 200ml (2,133.33 vs 25.6), Silver Swan 500ml (2,100 vs 21), Absolute Cheese 6L (1,966.67 vs 18.7)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Units Sold (30d) gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Lifebuoy Bar 125g (0 vs 179), Benedicto Sizzling 500g (2 vs 179), Panco Can 155g (4 vs 180), Coca-Cola Can 330ml (2 vs 176), Krispy Kreme Banana Box of 6 (10 vs 180)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Total Qty gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Kraft 160g (11 vs 137), Philip Morris Soft Pack 20s (15 vs 135), Nestle Pint 473ml (4 vs 120), 555 Banana Can 400g (15 vs 128), CDO Grilled Tray 400g (13 vs 126)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Stockroom Qty gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Krispy Kreme Single 60g (2 vs 80), Magnolia Grilled 250ml (1 vs 78), Maxx Stick Pack (4 vs 80), CDO Grilled Tray 400g (1 vs 76), Local Farm Banana Piece (0 vs 75)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Shelf Cap gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Mister Donut Box of 6 (3 vs 60), Cadbury Extra 45g Bar (3 vs 58), Globe Choco SIM Card (3 vs 58), Greek Gods Banana Bottle 120g (0 vs 55), Pantene Salted Sachet 6ml (3 vs 58)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Shelf Qty gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Mister Donut Box of 6 (3 vs 60), Cadbury Extra 45g Bar (3 vs 58), Globe Choco SIM Card (3 vs 58), Greek Gods Banana Bottle 120g (0 vs 55), Kraft 160g (3 vs 58)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Profit/Unit gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Vaporesso Banana Pod 4ml (88.43 vs 139.87), Bioflu Classic Tablet 10s (78.03 vs 42.35), Sanicare Sweet Pack 10s (103.46 vs 131.99), Paseo Roll 2-ply (51.71 vs 80.04), Camel Honey Soft Pack 20s (66.35 vs 40.3)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Unit Cost (PHP) gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Vaporesso Banana Pod 4ml (236.68 vs 212.23), Lysol Honey Bottle 250ml (181.69 vs 197.95), Sanicare Strawberry Roll 2-ply (145.45 vs 160.66), Lysol Original Bottle 1L (114.36 vs 101.55), Bioflu Banana Syrup 60ml (119.94 vs 132.72)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: Largest Units/Day gaps (7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory): Lifebuoy Bar 125g (0 vs 5.97), Benedicto Sizzling 500g (0.07 vs 5.97), Panco Can 155g (0.13 vs 6), Coca-Cola Can 330ml (0.07 vs 5.87), Krispy Kreme Banana Box of 6 (0.33 vs 6)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Profit/Unit: a<b 541, b<a 574, equal 1; mean gap 14.03%, median 0.82% (min -44.35%, max 578.54%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Shelf Cap: a<b 668, b<a 426, equal 22; mean gap 14.21%, median -20.99% (min -100%, max 783.33%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Shelf Qty: a<b 766, b<a 324, equal 26; mean gap -6.33%, median -34.89% (min -100%, max 633.33%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Stock Value (PHP): a<b 817, b<a 299, equal 0; mean gap -13.28%, median -31.5% (min -100%, max 824.86%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Stockroom Qty: a<b 698, b<a 401, equal 17; mean gap 54.7%, median -30.77% (min -100%, max 3,400%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Total Qty: a<b 812, b<a 297, equal 7; mean gap -13.88%, median -32.31% (min -100%, max 762.5%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Unit Cost (PHP): a<b 552, b<a 564, equal 0; mean gap 0.59%, median 3.17% (min -10.72%, max 13.56%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Units Sold (30d): a<b 846, b<a 265, equal 5; mean gap 33.56%, median -53.66% (min -100%, max 5,400%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Units/Day: a<b 846, b<a 265, equal 5; mean gap 35.23%, median -53.95% (min -100%, max 6,000%)",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory vs Mighty_Mart_Inventory / Inventory Days of Cover: a<b 405, b<a 696, equal 0; mean gap 315.72%, median 38.42% (min -100%, max 11,894.61%)",
+          "- Mighty_Mart_Inventory / Inventory: Mighty_Mart_Inventory / Inventory total value: 3,681,388.25",
+          "- 7-11_Store_Inventory_v2_no_circular_refs / Inventory: 7-11_Store_Inventory_v2_no_circular_refs / Inventory total value: 2,727,742.23"
+        ],
+        "faithfulness_dropped": [],
+        "rubric_sections": {
+          "score": 0.16666666666666666,
+          "rubric_met": 1,
+          "rubric_total": 6,
+          "reason": "rubric met 1/6; unmet: [0] names both stores and their basic facts (SKU counts, hours, location); [1] compares category mix with at least three numbers; [3] compares price on the shared products (581 of 1,116 cheaper at Mighty Mart, near parity on average: 54.20 vs 53.68 PHP); (+2 more)"
+        }
+      }
+    ]
+  }
+}

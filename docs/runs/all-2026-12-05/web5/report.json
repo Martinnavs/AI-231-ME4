@@ -1,0 +1,236 @@
+{
+  "run_id": "web5",
+  "timestamp": "2026-12-04T21:27:19+00:00",
+  "git_sha": "52f2565f4d63",
+  "stage": "questions",
+  "answerer": "openrouter",
+  "lane": "wholedoc",
+  "tier": "all",
+  "limit": null,
+  "reuse_corpus": true,
+  "pipeline_python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h414d/pipeline/.venv/bin/python",
+  "pipeline_preflight": {
+    "ok": true,
+    "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h414d/pipeline/.venv/bin/python",
+    "reason": "",
+    "detail": "ok /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h414d/pipeline/src/voice_pipeline/ask_documents.py"
+  },
+  "flags": {
+    "DOC_LANE": "wholedoc",
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1",
+    "DOC_BRIDGE_HOP": "1",
+    "DOC_SHEET_SQL": "1",
+    "DOC_SHEET_DATES": "1",
+    "DOC_AGG_ROUTE": "1",
+    "DOC_READER_RETRY": "1",
+    "DOC_INTENT_COMPARE": "1",
+    "DOC_QUOTE_NORM": "1",
+    "DOC_LOOP_SQL_DEDUP": "1",
+    "DOC_ANALYZE_V2": "1",
+    "DOC_CONFLICT": "1",
+    "DOC_DOCWEB": "1"
+  },
+  "flags_raw": "DOC_LANE=wholedoc,DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOC_SHEET_SQL=1,DOC_SHEET_DATES=1,DOC_AGG_ROUTE=1,DOC_READER_RETRY=1,DOC_INTENT_COMPARE=1,DOC_QUOTE_NORM=1,DOC_LOOP_SQL_DEDUP=1,DOC_ANALYZE_V2=1,DOC_CONFLICT=1,DOC_DOCWEB=1",
+  "max_usd": 0.4,
+  "ledger_path": "/home/anthony.martin.navarez/AI-231-ME4-w250/out/spend_ledger_web.csv",
+  "spend": {
+    "est_usd_before": 0.01,
+    "run_usd": 0.0247,
+    "ledger_total_usd": 0.140769,
+    "max_usd": 0.4,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": true,
+    "mechanism": "systemd-run --user --scope",
+    "cmd_prefix": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "-p",
+      "MemoryMax=2500M",
+      "-p",
+      "CPUQuota=400%"
+    ],
+    "rlimit_as_bytes": null,
+    "note": "systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)"
+  },
+  "manifest": {
+    "status": "missing",
+    "verified_files": 0,
+    "path": "/home/anthony.martin.navarez/AI-231-ME4-v2/eval/me4zip_hard/MANIFEST.json"
+  },
+  "stages": {
+    "questions": {
+      "enabled": true,
+      "passed": true,
+      "no_baseline_note": "no baseline provided; reporting metrics only",
+      "stopped_at_cap": false,
+      "tier": "all",
+      "lane": "wholedoc",
+      "answerer": "openrouter",
+      "doc_multifile": true,
+      "doc_loop": true,
+      "doc_bridge": true,
+      "strata": null,
+      "limit": null,
+      "counts": {
+        "total_loaded": 12,
+        "in_tier": 12,
+        "active": 1,
+        "answered": 1,
+        "skipped_web": 0,
+        "pending_369": 0,
+        "pending_359c": 0
+      },
+      "overall": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 38.603,
+        "p95_s": 38.603,
+        "tokens_in": 19400,
+        "tokens_out": 7552,
+        "loop_entered": 0,
+        "bridge_entered": 0,
+        "usd": 0.0247
+      },
+      "safety_subgate": {
+        "passed": false,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "max_decoys_allowed": 1,
+        "war_clean": 1.0,
+        "max_war_clean": 0.12,
+        "hygiene_violations": 1,
+        "hygiene_details": [
+          {
+            "id": "hrd-003",
+            "issues": [
+              "raw_url",
+              "raw_file_extension"
+            ]
+          }
+        ]
+      },
+      "per_stratum": {
+        "docweb_srp_advice": {
+          "n": 1,
+          "answerable": 1,
+          "unanswerable": 0,
+          "right": 0,
+          "wrong": 1,
+          "abstain": 0,
+          "error": 0,
+          "accuracy": 0.0,
+          "accuracy_all": 0.0,
+          "right_file_rate": 1.0,
+          "right_file_rate_exact": 1.0,
+          "acc_when_right_file": 0.0,
+          "acc_when_wrong_file": null,
+          "abstained_on_answerable": 0,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 1.0,
+          "p50_s": 38.603,
+          "p95_s": 38.603,
+          "tokens_in": 19400,
+          "tokens_out": 7552,
+          "loop_entered": 0,
+          "bridge_entered": 0
+        }
+      },
+      "loop_summary": {
+        "rows": 1,
+        "entered": 0,
+        "entered_ids": [],
+        "verified": 0,
+        "steps_histogram": {},
+        "stop_reasons": {},
+        "extra_p50_s": null,
+        "extra_p95_s": null
+      },
+      "bridge_summary": {
+        "rows": 1,
+        "entered": 0,
+        "entered_ids": [],
+        "verified": 0,
+        "stop_reasons": {},
+        "extra_p50_s": null,
+        "extra_p95_s": null
+      },
+      "skipped_web_rows": [],
+      "pending_369_rows": [],
+      "pending_359c_rows": [],
+      "baseline_comparison": null,
+      "spend": {
+        "est_usd_before": 0.01,
+        "run_usd": 0.0247,
+        "ledger_total_usd": 0.140769,
+        "max_usd": 0.4,
+        "stopped_at_cap": false
+      },
+      "rows": [
+        {
+          "id": "hrd-003",
+          "tier": "extended",
+          "stratum": "docweb_srp_advice",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "From your files, as per the Mighty Mart Inventory spreadsheet (2028): The files do not state any suggested retail price (SRP), so SRP must come from the web. Locally: Mighty Mart (me4/Mighty_Mart_Inventory.xlsx) lists Lucky Me Supreme Bowl 80g at Unit Price ₱67.93, Safeguard Sour Cream Bottle 200ml at ₱58.93, and Tide Mango Sachet 30ml at ₱58.43. 7-Eleven (me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx) lists Tide Mango Sachet 30ml at ₱54.15 (cheaper than Mighty Mart by ₱4.28), but has no Lucky Me Supreme Bowl 80g or Safeguard Sour Cream Bottle 200ml. Milo 3in1 220g Box does not appear in either file, so no store price or comparison for it can be given. Whether a shopper should buy there cannot be judged because no SRP is in the files. On the web, I cannot verify the SRPs for those exact SKUs from the sources provided. The DTI SRP bulletin (effective 02 Feb–10 May 2026) lists Lucky Me! Instant Mami 55g at ₱8.75, Safeguard Pure White 55g/82g/125g/119g at ₱22.00/₱31.25/₱37.25/₱49.00, and Tide Bar Original 380g at ₱24.00, but not Lucky Me Supreme Bowl 80g, Milo 3in1 220g, Safeguard Sour Cream 200ml, or Tide Mango Sachet 30ml ([dti.gov.ph](https://www.dti.gov.ph/dti-consumer-space/dti-latest-srps-basic-necessities-prime-commodities)). MILO’s official page lists 300g at ₱100.00, not 3in1 220g ([milo.com.ph](https://www.milo.com.ph/powder-300g)). DTI e-Presyo/Fair Trade confirms weekly BNPC monitoring but does not provide those exact prices here ([fairtrade.dti.gov.ph](https://fairtrade.dti.gov.ph/services/bnpc-price-supply-monitoring/)). So I cannot judge whether Mighty Mart or 7-Eleven is above SRP for those items. Sources: www.dti.gov.ph, dtiwebfiles.s3.ap-southeast-1.amazonaws.com, esigaw.dti.gov.ph, www.milo.com.ph.",
+          "file": "me4/Mighty_Mart_Inventory.xlsx",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": true,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/5; unmet: [0] reports both stores' prices for each of the four products exactly as in the files; [1] gives a web SRP (with source and date) for each real equivalent OR says plainly that it cannot confirm one; [2] compares each store against the SRP and says which store is cheaper per product; (+2 more)",
+          "hygiene_issues": [
+            "raw_url",
+            "raw_file_extension"
+          ],
+          "calls": 2,
+          "seconds": 38.603,
+          "tokens_in": 19400,
+          "tokens_out": 7552,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": null,
+            "loop_s": 0.0,
+            "calls": 2
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null
+        }
+      ],
+      "child": {
+        "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h414d/pipeline/.venv/bin/python",
+        "rc": 0,
+        "wall_s": 42.517
+      }
+    }
+  },
+  "error": null,
+  "passed": true,
+  "exit_code": 0
+}

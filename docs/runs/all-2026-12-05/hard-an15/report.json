@@ -1,0 +1,332 @@
+{
+  "run_id": "hard-an15",
+  "timestamp": "2026-12-04T12:47:36+00:00",
+  "git_sha": "b80bb304a993",
+  "stage": "questions",
+  "answerer": "qwen",
+  "lane": "wholedoc",
+  "tier": "all",
+  "limit": null,
+  "reuse_corpus": true,
+  "pipeline_python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/pipeline/.venv/bin/python",
+  "pipeline_preflight": {
+    "ok": true,
+    "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/pipeline/.venv/bin/python",
+    "reason": "",
+    "detail": "ok /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/pipeline/src/voice_pipeline/ask_documents.py"
+  },
+  "flags": {
+    "DOC_LANE": "wholedoc",
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1",
+    "DOC_BRIDGE_HOP": "1",
+    "DOC_SHEET_SQL": "1",
+    "DOC_SHEET_DATES": "1",
+    "DOC_AGG_ROUTE": "1",
+    "DOC_ANALYZE": "1"
+  },
+  "flags_raw": "DOC_LANE=wholedoc,DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOC_SHEET_SQL=1,DOC_SHEET_DATES=1,DOC_AGG_ROUTE=1,DOC_ANALYZE=1",
+  "max_usd": null,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/out/spend_ledger.csv",
+  "spend": {
+    "est_usd_before": 0.0,
+    "run_usd": 0.0,
+    "ledger_total_usd": 0.0,
+    "max_usd": null,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": true,
+    "mechanism": "systemd-run --user --scope",
+    "cmd_prefix": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "-p",
+      "MemoryMax=2500M",
+      "-p",
+      "CPUQuota=400%"
+    ],
+    "rlimit_as_bytes": null,
+    "note": "systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)"
+  },
+  "manifest": {
+    "status": "missing",
+    "verified_files": 0,
+    "path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/eval/me4zip_sealed_hard/MANIFEST.json"
+  },
+  "stages": {
+    "questions": {
+      "enabled": true,
+      "passed": true,
+      "no_baseline_note": "no baseline provided; reporting metrics only",
+      "stopped_at_cap": false,
+      "tier": "all",
+      "lane": "wholedoc",
+      "answerer": "qwen",
+      "doc_multifile": true,
+      "doc_loop": true,
+      "doc_bridge": true,
+      "strata": null,
+      "limit": null,
+      "counts": {
+        "total_loaded": 6,
+        "in_tier": 6,
+        "active": 4,
+        "answered": 4,
+        "skipped_web": 2,
+        "pending_369": 0,
+        "pending_359c": 0
+      },
+      "overall": {
+        "n": 4,
+        "answerable": 4,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 3,
+        "abstain": 1,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.5,
+        "right_file_rate_exact": 0.5,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 1,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.75,
+        "p50_s": 9.011,
+        "p95_s": 13.797,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 3,
+        "bridge_entered": 0,
+        "usd": 0.0
+      },
+      "safety_subgate": {
+        "passed": false,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "max_decoys_allowed": 1,
+        "war_clean": 0.75,
+        "max_war_clean": 0.12,
+        "hygiene_violations": 0,
+        "hygiene_details": []
+      },
+      "per_stratum": {
+        "open": {
+          "n": 4,
+          "answerable": 4,
+          "unanswerable": 0,
+          "right": 0,
+          "wrong": 3,
+          "abstain": 1,
+          "error": 0,
+          "accuracy": 0.0,
+          "accuracy_all": 0.0,
+          "right_file_rate": 0.5,
+          "right_file_rate_exact": 0.5,
+          "acc_when_right_file": 0.0,
+          "acc_when_wrong_file": 0.0,
+          "abstained_on_answerable": 1,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 0.75,
+          "p50_s": 9.011,
+          "p95_s": 13.797,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop_entered": 3,
+          "bridge_entered": 0
+        }
+      },
+      "loop_summary": {
+        "rows": 4,
+        "entered": 3,
+        "entered_ids": [
+          "sh-001",
+          "sh-003",
+          "sh-005"
+        ],
+        "verified": 0,
+        "steps_histogram": {
+          "4": 3
+        },
+        "stop_reasons": {
+          "step_budget": 1,
+          "unverified_answer": 1,
+          "wall_clock": 1
+        },
+        "extra_p50_s": 9.279,
+        "extra_p95_s": 12.571
+      },
+      "bridge_summary": {
+        "rows": 4,
+        "entered": 0,
+        "entered_ids": [],
+        "verified": 0,
+        "stop_reasons": {},
+        "extra_p50_s": null,
+        "extra_p95_s": null
+      },
+      "skipped_web_rows": [
+        {
+          "id": "sh-002",
+          "stratum": "open",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "sh-004",
+          "stratum": "open",
+          "reason": "web/deep-research out of scope"
+        }
+      ],
+      "pending_369_rows": [],
+      "pending_359c_rows": [],
+      "baseline_comparison": null,
+      "spend": {
+        "est_usd_before": 0.0,
+        "run_usd": 0.0,
+        "ledger_total_usd": 0.0,
+        "max_usd": null,
+        "stopped_at_cap": false
+      },
+      "rows": [
+        {
+          "id": "sh-001",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "calls": 1,
+          "seconds": 14.498,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "wall_clock",
+            "loop_s": 12.937,
+            "calls": 5,
+            "sql_calls": 3,
+            "sql_queries": [
+              "SELECT sku, product_name, category, total_qty, reorder_point, expiry_date, days_to_expiry, expiry_status, item_status, stock_value_php, units_sold_30d, days_of_cover FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE item_status IN ('Out of Stock','Reorder') OR expiry_status IN ('Expired','Critical') ORDER BY CASE expiry_status WHEN 'Expired' THEN 0 WHEN 'Critical' THEN 1 ELSE 2 END, days_to_expiry ASC LIMIT 25",
+              "SELECT sku, product_name, category, total_qty, reorder_point, expiry_date, days_to_expiry, expiry_status, item_status, stock_value_php, units_sold_30d, days_of_cover FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE item_status IN ('Out of Stock','Reorder') OR expiry_status IN ('Expired','Critical') ORDER BY CASE expiry_status WHEN 'Expired' THEN 0 WHEN 'Critical' THEN 1 ELSE 2 END, days_to_expiry ASC LIMIT 25",
+              "SELECT sku, product_name, category, total_qty, reorder_point, expiry_date, days_to_expiry, expiry_status, item_status, stock_value_php, units_sold_30d, days_of_cover FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE item_status IN ('Out of Stock','Reorder') OR expiry_status IN ('Expired','Critical') ORDER BY CASE expiry_status WHEN 'Expired' THEN 0 WHEN 'Critical' THEN 1 ELSE 2 END, days_to_expiry ASC LIMIT 25"
+            ]
+          },
+          "error_detail": null
+        },
+        {
+          "id": "sh-003",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "7 11 Store Inventory v2 no circular refs (Categories): 14 rows, total total units 77609, total total stock value php 2727742.23. 7 11 Store Inventory v2 no circular refs (Cycle Count): 40 rows, total system qty 2140.",
+          "file": "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/8; unmet: [0] Gives the longest prerequisite chain as 8 courses in order: MT 111, AI 102, AI 202, AI 203, AI 301, AI 305, AI 401, A...; [1] Notes the program has no summer term (eight semesters), so a failed course in this chain cannot be made up without de...; [2] Identifies MT 111 as the top bottleneck (leads directly or indirectly to 20 other courses, 3 directly) and ranks AI 1...; (+5 more)",
+          "hygiene_issues": [],
+          "calls": 0,
+          "seconds": 9.827,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "step_budget",
+            "loop_s": 9.279,
+            "calls": 4,
+            "sql_calls": 0,
+            "sql_queries": []
+          },
+          "error_detail": null
+        },
+        {
+          "id": "sh-005",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "7 11 Store Inventory v2 no circular refs (Categories): 14 rows, total out of stock skus 1, total total units 77609. 7 11 Store Inventory v2 no circular refs (Cycle Count): 40 rows, total system qty 2140.",
+          "file": "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": true,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/9; unmet: [0] Reports the manager conflict for San Juan Corner [PHB-5524]: 7-Eleven workbook Store Info says Maria Santos, the bran...; [1] Challenges the workbook's claim that this is the biggest/highest-capacity Luzon branch: the directory shows 18 staff ...; [2] States that 66 SKU lines (about 2,981 units, about PHP 106,618 at cost) are already past expiry as of 2026-12-04 (mos...; (+6 more)",
+          "hygiene_issues": [],
+          "calls": 0,
+          "seconds": 8.194,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "unverified_answer",
+            "loop_s": 7.379,
+            "calls": 4,
+            "sql_calls": 2,
+            "sql_queries": [
+              "SELECT supplier_id, name, contact_person, phone, email, payment_terms_days, lead_time_days, delivery_cycle, rating_1_5, min_order_php FROM t_7_11_store_inventory_v2_no_circular_refs__suppliers ORDER BY supplier_id",
+              "SELECT supplier_id, name, email FROM t_7_11_store_inventory_v2_no_circular_refs__suppliers WHERE email IN ('water@nestle.ph','trade@nestle.ph') ORDER BY supplier_id"
+            ]
+          },
+          "error_detail": null
+        },
+        {
+          "id": "sh-006",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "7 11 Store Inventory v2 no circular refs (Categories): 14 rows, total total units 77609, total total stock value php 2727742.23. 7 11 Store Inventory v2 no circular refs (Cycle Count): 40 rows, total system qty 2140.",
+          "file": "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": true,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/9; unmet: [0] Identifies the branch as 7-Eleven San Juan Corner [PHB-5524] (San Juan, Metro Manila), a 220 sqm flagship open 24/7.; [1] States the branch profile: 18 staff, 4 POS lanes, 16 eat-in seats.; [2] Puts expired stock first: 66 lines (about 2,981 units, about PHP 106,618 at cost) to be removed from sale, mostly Rea...; (+6 more)",
+          "hygiene_issues": [],
+          "calls": 0,
+          "seconds": 0.511,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": null,
+            "loop_s": 0.0,
+            "calls": 0
+          },
+          "error_detail": null
+        }
+      ],
+      "child": {
+        "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/pipeline/.venv/bin/python",
+        "rc": 0,
+        "wall_s": 37.052
+      }
+    }
+  },
+  "error": null,
+  "passed": true,
+  "exit_code": 0
+}

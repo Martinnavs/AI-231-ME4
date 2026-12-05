@@ -1,0 +1,9 @@
+timestamp,tag,backend,model,prompt_tokens,output_tokens,est_usd
+2026-12-05T00:51:52+00:00,ci-gate-all-wholedoc,openrouter,deepseek/deepseek-v4.1-flash,16436,2243,0.010538
+2026-12-05T00:52:07+00:00,ci-gate-all-wholedoc,openrouter,deepseek/deepseek-v4.1-flash,9418,1346,0.00619
+2026-12-05T00:52:19+00:00,ci-gate-all-wholedoc,openrouter,deepseek/deepseek-v4.1-flash,19344,2706,0.012568
+2026-12-05T00:52:23+00:00,ci-gate-all-wholedoc,openrouter,deepseek/deepseek-v4.1-flash,19513,696,0.007594
+2026-12-05T00:52:32+00:00,ci-gate-all-wholedoc,openrouter,deepseek/deepseek-v4.1-flash,21715,1543,0.010372
+2026-12-05T00:52:39+00:00,ci-gate-all-wholedoc,openrouter,deepseek/deepseek-v4.1-flash,21910,2065,0.011735
+2026-12-05T00:52:44+00:00,ci-gate-all-wholedoc,openrouter,deepseek/deepseek-v4.1-flash,21988,1638,0.010691
+2026-12-05T00:52:47+00:00,ci-gate-all-wholedoc,openrouter,deepseek/deepseek-v4.1-flash,22990,201,0.007399

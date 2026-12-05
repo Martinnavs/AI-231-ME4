@@ -1,0 +1,69 @@
+{
+  "run_id": "gate-parse-369",
+  "timestamp": "2026-12-03T10:52:57+00:00",
+  "git_sha": "a277ea048107",
+  "stage": "parse",
+  "answerer": "qwen",
+  "lane": "wholedoc",
+  "tier": "core",
+  "flags": {},
+  "flags_raw": "",
+  "max_usd": null,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h369/out/spend_ledger.csv",
+  "spend": {
+    "est_usd_before": 0.0,
+    "run_usd": 0.0,
+    "ledger_total_usd": 0.0,
+    "max_usd": null,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": false,
+    "mechanism": "off",
+    "cmd_prefix": [],
+    "rlimit_as_bytes": null,
+    "note": "pi-limits disabled via --pi-limits off"
+  },
+  "manifest": {
+    "status": "verified",
+    "verified_files": 19,
+    "path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h369/eval/golden/MANIFEST.json"
+  },
+  "stages": {
+    "parse": {
+      "enabled": true,
+      "passed": true,
+      "checked": 406,
+      "passed_files": 406,
+      "failed_files": 0,
+      "ignored_junk_ok": 5,
+      "unreadable_expected_ok": 1,
+      "pending_369": [],
+      "pending_359c": [
+        "extra/decks/kestrel_budget_2026.pptx"
+      ],
+      "unexpected_unreadable": [],
+      "mismatches": [],
+      "corpus_dir": "/home/anthony.martin.navarez/AI-231-ME4-h369/out/gate-parse-369/corpus",
+      "db_path": "/home/anthony.martin.navarez/AI-231-ME4-h369/out/gate-parse-369/corpus.db",
+      "files_copied": 406,
+      "symlinks_found": 0,
+      "wall_s": 206.245,
+      "peak_rss_mb": 852.71,
+      "ceiling_failures": [],
+      "warm_reingest": {
+        "passed": true,
+        "wall_s": 25.282,
+        "peak_rss_mb": 54.0,
+        "diffs": []
+      },
+      "ocr_resume": {
+        "passed": true,
+        "skipped": false,
+        "chunks": 8
+      }
+    }
+  },
+  "passed": true,
+  "exit_code": 0
+}

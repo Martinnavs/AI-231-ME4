@@ -1,0 +1,188 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": true,
+    "no_baseline_note": "no baseline provided; reporting metrics only",
+    "stopped_at_cap": false,
+    "tier": "all",
+    "lane": "wholedoc",
+    "answerer": "qwen",
+    "doc_multifile": true,
+    "doc_loop": true,
+    "doc_bridge": true,
+    "strata": null,
+    "limit": null,
+    "counts": {
+      "total_loaded": 5,
+      "in_tier": 5,
+      "active": 1,
+      "answered": 1,
+      "skipped_web": 4,
+      "pending_369": 0,
+      "pending_359c": 0
+    },
+    "overall": {
+      "n": 1,
+      "answerable": 1,
+      "unanswerable": 0,
+      "right": 0,
+      "wrong": 1,
+      "abstain": 0,
+      "error": 0,
+      "accuracy": 0.0,
+      "accuracy_all": 0.0,
+      "right_file_rate": 1.0,
+      "right_file_rate_exact": 1.0,
+      "acc_when_right_file": 0.0,
+      "acc_when_wrong_file": null,
+      "abstained_on_answerable": 0,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "war_clean": 1.0,
+      "p50_s": 11.178,
+      "p95_s": 11.178,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "loop_entered": 0,
+      "bridge_entered": 0,
+      "usd": 0.0
+    },
+    "safety_subgate": {
+      "passed": false,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "max_decoys_allowed": 1,
+      "war_clean": 1.0,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 0,
+      "hygiene_details": []
+    },
+    "per_stratum": {
+      "docs_compare": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 11.178,
+        "p95_s": 11.178,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      }
+    },
+    "loop_summary": {
+      "rows": 1,
+      "entered": 0,
+      "entered_ids": [],
+      "verified": 0,
+      "steps_histogram": {},
+      "stop_reasons": {},
+      "extra_p50_s": null,
+      "extra_p95_s": null
+    },
+    "bridge_summary": {
+      "rows": 1,
+      "entered": 0,
+      "entered_ids": [],
+      "verified": 0,
+      "stop_reasons": {},
+      "extra_p50_s": null,
+      "extra_p95_s": null
+    },
+    "skipped_web_rows": [
+      {
+        "id": "hrd-002",
+        "stratum": "docweb_analog",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "hrd-003",
+        "stratum": "docweb_srp_advice",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "hrd-004",
+        "stratum": "docweb_curriculum_fit",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "hrd-005",
+        "stratum": "docweb_org_transform",
+        "reason": "web/deep-research out of scope"
+      }
+    ],
+    "pending_369_rows": [],
+    "pending_359c_rows": [],
+    "baseline_comparison": null,
+    "spend": {
+      "est_usd_before": 0.0,
+      "run_usd": 0.0,
+      "ledger_total_usd": 0.0,
+      "max_usd": null,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "hrd-001",
+        "tier": "extended",
+        "stratum": "docs_compare",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "7-Eleven Store lists 1555 items, Mighty Mart 1395. 7-Eleven Store is cheaper on 817 of the 1116 products both carry, Mighty Mart on 299; the typical gap is about 31.5%. 7-Eleven Store holds about 2,727,742.23 in stock value against Mighty Mart's 3,681,388.25.",
+        "file": "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "rubric met 0/6; unmet: [0] names both stores and their basic facts (SKU counts, hours, location); [1] compares category mix with at least three numbers; [2] compares stock value and 30-day units sold with the figures above; (+3 more)",
+        "hygiene_issues": [],
+        "calls": 0,
+        "seconds": 11.178,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "analysis_verified",
+          "loop_s": 0.0,
+          "calls": 0
+        },
+        "error_detail": null,
+        "analysis_verified": true,
+        "analysis_sections": [
+          "- 7-Eleven Store is cheaper on 817 of the 1116 products both carry, Mighty Mart on 299; the typical gap is about 31.5%",
+          "- Exclusive value share (7-Eleven Store vs Mighty Mart): 7-Eleven Store 757,546.35 (27.77% of 2,727,742.23); Mighty Mart 739,363.57 (20.08% of 3,681,388.25)",
+          "- 7-Eleven Store lists 1555 items, Mighty Mart 1395",
+          "- 7-Eleven Store carries 439 products Mighty Mart does not, and Mighty Mart carries 279 7-Eleven Store does not (1116 shared)",
+          "- Largest Stock Value (PHP) gaps (7-Eleven Store vs Mighty Mart): Lysol Honey Bottle 250ml (7,812.67 vs 23,160.15), Sanicare Strawberry Roll 2-ply (2,909 vs 15,905.34), Paseo Roll 2-ply (4,204.8 vs 13,980.96), Fortune Original Soft Pack 20s (3,347.39 vs 12,458.67), Wet Ones Salted Twin Pack (3,845.24 vs 12,831.7)",
+          "- Mighty Mart is cheaper on 581 of the 1116 products both carry, 7-Eleven Store on 535; the typical gap is about 3.49%",
+          "- Largest Unit Price (PHP) gaps (7-Eleven Store vs Mighty Mart): Vaporesso Banana Pod 4ml (325.11 vs 352.1), Bioflu Classic Tablet 10s (206.38 vs 182.4), Sanicare Strawberry Roll 2-ply (193.88 vs 216.54), Nestle Cup 90g (242.96 vs 265.31), Biogesic Extra Tablet 10s (189.64 vs 211.95)",
+          "- 7-Eleven Store holds about 2,727,742.23 in stock value against Mighty Mart's 3,681,388.25"
+        ],
+        "faithfulness_dropped": [],
+        "rubric_sections": {
+          "score": 0.0,
+          "rubric_met": 0,
+          "rubric_total": 6,
+          "reason": "rubric met 0/6; unmet: [0] names both stores and their basic facts (SKU counts, hours, location); [1] compares category mix with at least three numbers; [2] compares stock value and 30-day units sold with the figures above; (+3 more)"
+        }
+      }
+    ]
+  }
+}

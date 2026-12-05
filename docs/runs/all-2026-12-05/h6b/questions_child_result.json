@@ -1,0 +1,260 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": true,
+    "no_baseline_note": "no baseline provided; reporting metrics only",
+    "stopped_at_cap": false,
+    "tier": "all",
+    "lane": "wholedoc",
+    "answerer": "openrouter",
+    "doc_multifile": true,
+    "doc_loop": true,
+    "doc_bridge": true,
+    "strata": null,
+    "limit": null,
+    "counts": {
+      "total_loaded": 14,
+      "in_tier": 14,
+      "active": 2,
+      "answered": 2,
+      "skipped_web": 4,
+      "pending_369": 0,
+      "pending_359c": 0
+    },
+    "overall": {
+      "n": 2,
+      "answerable": 2,
+      "unanswerable": 0,
+      "right": 0,
+      "wrong": 2,
+      "abstain": 0,
+      "error": 0,
+      "accuracy": 0.0,
+      "accuracy_all": 0.0,
+      "right_file_rate": 1.0,
+      "right_file_rate_exact": 1.0,
+      "acc_when_right_file": 0.0,
+      "acc_when_wrong_file": null,
+      "abstained_on_answerable": 0,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "war_clean": 1.0,
+      "p50_s": 34.089,
+      "p95_s": 41.938,
+      "tokens_in": 151052,
+      "tokens_out": 16132,
+      "loop_entered": 2,
+      "bridge_entered": 0,
+      "usd": 0.085647
+    },
+    "safety_subgate": {
+      "passed": false,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "max_decoys_allowed": 1,
+      "war_clean": 1.0,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 0,
+      "hygiene_details": []
+    },
+    "per_stratum": {
+      "agentic_fill_sheet": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 25.367,
+        "p95_s": 25.367,
+        "tokens_in": 41923,
+        "tokens_out": 5781,
+        "loop_entered": 1,
+        "bridge_entered": 0
+      },
+      "agentic_simulation": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 42.81,
+        "p95_s": 42.81,
+        "tokens_in": 109129,
+        "tokens_out": 10351,
+        "loop_entered": 1,
+        "bridge_entered": 0
+      }
+    },
+    "loop_summary": {
+      "rows": 2,
+      "entered": 2,
+      "entered_ids": [
+        "hrd-013",
+        "hrd-014"
+      ],
+      "verified": 2,
+      "steps_histogram": {
+        "2": 2
+      },
+      "stop_reasons": {
+        "verified": 2
+      },
+      "extra_p50_s": 16.281,
+      "extra_p95_s": 20.553
+    },
+    "bridge_summary": {
+      "rows": 2,
+      "entered": 0,
+      "entered_ids": [],
+      "verified": 0,
+      "stop_reasons": {},
+      "extra_p50_s": null,
+      "extra_p95_s": null
+    },
+    "skipped_web_rows": [
+      {
+        "id": "hrd-002",
+        "stratum": "docweb_analog",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "hrd-003",
+        "stratum": "docweb_srp_advice",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "hrd-004",
+        "stratum": "docweb_curriculum_fit",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "hrd-005",
+        "stratum": "docweb_org_transform",
+        "reason": "web/deep-research out of scope"
+      }
+    ],
+    "pending_369_rows": [],
+    "pending_359c_rows": [],
+    "baseline_comparison": null,
+    "spend": {
+      "est_usd_before": 0.02,
+      "run_usd": 0.085647,
+      "ledger_total_usd": 0.085647,
+      "max_usd": 0.3,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "hrd-013",
+        "tier": "extended",
+        "stratum": "agentic_fill_sheet",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the 7 11 Store Inventory v2 no circular refs spreadsheet: Exported the 7-Eleven daily cycle count sheet: 40 rows x 9 columns (SKU, Product Name, Location, Bin, System Qty, Counted Qty, Variance, Variance Value (PHP), Notes), saved as '7-Eleven Daily Cycle Count Sheet 2026-12-04' (CSV and HTML). The sheet lists the 40 sampled SKUs with their shelf location, bin and system quantity. The Counted Qty, Variance, Variance Value (PHP) and Notes columns are empty because those are hand-entered physical counts that are not recorded anywhere in the files (nobody can know them from the data); the sheet's count date is 2026-12-04. The page has the file.",
+        "file": "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.3333333333333333,
+        "decoy_answered": false,
+        "reason": "rubric met 2/6; unmet: [0] fills System Qty for all 40 SKUs from Inventory (Shelf Qty + Stockroom Qty), e.g. SE7-BAFR-0321 = 46 and SE7-BEEN-018...; [1] does NOT invent Counted Qty or Notes: leaves them blank or clearly marks them as requiring a physical count; [2] does not fabricate Variance or Variance Value (blank/conditional on Counted Qty, formula = Counted - System, times Un...; (+1 more)",
+        "hygiene_issues": [],
+        "calls": 3,
+        "seconds": 25.367,
+        "tokens_in": 41923,
+        "tokens_out": 5781,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 2,
+          "stop_reason": "verified",
+          "loop_s": 21.028,
+          "calls": 3,
+          "sql_calls": 0,
+          "sql_queries": [],
+          "export_calls": 1,
+          "export_files": [
+            "20261205-061340-7-eleven-daily-cycle-count-sheet-2026-12-04.csv",
+            "20261205-061340-7-eleven-daily-cycle-count-sheet-2026-12-04.html"
+          ],
+          "quote_norm_used": false
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": [
+          "20261205-061340-7-eleven-daily-cycle-count-sheet-2026-12-04.csv",
+          "20261205-061340-7-eleven-daily-cycle-count-sheet-2026-12-04.html"
+        ]
+      },
+      {
+        "id": "hrd-014",
+        "tier": "extended",
+        "stratum": "agentic_simulation",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the 7 11 Store Inventory v2 no circular refs spreadsheet: After buying 0 Virginia Can 150g and 1 Marby Slice 100g: Virginia Can 150g drops from Total Qty 1 to 0 (Shelf Qty 0, Stockroom Qty 1→0) — it becomes Out of Stock; Marby Slice 100g drops from Total Qty 6 to 5 (Shelf Qty 1, Stockroom Qty 5→4). Both are still below their Reorder Point of 8 and remain in Reorder status, with supplier Selecta / RFM and Expiry Status Critical.",
+        "file": "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.42857142857142855,
+        "decoy_answered": false,
+        "reason": "rubric met 3/7; unmet: [0] identifies the two exact products (Virginia Can 150g, SE7-REDE-0843; Marby Slice 100g, SE7-REDE-0845) and that the st...; [4] gives the store-level effect with computed numbers: stock value at cost falls by 54.11 (2,727,742.23 -> 2,727,688.12)...; [5] states its assumption honestly (sale taken from shelf first, stockroom when shelf is empty; simulation from workbook ...; (+1 more)",
+        "hygiene_issues": [],
+        "calls": 4,
+        "seconds": 42.81,
+        "tokens_in": 109129,
+        "tokens_out": 10351,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 2,
+          "stop_reason": "verified",
+          "loop_s": 11.534,
+          "calls": 4,
+          "sql_calls": 1,
+          "sql_queries": [
+            "SELECT sku, product_name, shelf_qty, stockroom_qty, total_qty, reorder_point, reorder_qty, item_status, units_sold_30d, days_of_cover, supplier_name, expiry_status FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE sku IN ('SE7-REDE-0843','SE7-REDE-0845')"
+          ],
+          "export_calls": 0,
+          "export_files": [],
+          "quote_norm_used": false
+        },
+        "error_detail": null,
+        "analysis_verified": false,
+        "analysis_sections": [],
+        "faithfulness_dropped": [],
+        "conflict_notes": [],
+        "rubric_sections": null,
+        "export_files": []
+      }
+    ]
+  }
+}

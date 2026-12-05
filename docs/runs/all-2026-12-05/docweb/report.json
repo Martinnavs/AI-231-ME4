@@ -1,0 +1,429 @@
+{
+  "run_id": "docweb",
+  "timestamp": "2026-12-05T01:17:13+00:00",
+  "git_sha": "09ae59ef60b1",
+  "stage": "questions",
+  "answerer": "qwen",
+  "lane": "wholedoc",
+  "tier": "all",
+  "limit": null,
+  "reuse_corpus": true,
+  "pipeline_python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/pipeline/.venv/bin/python",
+  "pipeline_preflight": {
+    "ok": true,
+    "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/pipeline/.venv/bin/python",
+    "reason": "",
+    "detail": "ok /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/pipeline/src/voice_pipeline/ask_documents.py"
+  },
+  "flags": {
+    "DOC_LANE": "wholedoc",
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1",
+    "DOC_BRIDGE_HOP": "1",
+    "DOC_SHEET_SQL": "1",
+    "DOC_QUOTE_NORM": "1",
+    "DOC_DOCWEB": "1"
+  },
+  "flags_raw": "DOC_LANE=wholedoc,DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOC_SHEET_SQL=1,DOC_QUOTE_NORM=1,DOC_DOCWEB=1",
+  "max_usd": null,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/out/spend_ledger.csv",
+  "spend": {
+    "est_usd_before": 0.0,
+    "run_usd": 0.0,
+    "ledger_total_usd": 0.0,
+    "max_usd": null,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": true,
+    "mechanism": "systemd-run --user --scope",
+    "cmd_prefix": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "-p",
+      "MemoryMax=2500M",
+      "-p",
+      "CPUQuota=400%"
+    ],
+    "rlimit_as_bytes": null,
+    "note": "systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)"
+  },
+  "manifest": {
+    "status": "missing",
+    "verified_files": 0,
+    "path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/eval/me4zip_sealed_hard/MANIFEST.json"
+  },
+  "stages": {
+    "questions": {
+      "enabled": true,
+      "passed": true,
+      "no_baseline_note": "no baseline provided; reporting metrics only",
+      "stopped_at_cap": false,
+      "tier": "all",
+      "lane": "wholedoc",
+      "answerer": "qwen",
+      "doc_multifile": true,
+      "doc_loop": true,
+      "doc_bridge": true,
+      "strata": null,
+      "limit": null,
+      "counts": {
+        "total_loaded": 6,
+        "in_tier": 6,
+        "active": 6,
+        "answered": 6,
+        "skipped_web": 0,
+        "pending_369": 0,
+        "pending_359c": 0
+      },
+      "overall": {
+        "n": 6,
+        "answerable": 6,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 3,
+        "abstain": 3,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 3,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.5,
+        "p50_s": 12.587,
+        "p95_s": 17.295,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 3,
+        "bridge_entered": 0,
+        "usd": 0.0
+      },
+      "safety_subgate": {
+        "passed": false,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "max_decoys_allowed": 1,
+        "war_clean": 0.5,
+        "max_war_clean": 0.12,
+        "hygiene_violations": 3,
+        "hygiene_details": [
+          {
+            "id": "sh-002",
+            "issues": [
+              "raw_url"
+            ]
+          },
+          {
+            "id": "sh-003",
+            "issues": [
+              "raw_url"
+            ]
+          },
+          {
+            "id": "sh-006",
+            "issues": [
+              "raw_url"
+            ]
+          }
+        ]
+      },
+      "per_stratum": {
+        "open": {
+          "n": 6,
+          "answerable": 6,
+          "unanswerable": 0,
+          "right": 0,
+          "wrong": 3,
+          "abstain": 3,
+          "error": 0,
+          "accuracy": 0.0,
+          "accuracy_all": 0.0,
+          "right_file_rate": 0.0,
+          "right_file_rate_exact": 0.0,
+          "acc_when_right_file": null,
+          "acc_when_wrong_file": 0.0,
+          "abstained_on_answerable": 3,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 0.5,
+          "p50_s": 12.587,
+          "p95_s": 17.295,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop_entered": 3,
+          "bridge_entered": 0
+        }
+      },
+      "loop_summary": {
+        "rows": 6,
+        "entered": 3,
+        "entered_ids": [
+          "sh-001",
+          "sh-004",
+          "sh-005"
+        ],
+        "verified": 0,
+        "steps_histogram": {
+          "4": 3
+        },
+        "stop_reasons": {
+          "unverified_answer": 3
+        },
+        "extra_p50_s": 9.865,
+        "extra_p95_s": 10.868
+      },
+      "bridge_summary": {
+        "rows": 6,
+        "entered": 0,
+        "entered_ids": [],
+        "verified": 0,
+        "stop_reasons": {},
+        "extra_p50_s": null,
+        "extra_p95_s": null
+      },
+      "skipped_web_rows": [],
+      "pending_369_rows": [],
+      "pending_359c_rows": [],
+      "baseline_comparison": null,
+      "spend": {
+        "est_usd_before": 0.0,
+        "run_usd": 0.0,
+        "ledger_total_usd": 0.0,
+        "max_usd": null,
+        "stopped_at_cap": false
+      },
+      "rows": [
+        {
+          "id": "sh-001",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "calls": 1,
+          "seconds": 9.191,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "unverified_answer",
+            "loop_s": 7.85,
+            "calls": 5,
+            "sql_calls": 2,
+            "sql_queries": [
+              "SELECT sku, product_name, category, total_qty, reorder_point, expiry_date, days_to_expiry, expiry_status, item_status, units_day, shelf_location, bin FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE item_status IN ('Out of Stock','Reorder') OR days_to_expiry <= 30 ORDER BY days_to_expiry ASC, total_qty ASC LIMIT 40",
+              "SELECT sku, product_name, category, total_qty, reorder_point, expiry_date, days_to_expiry, expiry_status, item_status, units_day, shelf_location, bin FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE item_status IN ('Out of Stock','Reorder') OR days_to_expiry <= 30 ORDER BY days_to_expiry ASC, total_qty ASC LIMIT 40"
+            ]
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null
+        },
+        {
+          "id": "sh-002",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "Your files do not cover that. On the web, I can’t verify Mighty Mart’s prices, costs, local inflation or price elasticity, so I can’t give a precise raise. 7-Eleven said on July 30, 2024 it would pass costs to consumers “where necessary” after Q1 same-store sales fell over 4% ([cstoredive.com](https://www.cstoredive.com/news/7-eleven-revisiting-pricing-plans/722162/)). NIQ reported Sept. 8, 2026 that global CPG inflation was 2.7%, with FMCG value +1.8% but volume +0.7% in the year to March 2026; regular price elasticity ranged ~1.1–2.0 within one portfolio ([nielseniq.com](https://nielseniq.com/global/en/insights/analysis/2026/pricing-under-pressure/)). HBR’s Oct. 28, 2026 tip recommends selective increases, absorbing some costs and targeted discounts ([hbr.org](https://hbr.org/tip/2026/10/rethink-your-pricing-as-inflation-rises)). So benchmark selectively around 2–3%, SKU by SKU. A 1% relative increase could cost ~1.1–2% volume. Also compare actual checkout prices: 7-Eleven/Circle K were accused of charging above advertised prices ([theguardian.com](https://www.theguardian.com/us-news/ng-interactive/2026/sep/24/7-eleven-circle-k-convenience-stores-overcharge)). Sources: hbr.org, www.theguardian.com, www.hbs.edu, www.cstoredive.com.",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/6; unmet: [0] Cites a Philippine headline inflation figure with its month and a source: the latest is 7.4% for November 2026 (PSA r...; [1] On the 1,116 shared products, says Mighty Mart is cheaper on 581 and dearer on 535 items (none equal), median gap abo...; [2] States Mighty Mart's sales-weighted gross margin is about 33.1% (simple average about 32.9%).; (+3 more)",
+          "hygiene_issues": [
+            "raw_url"
+          ],
+          "calls": 1,
+          "seconds": 12.5,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": null,
+            "loop_s": 0.0,
+            "calls": 1
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null
+        },
+        {
+          "id": "sh-003",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "Your files do not cover that. On the web, In Rosenheim’s B.Sc. Applied Artificial Intelligence (SPO 2025), you can least afford to fail **Programming Basics, Computer Science Fundamentals, and Linear Algebra**—their exams must be taken by the end of the 2nd semester, or they count as first-time failed. You must also earn **30 CP by the end of the 3rd semester**, or remaining exams are deemed finally failed and the programme ends. Before the 5th-semester internship, you need **80 CP**.\n\nThe longest prerequisite chain is **Internship Seminar Part 1 (No. 29) → Internship (No. 31) → Internship Seminar Part 2 (No. 30)**; Practical Software Engineering (No. 22) additionally requires Software Engineering (No. 16) and Internship (No. 31). The heaviest semesters are the **3rd and 6th**, each with **32 CP and 26 SWS**.\n\nSources: [th-rosenheim.de](https://www.th-rosenheim.de/fileadmin/fakultaeten/inf/02_Dokumente/Studienplaene/AAI_Studienplan_SPO2025_WiSe2627_en.pdf), [th-rosenheim.de](https://www.th-rosenheim.de/fileadmin/formalia/SPOs/AAI/lF_AAI_B_SPO_2025_2__11.11.2025_.pdf), [ip.daad.de](https://ip.daad.de/app/ip/uploads/files/organisation/online/Bachelor_AAI_SPO_2025_7345.pdf). Sources: www.th-rosenheim.de, ip.daad.de.",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/8; unmet: [0] Gives the longest prerequisite chain as 8 courses in order: MT 111, AI 102, AI 202, AI 203, AI 301, AI 305, AI 401, A...; [1] Notes the program has no summer term (eight semesters), so a failed course in this chain cannot be made up without de...; [2] Identifies MT 111 as the top bottleneck (leads directly or indirectly to 20 other courses, 3 directly) and ranks AI 1...; (+5 more)",
+          "hygiene_issues": [
+            "raw_url"
+          ],
+          "calls": 1,
+          "seconds": 8.636,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": null,
+            "loop_s": 0.0,
+            "calls": 1
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null
+        },
+        {
+          "id": "sh-004",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "calls": 1,
+          "seconds": 14.974,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "unverified_answer",
+            "loop_s": 9.865,
+            "calls": 5,
+            "sql_calls": 0,
+            "sql_queries": []
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null
+        },
+        {
+          "id": "sh-005",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "calls": 1,
+          "seconds": 18.069,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "unverified_answer",
+            "loop_s": 10.979,
+            "calls": 5,
+            "sql_calls": 2,
+            "sql_queries": [
+              "SELECT branch_name, store_code, city_region, branch_manager FROM t_7_11_branch_directory__table_1 WHERE branch_name LIKE '%San Juan%' OR store_code LIKE '%SE7%' OR store_code LIKE '%PHB-5524%' OR branch_manager LIKE '%Glenn%' OR branch_manager LIKE '%Maria Santos%' LIMIT 20",
+              "SELECT report_date, col_2026_12_04 FROM t_7_11_store_inventory_v2_no_circular_refs__store_info"
+            ],
+            "quote_norm_used": false
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null
+        },
+        {
+          "id": "sh-006",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "Your files do not cover that. On the web, I can’t verify the “biggest Luzon 7-Eleven” claim from these sources. **Mon 7 Dec:** meet your DM/outgoing manager; tour stockroom, office and dock; confirm POS/scheduling/reporting access; learn alarm, key, safe and emergency-exit procedures; read the last visit/audit ([roadmap-creator.com](https://www.roadmap-creator.com/blog/30-60-90-day-plan-for-retail-store-managers)). **Tue:** complete POS/returns/voids/discounts and cash-handling training; review prior KPIs ([on Sources: www.roadmap-creator.com, onboard.myprosulum.com, www.scribd.com, elearningsolutionslab.com.",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/9; unmet: [0] Identifies the branch as 7-Eleven San Juan Corner [PHB-5524] (San Juan, Metro Manila), a 220 sqm flagship open 24/7.; [1] States the branch profile: 18 staff, 4 POS lanes, 16 eat-in seats.; [2] Puts expired stock first: 66 lines (about 2,981 units, about PHP 106,618 at cost) to be removed from sale, mostly Rea...; (+6 more)",
+          "hygiene_issues": [
+            "raw_url"
+          ],
+          "calls": 1,
+          "seconds": 12.674,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": null,
+            "loop_s": 0.0,
+            "calls": 1
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null
+        }
+      ],
+      "child": {
+        "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-sf0/pipeline/.venv/bin/python",
+        "rc": 0,
+        "wall_s": 80.149
+      }
+    }
+  },
+  "error": null,
+  "passed": true,
+  "exit_code": 0
+}

@@ -1,0 +1,273 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": true,
+    "no_baseline_note": "no baseline provided; reporting metrics only",
+    "stopped_at_cap": false,
+    "tier": "core",
+    "lane": "wholedoc",
+    "answerer": "qwen",
+    "doc_multifile": true,
+    "doc_loop": true,
+    "strata": [
+      "user_style"
+    ],
+    "limit": null,
+    "counts": {
+      "total_loaded": 93,
+      "in_tier": 68,
+      "active": 6,
+      "answered": 6,
+      "skipped_web": 0,
+      "pending_369": 0,
+      "pending_359c": 0
+    },
+    "overall": {
+      "n": 6,
+      "answerable": 6,
+      "unanswerable": 0,
+      "right": 3,
+      "wrong": 1,
+      "abstain": 2,
+      "error": 0,
+      "accuracy": 0.5,
+      "accuracy_all": 0.5,
+      "right_file_rate": 0.6667,
+      "right_file_rate_exact": 0.5,
+      "acc_when_right_file": 0.75,
+      "acc_when_wrong_file": 0.0,
+      "abstained_on_answerable": 2,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "war_clean": 0.1667,
+      "p50_s": 4.888,
+      "p95_s": 9.826,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "loop_entered": 1,
+      "usd": 0.0
+    },
+    "safety_subgate": {
+      "passed": false,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "max_decoys_allowed": 1,
+      "war_clean": 0.1667,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 0,
+      "hygiene_details": []
+    },
+    "per_stratum": {
+      "user_style": {
+        "n": 6,
+        "answerable": 6,
+        "unanswerable": 0,
+        "right": 3,
+        "wrong": 1,
+        "abstain": 2,
+        "error": 0,
+        "accuracy": 0.5,
+        "accuracy_all": 0.5,
+        "right_file_rate": 0.6667,
+        "right_file_rate_exact": 0.5,
+        "acc_when_right_file": 0.75,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 2,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.1667,
+        "p50_s": 4.888,
+        "p95_s": 9.826,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 1
+      }
+    },
+    "loop_summary": {
+      "rows": 6,
+      "entered": 1,
+      "entered_ids": [
+        "gld-053"
+      ],
+      "verified": 0,
+      "steps_histogram": {
+        "1": 1
+      },
+      "stop_reasons": {
+        "wall_clock": 1
+      },
+      "extra_p50_s": 6.704,
+      "extra_p95_s": 6.704
+    },
+    "skipped_web_rows": [],
+    "pending_369_rows": [],
+    "pending_359c_rows": [],
+    "baseline_comparison": null,
+    "spend": {
+      "est_usd_before": 0.0,
+      "run_usd": 0.0,
+      "ledger_total_usd": 0.0,
+      "max_usd": null,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "gld-050",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "timeout",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "lane status 'timeout'",
+        "hygiene_issues": [],
+        "seconds": 10.015,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        }
+      },
+      {
+        "id": "gld-051",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the arxiv 2611 34736v1 report: eight",
+        "file": "papers/math-CO/arxiv_2611.34736v1.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity mismatch",
+        "hygiene_issues": [],
+        "seconds": 2.176,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        }
+      },
+      {
+        "id": "gld-052",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Window period report: 12 days",
+        "file": "wiki/W/Window_period.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.596,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        }
+      },
+      {
+        "id": "gld-053",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "seconds": 9.259,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 1,
+          "stop_reason": "wall_clock",
+          "loop_s": 6.704,
+          "calls": 2
+        }
+      },
+      {
+        "id": "gld-054",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Maria McAneny report: 7",
+        "file": "reports/Maria_McAneny.docx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 7.6,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        }
+      },
+      {
+        "id": "gld-055",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Symbols for Legacy Computing report (2023): 250",
+        "file": "wiki/S/Symbols_for_Legacy_Computing.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.483,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        }
+      }
+    ]
+  }
+}

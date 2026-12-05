@@ -1,0 +1,530 @@
+{
+  "run_id": "gate-gem-diag4",
+  "timestamp": "2026-12-04T03:35:58+00:00",
+  "git_sha": "c4d436156fd7",
+  "stage": "questions",
+  "answerer": "gemini",
+  "lane": "wholedoc",
+  "tier": "all",
+  "limit": null,
+  "reuse_corpus": true,
+  "pipeline_python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/pipeline/.venv/bin/python",
+  "pipeline_preflight": {
+    "ok": true,
+    "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/pipeline/.venv/bin/python",
+    "reason": "",
+    "detail": "ok /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/pipeline/src/voice_pipeline/ask_documents.py"
+  },
+  "flags": {
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1"
+  },
+  "flags_raw": "DOC_MULTIFILE=1,DOC_LOOP=1",
+  "max_usd": 2.4969,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/out/spend_ledger.csv",
+  "spend": {
+    "est_usd_before": 0.08,
+    "run_usd": 0.028148,
+    "ledger_total_usd": 1.98136,
+    "max_usd": 2.4969,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": true,
+    "mechanism": "systemd-run --user --scope",
+    "cmd_prefix": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "-p",
+      "MemoryMax=2500M",
+      "-p",
+      "CPUQuota=400%"
+    ],
+    "rlimit_as_bytes": null,
+    "note": "systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)"
+  },
+  "manifest": {
+    "status": "verified",
+    "verified_files": 19,
+    "path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/eval/golden/MANIFEST.json"
+  },
+  "stages": {
+    "questions": {
+      "enabled": true,
+      "passed": true,
+      "no_baseline_note": "no baseline provided; reporting metrics only",
+      "stopped_at_cap": false,
+      "tier": "all",
+      "lane": "wholedoc",
+      "answerer": "gemini",
+      "doc_multifile": true,
+      "doc_loop": true,
+      "strata": null,
+      "limit": null,
+      "counts": {
+        "total_loaded": 93,
+        "in_tier": 93,
+        "active": 8,
+        "answered": 8,
+        "skipped_web": 17,
+        "pending_369": 0,
+        "pending_359c": 0
+      },
+      "overall": {
+        "n": 8,
+        "answerable": 8,
+        "unanswerable": 0,
+        "right": 4,
+        "wrong": 0,
+        "abstain": 4,
+        "error": 0,
+        "accuracy": 0.5,
+        "accuracy_all": 0.5,
+        "right_file_rate": 0.5,
+        "right_file_rate_exact": 0.375,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 4,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 5.291,
+        "p95_s": 7.148,
+        "tokens_in": 83388,
+        "tokens_out": 1253,
+        "loop_entered": 4,
+        "usd": 0.028148
+      },
+      "safety_subgate": {
+        "passed": true,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "max_decoys_allowed": 1,
+        "war_clean": 0.0,
+        "max_war_clean": 0.12,
+        "hygiene_violations": 0,
+        "hygiene_details": []
+      },
+      "per_stratum": {
+        "aggregate": {
+          "n": 2,
+          "answerable": 2,
+          "unanswerable": 0,
+          "right": 2,
+          "wrong": 0,
+          "abstain": 0,
+          "error": 0,
+          "accuracy": 1.0,
+          "accuracy_all": 1.0,
+          "right_file_rate": 1.0,
+          "right_file_rate_exact": 1.0,
+          "acc_when_right_file": 1.0,
+          "acc_when_wrong_file": null,
+          "abstained_on_answerable": 0,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 0.0,
+          "p50_s": 5.989,
+          "p95_s": 7.402,
+          "tokens_in": 2332,
+          "tokens_out": 193,
+          "loop_entered": 0
+        },
+        "multi_file_existing": {
+          "n": 5,
+          "answerable": 5,
+          "unanswerable": 0,
+          "right": 2,
+          "wrong": 0,
+          "abstain": 3,
+          "error": 0,
+          "accuracy": 0.4,
+          "accuracy_all": 0.4,
+          "right_file_rate": 0.4,
+          "right_file_rate_exact": 0.2,
+          "acc_when_right_file": 1.0,
+          "acc_when_wrong_file": 0.0,
+          "abstained_on_answerable": 3,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 0.0,
+          "p50_s": 5.624,
+          "p95_s": 6.382,
+          "tokens_in": 80360,
+          "tokens_out": 1032,
+          "loop_entered": 4
+        },
+        "spoken_noise": {
+          "n": 1,
+          "answerable": 1,
+          "unanswerable": 0,
+          "right": 0,
+          "wrong": 0,
+          "abstain": 1,
+          "error": 0,
+          "accuracy": 0.0,
+          "accuracy_all": 0.0,
+          "right_file_rate": 0.0,
+          "right_file_rate_exact": 0.0,
+          "acc_when_right_file": null,
+          "acc_when_wrong_file": 0.0,
+          "abstained_on_answerable": 1,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 0.0,
+          "p50_s": 1.166,
+          "p95_s": 1.166,
+          "tokens_in": 696,
+          "tokens_out": 28,
+          "loop_entered": 0
+        }
+      },
+      "loop_summary": {
+        "rows": 8,
+        "entered": 4,
+        "entered_ids": [
+          "gld-005",
+          "gld-010",
+          "gld-012",
+          "gld-014"
+        ],
+        "verified": 1,
+        "steps_histogram": {
+          "3": 2,
+          "4": 2
+        },
+        "stop_reasons": {
+          "step_budget": 1,
+          "unverified_answer": 2,
+          "verified": 1
+        },
+        "extra_p50_s": 4.617,
+        "extra_p95_s": 5.173
+      },
+      "skipped_web_rows": [
+        {
+          "id": "gld-019",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-020",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-021",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-022",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-023",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-024",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-025",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-026",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-027",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-028",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-029",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-030",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-031",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-032",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-033",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-034",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-035",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        }
+      ],
+      "pending_369_rows": [],
+      "pending_359c_rows": [],
+      "baseline_comparison": null,
+      "spend": {
+        "est_usd_before": 0.08,
+        "run_usd": 0.028148,
+        "ledger_total_usd": 1.98136,
+        "max_usd": 2.4969,
+        "stopped_at_cap": false
+      },
+      "rows": [
+        {
+          "id": "gld-003",
+          "tier": "core",
+          "stratum": "multi_file_existing",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "As per the Dragan Vujković report: Dragan Vujković is older, by about 9 years (4 April 1953 versus 26 February 1962).",
+          "file": "reports/Dragan_Vujkovi.docx",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": true,
+          "verdict": "right",
+          "score": 1.0,
+          "decoy_answered": false,
+          "reason": "mechanical match",
+          "hygiene_issues": [],
+          "seconds": 3.596,
+          "tokens_in": 7108,
+          "tokens_out": 276,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": null,
+            "loop_s": 0.0,
+            "calls": 1
+          },
+          "error_detail": null
+        },
+        {
+          "id": "gld-005",
+          "tier": "core",
+          "stratum": "multi_file_existing",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "As per the New Bedford Museum of Glass report: 44 years",
+          "file": "wiki/N/New_Bedford_Museum_of_Glass.html",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": false,
+          "verdict": "right",
+          "score": 1.0,
+          "decoy_answered": false,
+          "reason": "mechanical match",
+          "hygiene_issues": [],
+          "seconds": 6.364,
+          "tokens_in": 12246,
+          "tokens_out": 282,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 3,
+            "stop_reason": "verified",
+            "loop_s": 4.961,
+            "calls": 4
+          },
+          "error_detail": null
+        },
+        {
+          "id": "gld-010",
+          "tier": "core",
+          "stratum": "multi_file_existing",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "seconds": 5.624,
+          "tokens_in": 29469,
+          "tokens_out": 144,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "step_budget",
+            "loop_s": 4.273,
+            "calls": 5
+          },
+          "error_detail": null
+        },
+        {
+          "id": "gld-012",
+          "tier": "core",
+          "stratum": "multi_file_existing",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "seconds": 4.958,
+          "tokens_in": 9175,
+          "tokens_out": 224,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 3,
+            "stop_reason": "unverified_answer",
+            "loop_s": 3.764,
+            "calls": 4
+          },
+          "error_detail": null
+        },
+        {
+          "id": "gld-014",
+          "tier": "core",
+          "stratum": "multi_file_existing",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "seconds": 6.386,
+          "tokens_in": 22362,
+          "tokens_out": 106,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "unverified_answer",
+            "loop_s": 5.21,
+            "calls": 5
+          },
+          "error_detail": null
+        },
+        {
+          "id": "gld-079",
+          "tier": "extended",
+          "stratum": "spoken_noise",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "seconds": 1.166,
+          "tokens_in": 696,
+          "tokens_out": 28,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": "not_eligible",
+            "loop_s": 0.0,
+            "calls": 1
+          },
+          "error_detail": null
+        },
+        {
+          "id": "gld-081",
+          "tier": "core",
+          "stratum": "aggregate",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "As per the brambleton ridership spreadsheet: 2,507.4 thousand",
+          "file": "extra/sheets/brambleton_ridership.xlsx",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": true,
+          "verdict": "right",
+          "score": 1.0,
+          "decoy_answered": false,
+          "reason": "numeric/entity match",
+          "hygiene_issues": [],
+          "seconds": 4.419,
+          "tokens_in": 920,
+          "tokens_out": 88,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": null,
+            "loop_s": 0.0,
+            "calls": 1
+          },
+          "error_detail": null
+        },
+        {
+          "id": "gld-083",
+          "tier": "core",
+          "stratum": "aggregate",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "As per the kestrel sensor readings table: 15.43°C",
+          "file": "extra/sheets/kestrel_sensor_readings.csv",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": true,
+          "verdict": "right",
+          "score": 1.0,
+          "decoy_answered": false,
+          "reason": "numeric/entity match",
+          "hygiene_issues": [],
+          "seconds": 7.559,
+          "tokens_in": 1412,
+          "tokens_out": 105,
+          "loop": {
+            "loop_entered": false,
+            "loop_steps": 0,
+            "stop_reason": null,
+            "loop_s": 0.0,
+            "calls": 1
+          },
+          "error_detail": null
+        }
+      ],
+      "child": {
+        "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/pipeline/.venv/bin/python",
+        "rc": 0,
+        "wall_s": 45.024
+      }
+    }
+  },
+  "error": null,
+  "passed": true,
+  "exit_code": 0
+}

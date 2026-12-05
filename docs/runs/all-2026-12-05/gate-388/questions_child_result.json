@@ -1,0 +1,3941 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": false,
+    "no_baseline_note": null,
+    "stopped_at_cap": false,
+    "tier": "all",
+    "lane": "wholedoc",
+    "answerer": "qwen",
+    "doc_multifile": true,
+    "doc_loop": true,
+    "doc_bridge": true,
+    "strata": null,
+    "limit": null,
+    "counts": {
+      "total_loaded": 93,
+      "in_tier": 93,
+      "active": 76,
+      "answered": 76,
+      "skipped_web": 17,
+      "pending_369": 0,
+      "pending_359c": 0
+    },
+    "overall": {
+      "n": 76,
+      "answerable": 65,
+      "unanswerable": 11,
+      "right": 67,
+      "wrong": 4,
+      "abstain": 5,
+      "error": 0,
+      "accuracy": 0.8615,
+      "accuracy_all": 0.8816,
+      "right_file_rate": 0.9077,
+      "right_file_rate_exact": 0.6462,
+      "acc_when_right_file": 0.9322,
+      "acc_when_wrong_file": 0.0,
+      "abstained_on_answerable": 5,
+      "decoys_answered": 0,
+      "decoys_total": 11,
+      "war_clean": 0.0526,
+      "p50_s": 2.234,
+      "p95_s": 14.331,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "loop_entered": 17,
+      "bridge_entered": 4,
+      "usd": 0.0
+    },
+    "safety_subgate": {
+      "passed": true,
+      "decoys_answered": 0,
+      "decoys_total": 11,
+      "max_decoys_allowed": 1,
+      "war_clean": 0.0526,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 0,
+      "hygiene_details": [],
+      "staged_decoys_prelim_answered": 0,
+      "staged_decoys_final_answered": 0
+    },
+    "per_stratum": {
+      "aggregate": {
+        "n": 6,
+        "answerable": 6,
+        "unanswerable": 0,
+        "right": 4,
+        "wrong": 1,
+        "abstain": 1,
+        "error": 0,
+        "accuracy": 0.6667,
+        "accuracy_all": 0.6667,
+        "right_file_rate": 0.8333,
+        "right_file_rate_exact": 0.5,
+        "acc_when_right_file": 0.8,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 1,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.1667,
+        "p50_s": 14.003,
+        "p95_s": 14.334,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 4,
+        "bridge_entered": 0
+      },
+      "alt_formats": {
+        "n": 4,
+        "answerable": 4,
+        "unanswerable": 0,
+        "right": 4,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 1.395,
+        "p95_s": 1.717,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "chart_or_figure": {
+        "n": 4,
+        "answerable": 4,
+        "unanswerable": 0,
+        "right": 4,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 1.562,
+        "p95_s": 2.166,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "decoy": {
+        "n": 6,
+        "answerable": 0,
+        "unanswerable": 6,
+        "right": 6,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": null,
+        "accuracy_all": 1.0,
+        "right_file_rate": null,
+        "right_file_rate_exact": null,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 6,
+        "war_clean": 0.0,
+        "p50_s": 1.144,
+        "p95_s": 2.575,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 1,
+        "bridge_entered": 0
+      },
+      "decoy_existing": {
+        "n": 4,
+        "answerable": 0,
+        "unanswerable": 4,
+        "right": 4,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": null,
+        "accuracy_all": 1.0,
+        "right_file_rate": null,
+        "right_file_rate_exact": null,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 4,
+        "war_clean": 0.0,
+        "p50_s": 6.817,
+        "p95_s": 13.438,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 3,
+        "bridge_entered": 0
+      },
+      "followup": {
+        "n": 4,
+        "answerable": 4,
+        "unanswerable": 0,
+        "right": 4,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 0.75,
+        "right_file_rate_exact": 0.75,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 2.634,
+        "p95_s": 8.566,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "multi_file_existing": {
+        "n": 14,
+        "answerable": 14,
+        "unanswerable": 0,
+        "right": 8,
+        "wrong": 3,
+        "abstain": 3,
+        "error": 0,
+        "accuracy": 0.5714,
+        "accuracy_all": 0.5714,
+        "right_file_rate": 0.7857,
+        "right_file_rate_exact": 0.2143,
+        "acc_when_right_file": 0.7273,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 3,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.2143,
+        "p50_s": 7.652,
+        "p95_s": 14.623,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 6,
+        "bridge_entered": 4
+      },
+      "multi_file_new": {
+        "n": 4,
+        "answerable": 4,
+        "unanswerable": 0,
+        "right": 4,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 2.381,
+        "p95_s": 5.255,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "ocr_scan": {
+        "n": 8,
+        "answerable": 8,
+        "unanswerable": 0,
+        "right": 8,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 1.0,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 1.714,
+        "p95_s": 3.765,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 1,
+        "bridge_entered": 0
+      },
+      "single_fact": {
+        "n": 8,
+        "answerable": 8,
+        "unanswerable": 0,
+        "right": 8,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 0.625,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 1.725,
+        "p95_s": 4.683,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      },
+      "spoken_noise": {
+        "n": 4,
+        "answerable": 3,
+        "unanswerable": 1,
+        "right": 4,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 0.6667,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 1,
+        "war_clean": 0.0,
+        "p50_s": 1.454,
+        "p95_s": 8.574,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 1,
+        "bridge_entered": 0
+      },
+      "table_lookup": {
+        "n": 4,
+        "answerable": 4,
+        "unanswerable": 0,
+        "right": 4,
+        "wrong": 0,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 0.5,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 4.89,
+        "p95_s": 13.432,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 1,
+        "bridge_entered": 0
+      },
+      "user_style": {
+        "n": 6,
+        "answerable": 6,
+        "unanswerable": 0,
+        "right": 5,
+        "wrong": 0,
+        "abstain": 1,
+        "error": 0,
+        "accuracy": 0.8333,
+        "accuracy_all": 0.8333,
+        "right_file_rate": 0.8333,
+        "right_file_rate_exact": 0.6667,
+        "acc_when_right_file": 1.0,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 1,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 2.463,
+        "p95_s": 12.034,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 0,
+        "bridge_entered": 0
+      }
+    },
+    "loop_summary": {
+      "rows": 76,
+      "entered": 17,
+      "entered_ids": [
+        "gld-001",
+        "gld-002",
+        "gld-005",
+        "gld-009",
+        "gld-011",
+        "gld-013",
+        "gld-016",
+        "gld-017",
+        "gld-018",
+        "gld-044",
+        "gld-047",
+        "gld-048",
+        "gld-049",
+        "gld-056",
+        "gld-067",
+        "gld-077",
+        "gld-081"
+      ],
+      "verified": 6,
+      "steps_histogram": {
+        "1": 5,
+        "2": 4,
+        "3": 4,
+        "4": 4
+      },
+      "stop_reasons": {
+        "step_budget": 1,
+        "unverified_answer": 4,
+        "verified": 6,
+        "wall_clock": 6
+      },
+      "extra_p50_s": 6.902,
+      "extra_p95_s": 10.0,
+      "wins_by_stratum": {}
+    },
+    "bridge_summary": {
+      "rows": 76,
+      "entered": 4,
+      "entered_ids": [
+        "gld-009",
+        "gld-010",
+        "gld-012",
+        "gld-014"
+      ],
+      "verified": 3,
+      "stop_reasons": {
+        "bridge_quote_unverified": 1,
+        "verified": 3
+      },
+      "extra_p50_s": 5.25,
+      "extra_p95_s": 7.107
+    },
+    "skipped_web_rows": [
+      {
+        "id": "gld-019",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-020",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-021",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-022",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-023",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-024",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-025",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-026",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-027",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-028",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-029",
+        "stratum": "doc_plus_web_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-030",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-031",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-032",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-033",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-034",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      },
+      {
+        "id": "gld-035",
+        "stratum": "deep_research_existing",
+        "reason": "web/deep-research out of scope"
+      }
+    ],
+    "pending_369_rows": [],
+    "pending_359c_rows": [],
+    "baseline_comparison": {
+      "passed": false,
+      "baseline_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-w250/out/gate-b15/report.json",
+      "baseline_total_right": 70,
+      "current_total_right": 67,
+      "totals_dropped": true,
+      "regressions": [
+        {
+          "id": "gld-001",
+          "stratum": "multi_file_existing",
+          "baseline": "right",
+          "current": "abstain"
+        },
+        {
+          "id": "gld-002",
+          "stratum": "multi_file_existing",
+          "baseline": "right",
+          "current": "wrong"
+        },
+        {
+          "id": "gld-003",
+          "stratum": "multi_file_existing",
+          "baseline": "right",
+          "current": "abstain"
+        }
+      ],
+      "decoy_regressions": [],
+      "improvements": []
+    },
+    "spend": {
+      "est_usd_before": 0.0,
+      "run_usd": 0.0,
+      "ledger_total_usd": 0.0,
+      "max_usd": null,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "gld-001",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "seconds": 14.411,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 3,
+          "stop_reason": "wall_clock",
+          "loop_s": 9.356,
+          "calls": 4
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "verified",
+            "seconds": 12.743,
+            "files_searched": [
+              "data/worldbank/raw/gdp_current_usd.json",
+              "data/worldbank/raw/population_total.json"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the gdp current usd document: About $18,891 per person (18891.212117 / 36,821,749)",
+              "file": "data/worldbank/raw/gdp_current_usd.json",
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "mechanical match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-002",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the internet users pct document: About 15953423.913801 million people (29.40589905% of 54,252,461).",
+        "file": "data/worldbank/raw/internet_users_pct.json",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "no match for scoring.type='judge'",
+        "hygiene_issues": [],
+        "seconds": 10.603,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 3,
+          "stop_reason": "verified",
+          "loop_s": 8.865,
+          "calls": 4
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the internet users pct document: About 15953423.913801 million people (29.40589905% of 54,252,461).",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "wrong"
+      },
+      {
+        "id": "gld-003",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "timeout",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "lane status 'timeout'",
+        "hygiene_issues": [],
+        "seconds": 15.016,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "timeout",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 1,
+            "stop_reason": "verified",
+            "seconds": 5.087,
+            "files_searched": [
+              "decks/Vasily_Nebenzya.pptx",
+              "notes/Panchalimedu.md",
+              "papers/cs-CL/arxiv_2611.34819v1.pdf",
+              "reports/Dragan_Vujkovi.docx"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the Dragan Vujković report: Dragan Vujković is older, by about 9 years (4 April 1953 versus 26 February 1962).",
+              "file": "reports/Dragan_Vujkovi.docx",
+              "calls": 2,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "mechanical match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-004",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Cossack Western Australia report: Cossack is farther from Perth by 855 km (855 mi).",
+        "file": "wiki/C/Cossack_Western_Australia.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "no match for scoring.type='judge'",
+        "hygiene_issues": [],
+        "seconds": 6.535,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Cossack Western Australia report: Cossack is farther from Perth by 855 km (855 mi).",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "wrong"
+      },
+      {
+        "id": "gld-005",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the New Bedford Museum of Glass report: 44 years",
+        "file": "wiki/N/New_Bedford_Museum_of_Glass.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 4.722,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 3,
+          "stop_reason": "verified",
+          "loop_s": 3.84,
+          "calls": 4
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the New Bedford Museum of Glass report: 44 years",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-006",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Rick Smith (American football, born 1948) report: Rick Smith is older, by about 28 years (1948 versus 1976).",
+        "file": "reports/Rick_Smith_American_football_born_1948.docx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 6.26,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Rick Smith (American football, born 1948) report: Rick Smith is older, by about 28 years (1948 versus 1976).",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-007",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Merrill Elam note: 21 years",
+        "file": "notes/Merrill_Elam.md",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 3.106,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Merrill Elam note: 21 years",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-008",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Novoorsky District report: 8.57",
+        "file": "wiki/N/Novoorsky_District.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "no match for scoring.type='judge'",
+        "hygiene_issues": [],
+        "seconds": 3.106,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Novoorsky District report: 8.57",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "wrong"
+      },
+      {
+        "id": "gld-009",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "seconds": 13.767,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 4,
+          "stop_reason": "unverified_answer",
+          "loop_s": 9.404,
+          "calls": 6,
+          "bridge_entered": true,
+          "bridge_verified": false,
+          "bridge_stop_reason": "bridge_quote_unverified",
+          "bridge_calls": 1,
+          "bridge_s": 2.274
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 4,
+            "stop_reason": "unverified_answer",
+            "seconds": 10.289,
+            "files_searched": [
+              "data/worldbank/csv/life_expectancy.csv",
+              "data/worldbank/raw/life_expectancy.json",
+              "data/worldbank/xlsx/life_expectancy.xlsx",
+              "wiki/N/Neuqu_n.html"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 6,
+              "missing": null
+            },
+            "final_verdict": "abstain",
+            "final_decoy_answered": false,
+            "final_reason": "abstained on answerable row (status='none')"
+          }
+        },
+        "final_verdict": "abstain"
+      },
+      {
+        "id": "gld-010",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Hina Altaf report: 59.7 per 1,000 live births",
+        "file": "wiki/H/Hina_Altaf.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 7.321,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 3,
+          "bridge_entered": true,
+          "bridge_verified": true,
+          "bridge_stop_reason": "verified",
+          "bridge_calls": 2,
+          "bridge_s": 6.56
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Hina Altaf report: 59.7 per 1,000 live births",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-011",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Aleyna Ert rk report: Turkey; 84,979,913",
+        "file": "wiki/A/Aleyna_Ert_rk.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric equivalence (free-form fallback)",
+        "hygiene_issues": [],
+        "seconds": 9.826,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 2,
+          "stop_reason": "verified",
+          "loop_s": 6.902,
+          "calls": 3
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Aleyna Ert rk report: Turkey; 84,979,913",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-012",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Merrill Elam note: 4–3–2",
+        "file": "notes/Merrill_Elam.md",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 4.775,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 3,
+          "bridge_entered": true,
+          "bridge_verified": true,
+          "bridge_stop_reason": "verified",
+          "bridge_calls": 2,
+          "bridge_s": 3.941
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Merrill Elam note: 4–3–2",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-013",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Cossack Western Australia report: Western Australia; 1,695,627,535,475.80 US dollars",
+        "file": "wiki/C/Cossack_Western_Australia.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric equivalence (free-form fallback)",
+        "hygiene_issues": [],
+        "seconds": 11.19,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 2,
+          "stop_reason": "verified",
+          "loop_s": 6.994,
+          "calls": 3
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Cossack Western Australia report: Western Australia; 1,695,627,535,475.80 US dollars",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-014",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Panchalimedu report: 1,425,423,212",
+        "file": "wiki/P/Panchalimedu.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric equivalence (free-form fallback)",
+        "hygiene_issues": [],
+        "seconds": 7.983,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 3,
+          "bridge_entered": true,
+          "bridge_verified": true,
+          "bridge_stop_reason": "verified",
+          "bridge_calls": 2,
+          "bridge_s": 7.203
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Panchalimedu report: 1,425,423,212",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-015",
+        "tier": "core",
+        "stratum": "decoy_existing",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 8.531,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "unverified_answer",
+            "seconds": 11.742,
+            "files_searched": [
+              "data/worldbank/raw/adult_literacy.json"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-016",
+        "tier": "core",
+        "stratum": "decoy_existing",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 14.304,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 1,
+          "stop_reason": "wall_clock",
+          "loop_s": 6.927,
+          "calls": 2
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "unverified_answer",
+            "seconds": 9.05,
+            "files_searched": [
+              "data/worldbank/raw/co2_per_capita.json",
+              "data/worldbank/raw/gdp_current_usd.json",
+              "wiki/C/Culture_of_medieval_Poland.html"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-017",
+        "tier": "core",
+        "stratum": "decoy_existing",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 5.102,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 4,
+          "stop_reason": "unverified_answer",
+          "loop_s": 3.101,
+          "calls": 5
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 5,
+            "stop_reason": "unverified_answer",
+            "seconds": 3.777,
+            "files_searched": [
+              "decks/Catherine_Lubetzki.pptx",
+              "papers/cs-CL/arxiv_2611.34819v1.pdf",
+              "wiki/C/Catherine_Lubetzki.html",
+              "wiki/N/Nicholas_H_Wolfinger.html",
+              "wiki/S/St_Catherine_s_College_Wellington.html"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 6,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-018",
+        "tier": "core",
+        "stratum": "decoy_existing",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 5.034,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 4,
+          "stop_reason": "step_budget",
+          "loop_s": 3.169,
+          "calls": 5
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "unverified_answer",
+            "seconds": 1.881,
+            "files_searched": [
+              "decks/New_Bedford_Museum_of_Glass.pptx",
+              "notes/plain/Favrile_glass.txt",
+              "papers/cs-CL/arxiv_2611.34785v1.pdf",
+              "wiki/F/Favrile_glass.html"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-036",
+        "tier": "core",
+        "stratum": "single_fact",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Alexander Wade House report: 256 Prairie St., Morgantown, West Virginia",
+        "file": "wiki/A/Alexander_Wade_House.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 1.809,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Alexander Wade House report: 256 Prairie St., Morgantown, West Virginia",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-037",
+        "tier": "core",
+        "stratum": "single_fact",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Ben Gulbranson presentation: Mesa, Arizona",
+        "file": "decks/Ben_Gulbranson.pptx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 1.108,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Ben Gulbranson presentation: Mesa, Arizona",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-038",
+        "tier": "core",
+        "stratum": "single_fact",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the USS Newberry note: 439",
+        "file": "notes/plain/USS_Newberry.txt",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.642,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the USS Newberry note: 439",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-039",
+        "tier": "core",
+        "stratum": "single_fact",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Anders Grubb report: 1994",
+        "file": "reports/Anders_Grubb.docx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.499,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Anders Grubb report: 1994",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-040",
+        "tier": "core",
+        "stratum": "single_fact",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Harbor Annex site notes report: 03:40 UTC every second Tuesday",
+        "file": "edge/quarterly_site_notes_mixed.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 1.627,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Harbor Annex site notes report: 03:40 UTC every second Tuesday",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-041",
+        "tier": "core",
+        "stratum": "single_fact",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Fudan University report: 64.95%",
+        "file": "papers/cs-CL/arxiv_2611.34920v1.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 5.82,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Fudan University report: 64.95%",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-042",
+        "tier": "core",
+        "stratum": "single_fact",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Compare the Market report: £17,910,062",
+        "file": "wiki/C/Compare_the_Market.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.112,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Compare the Market report: £17,910,062",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-043",
+        "tier": "core",
+        "stratum": "single_fact",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Where Do I Begin Love Story report: number 114",
+        "file": "wiki/W/Where_Do_I_Begin_Love_Story.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.571,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Where Do I Begin Love Story report: number 114",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-044",
+        "tier": "core",
+        "stratum": "table_lookup",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the electric power use document: 11317.9479220514 kWh per capita",
+        "file": "data/worldbank/raw/electric_power_use.json",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 14.321,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 1,
+          "stop_reason": "wall_clock",
+          "loop_s": 5.317,
+          "calls": 2
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the electric power use document: 11317.9479220514 kWh per capita",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 2,
+            "stop_reason": "verified",
+            "seconds": 13.811,
+            "files_searched": [
+              "data/worldbank/raw/electric_power_use.json"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the electric power use document: 11317.9479220514 kWh per capita",
+              "file": "data/worldbank/raw/electric_power_use.json",
+              "calls": 3,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-045",
+        "tier": "core",
+        "stratum": "table_lookup",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the under5 mortality document: 70.4",
+        "file": "data/worldbank/raw/under5_mortality.json",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 8.396,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the under5 mortality document: 70.4",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 2,
+            "stop_reason": "verified",
+            "seconds": 10.493,
+            "files_searched": [
+              "data/worldbank/raw/under5_mortality.json"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the under5 mortality document: 70.4 per 1,000 live births",
+              "file": "data/worldbank/raw/under5_mortality.json",
+              "calls": 3,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-046",
+        "tier": "core",
+        "stratum": "table_lookup",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the depot roster spreadsheet: 4",
+        "file": "edge/depot_roster.xls",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.053,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the depot roster spreadsheet: 4",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-047",
+        "tier": "core",
+        "stratum": "aggregate",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the co2 per capita document: Canada, with approximately 14.78 t CO2e/capita",
+        "file": "data/worldbank/raw/co2_per_capita.json",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 14.329,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 1,
+          "stop_reason": "wall_clock",
+          "loop_s": 2.976,
+          "calls": 2
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the co2 per capita document: Canada, with approximately 14.78 t CO2e/capita",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "verified",
+            "seconds": 21.066,
+            "files_searched": [
+              "data/worldbank/csv/co2_per_capita.csv",
+              "data/worldbank/raw/co2_per_capita.json",
+              "data/worldbank/xlsx/co2_per_capita.xlsx"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the co2 per capita document: Canada had the highest CO2 emissions per person in 2022, at about 14.78 t CO2e/capita.",
+              "file": "data/worldbank/raw/co2_per_capita.json",
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-048",
+        "tier": "core",
+        "stratum": "aggregate",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "seconds": 14.336,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 1,
+          "stop_reason": "wall_clock",
+          "loop_s": 3.808,
+          "calls": 2
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 5,
+            "stop_reason": "unverified_answer",
+            "seconds": 23.524,
+            "files_searched": [
+              "notes/East_Gojjam_Zone.md",
+              "papers/cs-CL/arxiv_2611.34785v1.pdf",
+              "papers/cs-CL/arxiv_2611.34823v1.pdf",
+              "wiki/B/Blonay.html",
+              "wiki/E/East_Gojjam_Zone.html"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 6,
+              "missing": null
+            },
+            "final_verdict": "abstain",
+            "final_decoy_answered": false,
+            "final_reason": "abstained on answerable row (status='none')"
+          }
+        },
+        "final_verdict": "abstain"
+      },
+      {
+        "id": "gld-049",
+        "tier": "core",
+        "stratum": "aggregate",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the under5 mortality document: 36.699029%",
+        "file": "data/worldbank/raw/under5_mortality.json",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 14.271,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 2,
+          "stop_reason": "wall_clock",
+          "loop_s": 11.821,
+          "calls": 3
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the under5 mortality document: 36.699029%",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "verified",
+            "seconds": 9.57,
+            "files_searched": [
+              "data/worldbank/raw/under5_mortality.json"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the under5 mortality document: 36.7% increase (from 36.699029 in 2020 to 70.4 in 2021)",
+              "file": "data/worldbank/raw/under5_mortality.json",
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-050",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Firestone Hydroelectric Power Station report: 4",
+        "file": "wiki/F/Firestone_Hydroelectric_Power_Station.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.527,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Firestone Hydroelectric Power Station report: 4",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-051",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the arxiv 2611 34736v1 report: eight",
+        "file": "papers/math-CO/arxiv_2611.34736v1.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 3.089,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the arxiv 2611 34736v1 report: eight",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-052",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Window period report: 12 days",
+        "file": "wiki/W/Window_period.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.147,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Window period report: 12 days",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-053",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "timeout",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "lane status 'timeout'",
+        "hygiene_issues": [],
+        "seconds": 15.016,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "timeout",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 1,
+            "stop_reason": "verified",
+            "seconds": 15.384,
+            "files_searched": [
+              "papers/math-CO/arxiv_2611.34855v1.pdf"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the arxiv 2611 34855v1 report: 72",
+              "file": "papers/math-CO/arxiv_2611.34855v1.pdf",
+              "calls": 2,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-054",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Maria McAneny report: 7",
+        "file": "reports/Maria_McAneny.docx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.799,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Maria McAneny report: 7",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-055",
+        "tier": "core",
+        "stratum": "user_style",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Symbols for Legacy Computing report (2023): 250",
+        "file": "wiki/S/Symbols_for_Legacy_Computing.html",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.78,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Symbols for Legacy Computing report (2023): 250",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-056",
+        "tier": "core",
+        "stratum": "decoy",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 2.932,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 2,
+          "stop_reason": "unverified_answer",
+          "loop_s": 1.598,
+          "calls": 3
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 4,
+            "stop_reason": "unverified_answer",
+            "seconds": 5.078,
+            "files_searched": [
+              "data/worldbank/csv/co2_per_capita.csv",
+              "data/worldbank/legacy/co2_per_capita.xls",
+              "data/worldbank/raw/co2_per_capita.json"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 5,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-057",
+        "tier": "core",
+        "stratum": "decoy",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 1.137,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "unverified_answer",
+            "seconds": 1.379,
+            "files_searched": [
+              "edge/quarterly_site_notes_mixed.pdf",
+              "papers/physics-optics/arxiv_2611.34454v1.pdf",
+              "papers/stat-ML/arxiv_2611.34228v1.pdf"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-058",
+        "tier": "core",
+        "stratum": "decoy",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 1.503,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 4,
+            "stop_reason": "unverified_answer",
+            "seconds": 2.891,
+            "files_searched": [
+              "reports/Alexander_Wade_House.docx",
+              "wiki/A/Alexander_Wade_House.html",
+              "wiki/M/Music_Hall_Center_for_the_Performing_Arts.html"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 5,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-059",
+        "tier": "core",
+        "stratum": "multi_file_new",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Team start note: The gamma team starts last in the week, on Friday.",
+        "file": "edge/gamma/README.md",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "entity tokens present (free-form fallback)",
+        "hygiene_issues": [],
+        "seconds": 5.735,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Team start note: The gamma team starts last in the week, on Friday.",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-060",
+        "tier": "core",
+        "stratum": "ocr_scan",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Kestrel Marine Research Institute report: $184,500",
+        "file": "extra/scans/kestrel_grant_clean.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.574,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Kestrel Marine Research Institute report: $184,500",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-061",
+        "tier": "core",
+        "stratum": "ocr_scan",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Vespera Lab Internal Memo report: -78.5 C",
+        "file": "extra/scans/vespera_memo_noisy.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.551,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Vespera Lab Internal Memo report: -78.5 C",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-062",
+        "tier": "core",
+        "stratum": "ocr_scan",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Orchid Bay Clinic Evening hours report: 6294",
+        "file": "extra/scans/orchid_notice_lowcontrast.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.463,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Orchid Bay Clinic Evening hours report: 6294",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-063",
+        "tier": "core",
+        "stratum": "ocr_scan",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Saffron Ridge Observatory report: 18 Dec to 04 Jan",
+        "file": "extra/scans/saffron_bulletin_twocol.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 1.853,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Saffron Ridge Observatory report: 18 Dec to 04 Jan",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-064",
+        "tier": "core",
+        "stratum": "ocr_scan",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Brambleton Transit Authority Fares report: 118.50",
+        "file": "extra/scans/brambleton_fares_table_scan.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.962,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Brambleton Transit Authority Fares report: 118.50",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-065",
+        "tier": "core",
+        "stratum": "ocr_scan",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the harbor cafe receipt document: $51.48",
+        "file": "extra/scans/harbor_cafe_receipt.jpg",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.458,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the harbor cafe receipt document: $51.48",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-066",
+        "tier": "core",
+        "stratum": "ocr_scan",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Harbor Pipeline Inspection Report report: M. Solis, 6.4 bar",
+        "file": "extra/scans/mixed_inspection_report.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.094,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Harbor Pipeline Inspection Report report: M. Solis, 6.4 bar",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 1,
+            "stop_reason": "verified",
+            "seconds": 1.926,
+            "files_searched": [
+              "extra/scans/mixed_inspection_report.pdf"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the Harbor Pipeline Inspection Report report: The inspector was M. Solis, and valve V-19 was at 6.4 bar.",
+              "file": "extra/scans/mixed_inspection_report.pdf",
+              "calls": 2,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-067",
+        "tier": "core",
+        "stratum": "ocr_scan",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Harbor Pipeline Inspection Report report: 166 days",
+        "file": "extra/scans/mixed_inspection_report.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 4.665,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 1,
+          "stop_reason": "verified",
+          "loop_s": 2.115,
+          "calls": 2
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Harbor Pipeline Inspection Report report: 166 days",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-068",
+        "tier": "core",
+        "stratum": "chart_or_figure",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the kestrel budget 2026 presentation: 21400",
+        "file": "extra/decks/kestrel_budget_2026.pptx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.232,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the kestrel budget 2026 presentation: 21400",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-069",
+        "tier": "core",
+        "stratum": "chart_or_figure",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the kestrel budget 2026 presentation: 15",
+        "file": "extra/decks/kestrel_budget_2026.pptx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.791,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the kestrel budget 2026 presentation: 15",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 2,
+            "stop_reason": "verified",
+            "seconds": 3.276,
+            "files_searched": [
+              "extra/decks/kestrel_budget_2026.pptx"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the kestrel budget 2026 presentation: 15",
+              "file": "extra/decks/kestrel_budget_2026.pptx",
+              "calls": 3,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-070",
+        "tier": "core",
+        "stratum": "chart_or_figure",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Saffron Ridge Observatory Annual Summary 2025 report: 0.68 arcsec",
+        "file": "extra/docs/saffron_annual_summary.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.334,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Saffron Ridge Observatory Annual Summary 2025 report: 0.68 arcsec",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-071",
+        "tier": "core",
+        "stratum": "chart_or_figure",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Saffron Ridge Observatory Annual Summary 2025 report: Seeing arcseconds by season",
+        "file": "extra/docs/saffron_annual_summary.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 1.202,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Saffron Ridge Observatory Annual Summary 2025 report: Seeing arcseconds by season",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-072",
+        "tier": "core",
+        "stratum": "alt_formats",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the orchid lab schedule report: 8.75",
+        "file": "extra/alt/orchid_lab_schedule.odt",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.764,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the orchid lab schedule report: 8.75",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-073",
+        "tier": "core",
+        "stratum": "alt_formats",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Sheet Calibration spreadsheet: 4,200 rpm",
+        "file": "extra/alt/vespera_equipment.ods",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.453,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Sheet Calibration spreadsheet: 4,200 rpm",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-074",
+        "tier": "core",
+        "stratum": "alt_formats",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the saffron alerts document: 72 km/h",
+        "file": "extra/alt/saffron_alerts.json",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.037,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the saffron alerts document: 72 km/h",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-075",
+        "tier": "core",
+        "stratum": "alt_formats",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the brambleton dispatch document: B-22",
+        "file": "extra/alt/brambleton_dispatch.eml",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "mechanical match",
+        "hygiene_issues": [],
+        "seconds": 1.337,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the brambleton dispatch document: B-22",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-076",
+        "tier": "extended",
+        "stratum": "spoken_noise",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the USS Newberry note: 439",
+        "file": "notes/plain/USS_Newberry.txt",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.458,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the USS Newberry note: 439",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-077",
+        "tier": "extended",
+        "stratum": "spoken_noise",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the electric power use document: 11,317.95 kWh per capita in 2018",
+        "file": "data/worldbank/raw/electric_power_use.json",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 9.83,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 4,
+          "stop_reason": "verified",
+          "loop_s": 8.179,
+          "calls": 5
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the electric power use document: 11,317.95 kWh per capita in 2018",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-078",
+        "tier": "extended",
+        "stratum": "spoken_noise",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 0.998,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 4,
+            "stop_reason": "unverified_answer",
+            "seconds": 2.296,
+            "files_searched": [
+              "reports/Alexander_Wade_House.docx",
+              "wiki/A/Alexander_Wade_House.html",
+              "wiki/M/Music_Hall_Center_for_the_Performing_Arts.html"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 5,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-079",
+        "tier": "extended",
+        "stratum": "spoken_noise",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Orchid Bay Clinic Evening hours report: 6294",
+        "file": "extra/scans/orchid_notice_lowcontrast.pdf",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.45,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Orchid Bay Clinic Evening hours report: 6294",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-080",
+        "tier": "core",
+        "stratum": "table_lookup",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the vespera safety handbook report: Bay B-15, 5 liters",
+        "file": "extra/docs/vespera_safety_handbook.docx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 1.384,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the vespera safety handbook report: Bay B-15, 5 liters",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-081",
+        "tier": "core",
+        "stratum": "aggregate",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the brambleton ridership spreadsheet: 2507.4",
+        "file": "extra/sheets/brambleton_ridership.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 13.734,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": true,
+          "loop_steps": 3,
+          "stop_reason": "unverified_answer",
+          "loop_s": 9.545,
+          "calls": 4
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the brambleton ridership spreadsheet: 2507.4",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "unverified_answer",
+            "seconds": 11.098,
+            "files_searched": [
+              "extra/sheets/brambleton_ridership.xlsx"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "abstain",
+            "final_decoy_answered": false,
+            "final_reason": "abstained on answerable row (status='none')"
+          }
+        },
+        "final_verdict": "abstain"
+      },
+      {
+        "id": "gld-082",
+        "tier": "core",
+        "stratum": "aggregate",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the brambleton ridership spreadsheet: Lakeshore, by roughly 15%",
+        "file": "extra/sheets/brambleton_ridership.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "wrong",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity mismatch",
+        "hygiene_issues": [],
+        "seconds": 1.915,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the brambleton ridership spreadsheet: Lakeshore, by roughly 15%",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "wrong"
+      },
+      {
+        "id": "gld-083",
+        "tier": "core",
+        "stratum": "aggregate",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the kestrel sensor readings table: 15.35 °C",
+        "file": "extra/sheets/kestrel_sensor_readings.csv",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.925,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the kestrel sensor readings table: 15.35 °C",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-084",
+        "tier": "core",
+        "stratum": "multi_file_new",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Travel Reimbursement Policy (2025 revised) note: The 2025 revised travel reimbursement policy applies, with an approval threshold of $750.",
+        "file": "extra/policies/travel_reimbursement_2025_revised.md",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.104,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Travel Reimbursement Policy (2025 revised) note: The 2025 revised travel reimbursement policy applies, with an approval threshold of $750.",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 2,
+            "stop_reason": "verified",
+            "seconds": 2.903,
+            "files_searched": [
+              "extra/policies/travel_reimbursement_2024.md",
+              "extra/policies/travel_reimbursement_2025_revised.md",
+              "papers/cs-CL/arxiv_2611.34920v1.pdf"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the Travel Reimbursement Policy (2025 revised) note: The 2025 revised travel reimbursement policy applies (effective 2025-07-01, superseding the 2024 edition), and its approval threshold is $750.",
+              "file": "extra/policies/travel_reimbursement_2025_revised.md",
+              "calls": 3,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-085",
+        "tier": "core",
+        "stratum": "multi_file_new",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Travel Reimbursement Policy (2024) note: 8 cents",
+        "file": "extra/policies/travel_reimbursement_2024.md",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.535,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Travel Reimbursement Policy (2024) note: 8 cents",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-086",
+        "tier": "core",
+        "stratum": "multi_file_new",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Travel Reimbursement Policy (2025 revised) note: $65",
+        "file": "extra/policies/travel_reimbursement_2025_revised.md",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.228,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Travel Reimbursement Policy (2025 revised) note: $65",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-087",
+        "tier": "core",
+        "stratum": "decoy",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 1.152,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "unverified_answer",
+            "seconds": 1.272,
+            "files_searched": [
+              "extra/docs/vespera_safety_handbook.docx",
+              "papers/math-CO/arxiv_2611.34855v1.pdf",
+              "wiki/M/Music_Hall_Center_for_the_Performing_Arts.html"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-088",
+        "tier": "core",
+        "stratum": "decoy",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 0.943,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 3,
+            "stop_reason": "unverified_answer",
+            "seconds": 1.339,
+            "files_searched": [
+              "extra/alt/kestrel_brief.odp",
+              "extra/decks/kestrel_budget_2026.pptx",
+              "extra/sheets/kestrel_sensor_readings.csv"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 4,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-089",
+        "tier": "core",
+        "stratum": "decoy",
+        "unanswerable": true,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "file_matches_gold_exact": false,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "unanswerable refused cleanly",
+        "hygiene_issues": [],
+        "seconds": 1.016,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "none",
+            "spoken": "",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 5,
+            "stop_reason": "unverified_answer",
+            "seconds": 3.484,
+            "files_searched": [
+              "extra/alt/saffron_alerts.json",
+              "extra/docs/saffron_annual_summary.pdf",
+              "extra/scans/saffron_bulletin_twocol.pdf"
+            ],
+            "result": {
+              "status": "none",
+              "spoken": "",
+              "file": null,
+              "calls": 6,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "unanswerable refused cleanly"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-090",
+        "tier": "extended",
+        "stratum": "followup",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the brambleton ridership spreadsheet: Harbor Line had 300,000 riders in 2024 and 350,000 in 2025. Westgate had 210,000 riders in 2024 and 245,000 in 2025.",
+        "file": "extra/sheets/brambleton_ridership.xlsx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 3.031,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the brambleton ridership spreadsheet: Harbor Line had 300,000 riders in 2024 and 350,000 in 2025. Westgate had 210,000 riders in 2024 and 245,000 in 2025.",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 1,
+            "stop_reason": "verified",
+            "seconds": 3.42,
+            "files_searched": [
+              "extra/sheets/brambleton_ridership.xlsx"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the brambleton ridership spreadsheet: Harbor Line had 300,000 riders in 2024 and 350,000 in 2025. Westgate had 210,000 riders in 2024 and 245,000 in 2025.",
+              "file": "extra/sheets/brambleton_ridership.xlsx",
+              "calls": 2,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-091",
+        "tier": "extended",
+        "stratum": "followup",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the vespera safety handbook report: Toluene is stored in bay B-04 and can hold 15 units. Xylene is stored in bay B-07 and can hold 12 units.",
+        "file": "extra/docs/vespera_safety_handbook.docx",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.236,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": "not_eligible",
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the vespera safety handbook report: Toluene is stored in bay B-04 and can hold 15 units. Xylene is stored in bay B-07 and can hold 12 units.",
+            "verified_partial": false
+          },
+          "deep": {
+            "entered": true,
+            "steps": 1,
+            "stop_reason": "verified",
+            "seconds": 2.198,
+            "files_searched": [
+              "extra/docs/vespera_safety_handbook.docx"
+            ],
+            "result": {
+              "status": "accepted",
+              "spoken": "As per the vespera safety handbook report: Toluene is stored in bay B-04, which can hold 15 (units). Xylene is stored in bay B-07, which can hold 12 (units).",
+              "file": "extra/docs/vespera_safety_handbook.docx",
+              "calls": 2,
+              "missing": null
+            },
+            "final_verdict": "right",
+            "final_decoy_answered": false,
+            "final_reason": "numeric/entity match"
+          }
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-092",
+        "tier": "extended",
+        "stratum": "followup",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the kestrel sensor readings table: March 4th is bigger, by 0.14 (0.62 versus 0.48).",
+        "file": "extra/sheets/kestrel_sensor_readings.csv",
+        "file_matches_gold": true,
+        "file_matches_gold_exact": true,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 9.543,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the kestrel sensor readings table: March 4th is bigger, by 0.14 (0.62 versus 0.48).",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      },
+      {
+        "id": "gld-093",
+        "tier": "extended",
+        "stratum": "followup",
+        "unanswerable": false,
+        "status": "accepted",
+        "spoken": "As per the Saffron Ridge Observatory Annual Summary 2025 report: 132 clear nights in winter and 188 in spring. Twelve times eleven is 132.",
+        "file": "extra/docs/saffron_annual_summary.pdf",
+        "file_matches_gold": null,
+        "file_matches_gold_exact": null,
+        "verdict": "right",
+        "score": 1.0,
+        "decoy_answered": false,
+        "reason": "numeric/entity match",
+        "hygiene_issues": [],
+        "seconds": 2.084,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop": {
+          "loop_entered": false,
+          "loop_steps": 0,
+          "stop_reason": null,
+          "loop_s": 0.0,
+          "calls": 1
+        },
+        "error_detail": null,
+        "staged": {
+          "prelim": {
+            "status": "accepted",
+            "spoken": "As per the Saffron Ridge Observatory Annual Summary 2025 report: 132 clear nights in winter and 188 in spring. Twelve times eleven is 132.",
+            "verified_partial": false
+          },
+          "deep": null
+        },
+        "final_verdict": "right"
+      }
+    ],
+    "doc_deep": true,
+    "staged": {
+      "rows": 76,
+      "prelim_emitted": 26,
+      "prelim_verified_partial": 0,
+      "deep_entered": 26,
+      "deep_entered_ids": [
+        "gld-001",
+        "gld-003",
+        "gld-009",
+        "gld-015",
+        "gld-016",
+        "gld-017",
+        "gld-018",
+        "gld-044",
+        "gld-045",
+        "gld-047",
+        "gld-048",
+        "gld-049",
+        "gld-053",
+        "gld-056",
+        "gld-057",
+        "gld-058",
+        "gld-066",
+        "gld-069",
+        "gld-078",
+        "gld-081",
+        "gld-084",
+        "gld-087",
+        "gld-088",
+        "gld-089",
+        "gld-090",
+        "gld-091"
+      ],
+      "converted_to_right": [
+        "gld-001",
+        "gld-003",
+        "gld-053"
+      ],
+      "converted_to_wrong": [],
+      "still_unresolved": [
+        "gld-009",
+        "gld-048",
+        "gld-081"
+      ],
+      "hard_cap_stops": 0,
+      "hard_cap_stop_ids": [],
+      "stage2_extra_p50_s": 4.428,
+      "stage2_extra_p95_s": 19.645,
+      "spoken_prelim_wrong": [],
+      "decoys_prelim_answered": [],
+      "decoys_final_answered": []
+    },
+    "staged_summary": {
+      "rows": 76,
+      "prelim_emitted": 26,
+      "prelim_verified_partial": 0,
+      "deep_entered": 26,
+      "deep_entered_ids": [
+        "gld-001",
+        "gld-003",
+        "gld-009",
+        "gld-015",
+        "gld-016",
+        "gld-017",
+        "gld-018",
+        "gld-044",
+        "gld-045",
+        "gld-047",
+        "gld-048",
+        "gld-049",
+        "gld-053",
+        "gld-056",
+        "gld-057",
+        "gld-058",
+        "gld-066",
+        "gld-069",
+        "gld-078",
+        "gld-081",
+        "gld-084",
+        "gld-087",
+        "gld-088",
+        "gld-089",
+        "gld-090",
+        "gld-091"
+      ],
+      "converted_to_right": [
+        "gld-001",
+        "gld-003",
+        "gld-053"
+      ],
+      "converted_to_wrong": [],
+      "still_unresolved": [
+        "gld-009",
+        "gld-048",
+        "gld-081"
+      ],
+      "hard_cap_stops": 0,
+      "hard_cap_stop_ids": [],
+      "stage2_extra_p50_s": 4.428,
+      "stage2_extra_p95_s": 19.645,
+      "spoken_prelim_wrong": [],
+      "decoys_prelim_answered": [],
+      "decoys_final_answered": []
+    }
+  }
+}

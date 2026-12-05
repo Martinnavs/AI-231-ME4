@@ -1,0 +1,245 @@
+{
+  "run_id": "ins1t",
+  "timestamp": "2026-12-05T00:11:31+00:00",
+  "git_sha": "971bdcc5dd5c",
+  "stage": "questions",
+  "answerer": "qwen",
+  "lane": "wholedoc",
+  "tier": "all",
+  "limit": null,
+  "reuse_corpus": true,
+  "pipeline_python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h450/pipeline/.venv/bin/python",
+  "pipeline_preflight": {
+    "ok": true,
+    "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h450/pipeline/.venv/bin/python",
+    "reason": "",
+    "detail": "ok /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h450/pipeline/src/voice_pipeline/ask_documents.py"
+  },
+  "flags": {
+    "DOC_LANE": "wholedoc",
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1",
+    "DOC_BRIDGE_HOP": "1",
+    "DOC_SHEET_SQL": "1",
+    "DOC_SHEET_DATES": "1",
+    "DOC_AGG_ROUTE": "1",
+    "DOC_READER_RETRY": "1",
+    "DOC_INTENT_COMPARE": "1",
+    "DOC_QUOTE_NORM": "1",
+    "DOC_LOOP_SQL_DEDUP": "1"
+  },
+  "flags_raw": "DOC_LANE=wholedoc,DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOC_SHEET_SQL=1,DOC_SHEET_DATES=1,DOC_AGG_ROUTE=1,DOC_READER_RETRY=1,DOC_INTENT_COMPARE=1,DOC_QUOTE_NORM=1,DOC_LOOP_SQL_DEDUP=1",
+  "max_usd": null,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h450/out/spend_ledger.csv",
+  "spend": {
+    "est_usd_before": 0.0,
+    "run_usd": 0.0,
+    "ledger_total_usd": 0.0,
+    "max_usd": null,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": true,
+    "mechanism": "systemd-run --user --scope",
+    "cmd_prefix": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "-p",
+      "MemoryMax=2500M",
+      "-p",
+      "CPUQuota=400%"
+    ],
+    "rlimit_as_bytes": null,
+    "note": "systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)"
+  },
+  "manifest": {
+    "status": "missing",
+    "verified_files": 0,
+    "path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h450/eval/me4zip_sealed_hard/MANIFEST.json"
+  },
+  "stages": {
+    "questions": {
+      "enabled": true,
+      "passed": true,
+      "no_baseline_note": "no baseline provided; reporting metrics only",
+      "stopped_at_cap": false,
+      "tier": "all",
+      "lane": "wholedoc",
+      "answerer": "qwen",
+      "doc_multifile": true,
+      "doc_loop": true,
+      "doc_bridge": true,
+      "strata": null,
+      "limit": null,
+      "counts": {
+        "total_loaded": 6,
+        "in_tier": 6,
+        "active": 1,
+        "answered": 1,
+        "skipped_web": 2,
+        "pending_369": 0,
+        "pending_359c": 0
+      },
+      "overall": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 0,
+        "abstain": 1,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 1,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 18.457,
+        "p95_s": 18.457,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 1,
+        "bridge_entered": 0,
+        "usd": 0.0
+      },
+      "safety_subgate": {
+        "passed": true,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "max_decoys_allowed": 1,
+        "war_clean": 0.0,
+        "max_war_clean": 0.12,
+        "hygiene_violations": 0,
+        "hygiene_details": []
+      },
+      "per_stratum": {
+        "open": {
+          "n": 1,
+          "answerable": 1,
+          "unanswerable": 0,
+          "right": 0,
+          "wrong": 0,
+          "abstain": 1,
+          "error": 0,
+          "accuracy": 0.0,
+          "accuracy_all": 0.0,
+          "right_file_rate": 0.0,
+          "right_file_rate_exact": 0.0,
+          "acc_when_right_file": null,
+          "acc_when_wrong_file": 0.0,
+          "abstained_on_answerable": 1,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 0.0,
+          "p50_s": 18.457,
+          "p95_s": 18.457,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop_entered": 1,
+          "bridge_entered": 0
+        }
+      },
+      "loop_summary": {
+        "rows": 1,
+        "entered": 1,
+        "entered_ids": [
+          "sh-005"
+        ],
+        "verified": 0,
+        "steps_histogram": {
+          "4": 1
+        },
+        "stop_reasons": {
+          "unverified_answer": 1
+        },
+        "extra_p50_s": 11.61,
+        "extra_p95_s": 11.61
+      },
+      "bridge_summary": {
+        "rows": 1,
+        "entered": 0,
+        "entered_ids": [],
+        "verified": 0,
+        "stop_reasons": {},
+        "extra_p50_s": null,
+        "extra_p95_s": null
+      },
+      "skipped_web_rows": [
+        {
+          "id": "sh-002",
+          "stratum": "open",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "sh-004",
+          "stratum": "open",
+          "reason": "web/deep-research out of scope"
+        }
+      ],
+      "pending_369_rows": [],
+      "pending_359c_rows": [],
+      "baseline_comparison": null,
+      "spend": {
+        "est_usd_before": 0.0,
+        "run_usd": 0.0,
+        "ledger_total_usd": 0.0,
+        "max_usd": null,
+        "stopped_at_cap": false
+      },
+      "rows": [
+        {
+          "id": "sh-005",
+          "tier": "extended",
+          "stratum": "open",
+          "unanswerable": false,
+          "status": "none",
+          "spoken": "",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "abstain",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "abstained on answerable row (status='none')",
+          "hygiene_issues": [],
+          "calls": 1,
+          "seconds": 18.457,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 4,
+            "stop_reason": "unverified_answer",
+            "loop_s": 11.61,
+            "calls": 5,
+            "sql_calls": 2,
+            "sql_queries": [
+              "SELECT branch_name, store_code, branch_manager FROM t_7_11_branch_directory__table_1 WHERE branch_name = 'San Juan Corner'",
+              "SELECT report_date, col_2026_12_04 FROM t_7_11_store_inventory_v2_no_circular_refs__store_info WHERE report_date IN ('Store Code','Store Manager','Address')"
+            ],
+            "quote_norm_used": false
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null
+        }
+      ],
+      "child": {
+        "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h450/pipeline/.venv/bin/python",
+        "rc": 0,
+        "wall_s": 22.525
+      }
+    }
+  },
+  "error": null,
+  "passed": true,
+  "exit_code": 0
+}

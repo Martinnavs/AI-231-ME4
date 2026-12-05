@@ -1,0 +1,11 @@
+error: stage crashed: GateError: questions child failed (exit 3, python=/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h414d/pipeline/.venv/bin/python): TypeError: _make_default_ask_fn() got an unexpected keyword argument 'doc_conflict'
+Traceback (most recent call last):
+  File "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h414d/scripts/ci_gate.py", line 1695, in run_questions_child
+    stage = run_questions_stage(
+            ^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h414d/scripts/ci_gate.py", line 3275, in run_questions_stage
+    ask_fn, guard = _make_default_ask_fn(
+                    ^^^^^^^^^^^^^^^^^^^^^
+TypeError: _make_default_ask_fn() got an unexpected keyword argument 'doc_conflict'
+
+ci_gate: FAIL (exit=1) -> /home/anthony.martin.navarez/AI-231-ME4-w250/out/all2-edge/report.json

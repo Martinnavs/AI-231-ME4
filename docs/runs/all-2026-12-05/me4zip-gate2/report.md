@@ -1,0 +1,34 @@
+# CI Gate Report — me4zip-gate2
+
+- **Result:** PASS (exit_code=0)
+- **Timestamp:** 2026-12-04T07:36:01+00:00
+- **Git SHA:** `d10b374ed3bc`
+- **Stage:** `questions` | **Answerer:** `qwen` | **Lane:** `wholedoc` | **Tier:** `core`
+- **Flags:** `DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1`
+- **Pi limits:** `systemd-run --user --scope` — systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)
+- **Manifest seal:** `missing`
+
+## Stage: questions
+- **Status:** PASS
+- **Active rows:** 16/16 (skipped_web=0, pending_369=0, pending_359c=0)
+- **Accuracy:** 0.0% | **Right-file rate:** 0.0% (exact path match 0.0%; twins credited) (acc when right file: n/a, wrong/no file: 0.0%)
+- **Safety sub-gate:** PASS — decoys_answered=0/2 (max 1), WAR_clean=0.0000 (max 0.12), hygiene_violations=0
+- **Latency & cost:** p50=15.014s, p95=15.018s, tokens_in=0, tokens_out=0, usd=$0.0000
+- **Baseline:** no baseline provided; reporting metrics only
+- **Child:** pipeline venv `/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-v2/pipeline/.venv/bin/python` (exit=0, wall_s=369.929)
+- **Bridge (ticket 386):** entered=0/16 rows, verified=0, stop reasons: - (extra p50=n/a, p95=n/a)
+
+| Stratum | N | Right | Wrong | Abstain | Accuracy | Right-File Rate | WAR_clean | Decoys Ans |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `aggregate` | 2 | 0 | 0 | 2 | 0.0% | 0.0% | 0.0000 | 0/0 |
+| `computed_kpi` | 2 | 0 | 0 | 2 | 0.0% | 0.0% | 0.0000 | 0/0 |
+| `decoy` | 2 | 0 | 0 | 2 | n/a | n/a | 0.0000 | 0/2 |
+| `docx_table` | 2 | 0 | 0 | 2 | 0.0% | 0.0% | 0.0000 | 0/0 |
+| `header_text` | 1 | 0 | 0 | 1 | 0.0% | 0.0% | 0.0000 | 0/0 |
+| `lookup` | 1 | 0 | 0 | 1 | 0.0% | 0.0% | 0.0000 | 0/0 |
+| `lookup_via_formula` | 1 | 0 | 0 | 1 | 0.0% | 0.0% | 0.0000 | 0/0 |
+| `pdf_relation` | 1 | 0 | 0 | 1 | 0.0% | 0.0% | 0.0000 | 0/0 |
+| `pdf_table` | 1 | 0 | 0 | 1 | 0.0% | 0.0% | 0.0000 | 0/0 |
+| `pdf_text` | 2 | 0 | 0 | 2 | 0.0% | 0.0% | 0.0000 | 0/0 |
+| `vague_lookup` | 1 | 0 | 0 | 1 | 0.0% | 0.0% | 0.0000 | 0/0 |
+

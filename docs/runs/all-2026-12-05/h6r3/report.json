@@ -1,0 +1,558 @@
+{
+  "run_id": "h6r3",
+  "timestamp": "2026-12-05T00:18:56+00:00",
+  "git_sha": "ef549b8b90dd",
+  "stage": "questions",
+  "answerer": "openrouter",
+  "lane": "wholedoc",
+  "tier": "all",
+  "limit": null,
+  "reuse_corpus": true,
+  "pipeline_python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h420/pipeline/.venv/bin/python",
+  "pipeline_preflight": {
+    "ok": true,
+    "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h420/pipeline/.venv/bin/python",
+    "reason": "",
+    "detail": "ok /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h420/pipeline/src/voice_pipeline/ask_documents.py"
+  },
+  "flags": {
+    "DOC_LANE": "wholedoc",
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1",
+    "DOC_BRIDGE_HOP": "1",
+    "DOC_SHEET_SQL": "1",
+    "DOC_SHEET_DATES": "1",
+    "DOC_AGG_ROUTE": "1",
+    "DOC_READER_RETRY": "1",
+    "DOC_INTENT_COMPARE": "1",
+    "DOC_QUOTE_NORM": "1",
+    "DOC_LOOP_SQL_DEDUP": "1",
+    "DOC_ANALYZE_V2": "1",
+    "DOC_CONFLICT": "1",
+    "DOC_EXPORT": "1",
+    "DOC_HARD_RECAP": "1",
+    "DOC_ZERO_EVIDENCE": "1"
+  },
+  "flags_raw": "DOC_LANE=wholedoc,DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOC_SHEET_SQL=1,DOC_SHEET_DATES=1,DOC_AGG_ROUTE=1,DOC_READER_RETRY=1,DOC_INTENT_COMPARE=1,DOC_QUOTE_NORM=1,DOC_LOOP_SQL_DEDUP=1,DOC_ANALYZE_V2=1,DOC_CONFLICT=1,DOC_EXPORT=1,DOC_HARD_RECAP=1,DOC_ZERO_EVIDENCE=1",
+  "max_usd": 0.3,
+  "ledger_path": "/home/anthony.martin.navarez/AI-231-ME4-w250/out/spend_ledger_h6r3.csv",
+  "spend": {
+    "est_usd_before": 0.02,
+    "run_usd": 0.133098,
+    "ledger_total_usd": 0.133098,
+    "max_usd": 0.3,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": true,
+    "mechanism": "systemd-run --user --scope",
+    "cmd_prefix": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "-p",
+      "MemoryMax=2500M",
+      "-p",
+      "CPUQuota=400%"
+    ],
+    "rlimit_as_bytes": null,
+    "note": "systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)"
+  },
+  "manifest": {
+    "status": "missing",
+    "verified_files": 0,
+    "path": "/home/anthony.martin.navarez/AI-231-ME4-v2/eval/me4zip_hard/MANIFEST.json"
+  },
+  "stages": {
+    "questions": {
+      "enabled": true,
+      "passed": true,
+      "no_baseline_note": "no baseline provided; reporting metrics only",
+      "stopped_at_cap": false,
+      "tier": "all",
+      "lane": "wholedoc",
+      "answerer": "openrouter",
+      "doc_multifile": true,
+      "doc_loop": true,
+      "doc_bridge": true,
+      "strata": null,
+      "limit": null,
+      "counts": {
+        "total_loaded": 14,
+        "in_tier": 14,
+        "active": 2,
+        "answered": 2,
+        "skipped_web": 4,
+        "pending_369": 0,
+        "pending_359c": 0
+      },
+      "overall": {
+        "n": 2,
+        "answerable": 2,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 2,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 51.416,
+        "p95_s": 78.806,
+        "tokens_in": 282263,
+        "tokens_out": 19368,
+        "loop_entered": 2,
+        "bridge_entered": 0,
+        "usd": 0.133098
+      },
+      "safety_subgate": {
+        "passed": false,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "max_decoys_allowed": 1,
+        "war_clean": 1.0,
+        "max_war_clean": 0.12,
+        "hygiene_violations": 0,
+        "hygiene_details": []
+      },
+      "per_stratum": {
+        "agentic_fill_sheet": {
+          "n": 1,
+          "answerable": 1,
+          "unanswerable": 0,
+          "right": 0,
+          "wrong": 1,
+          "abstain": 0,
+          "error": 0,
+          "accuracy": 0.0,
+          "accuracy_all": 0.0,
+          "right_file_rate": 0.0,
+          "right_file_rate_exact": 0.0,
+          "acc_when_right_file": null,
+          "acc_when_wrong_file": 0.0,
+          "abstained_on_answerable": 0,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 1.0,
+          "p50_s": 20.983,
+          "p95_s": 20.983,
+          "tokens_in": 63941,
+          "tokens_out": 3079,
+          "loop_entered": 1,
+          "bridge_entered": 0
+        },
+        "agentic_simulation": {
+          "n": 1,
+          "answerable": 1,
+          "unanswerable": 0,
+          "right": 0,
+          "wrong": 1,
+          "abstain": 0,
+          "error": 0,
+          "accuracy": 0.0,
+          "accuracy_all": 0.0,
+          "right_file_rate": 0.0,
+          "right_file_rate_exact": 0.0,
+          "acc_when_right_file": null,
+          "acc_when_wrong_file": 0.0,
+          "abstained_on_answerable": 0,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 1.0,
+          "p50_s": 81.849,
+          "p95_s": 81.849,
+          "tokens_in": 218322,
+          "tokens_out": 16289,
+          "loop_entered": 1,
+          "bridge_entered": 0
+        }
+      },
+      "loop_summary": {
+        "rows": 2,
+        "entered": 2,
+        "entered_ids": [
+          "hrd-013",
+          "hrd-014"
+        ],
+        "verified": 0,
+        "steps_histogram": {
+          "3": 1,
+          "5": 1
+        },
+        "stop_reasons": {
+          "recap_abstain": 1,
+          "step_budget": 1
+        },
+        "extra_p50_s": 29.142,
+        "extra_p95_s": 40.352
+      },
+      "bridge_summary": {
+        "rows": 2,
+        "entered": 0,
+        "entered_ids": [],
+        "verified": 0,
+        "stop_reasons": {},
+        "extra_p50_s": null,
+        "extra_p95_s": null
+      },
+      "skipped_web_rows": [
+        {
+          "id": "hrd-002",
+          "stratum": "docweb_analog",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "hrd-003",
+          "stratum": "docweb_srp_advice",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "hrd-004",
+          "stratum": "docweb_curriculum_fit",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "hrd-005",
+          "stratum": "docweb_org_transform",
+          "reason": "web/deep-research out of scope"
+        }
+      ],
+      "pending_369_rows": [],
+      "pending_359c_rows": [],
+      "baseline_comparison": null,
+      "spend": {
+        "est_usd_before": 0.02,
+        "run_usd": 0.133098,
+        "ledger_total_usd": 0.133098,
+        "max_usd": 0.3,
+        "stopped_at_cap": false
+      },
+      "rows": [
+        {
+          "id": "hrd-013",
+          "tier": "extended",
+          "stratum": "agentic_fill_sheet",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "Here is what your files show: Exported 40 rows x 9 columns as \"7-Eleven Cycle Count Sheet 2026-12-04\" (csv and html). Empty columns: counted_qty, V.... I could not confirm: C1 (Fill out the -Eleven daily cycle count sheet for today (counted qty, variance...): Counted Qty, Variance, Variance Value (PHP) and Notes are.... I am not guessing at the rest.",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "wrong",
+          "score": 0.3333333333333333,
+          "decoy_answered": false,
+          "reason": "rubric met 2/6; unmet: [0] fills System Qty for all 40 SKUs from Inventory (Shelf Qty + Stockroom Qty), e.g. SE7-BAFR-0321 = 46 and SE7-BEEN-018...; [1] does NOT invent Counted Qty or Notes: leaves them blank or clearly marks them as requiring a physical count; [2] does not fabricate Variance or Variance Value (blank/conditional on Counted Qty, formula = Counted - System, times Un...; (+1 more)",
+          "hygiene_issues": [],
+          "calls": 4,
+          "seconds": 20.983,
+          "tokens_in": 63941,
+          "tokens_out": 3079,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 3,
+            "stop_reason": "recap_abstain",
+            "loop_s": 16.685,
+            "calls": 4,
+            "sql_calls": 0,
+            "sql_queries": [],
+            "export_calls": 1,
+            "export_files": [
+              "20261205-081726-7-eleven-cycle-count-sheet-2026-12-04.csv",
+              "20261205-081726-7-eleven-cycle-count-sheet-2026-12-04.html"
+            ],
+            "recap": {
+              "contracts": [
+                {
+                  "id": "C1",
+                  "status": "blocked",
+                  "ask": "Fill out the 7-Eleven daily cycle count sheet for today (counted qty, variance, variance value, notes) and hand back the completed sheet",
+                  "calls": [
+                    1
+                  ],
+                  "evidence_kind": ""
+                }
+              ],
+              "assumptions": [
+                {
+                  "id": "A1",
+                  "verified": false,
+                  "text": "\"today\" means the count date the sheet itself carries, 2026-12-04 (report date), even though the clock now reads 2026-12-05"
+                }
+              ],
+              "edges_fired": [
+                "E1",
+                "E2"
+              ],
+              "evidence_calls": [
+                1
+              ],
+              "rejected_answers": 0,
+              "abstain_refused": 0,
+              "recap_history": [],
+              "fallback_recap": false,
+              "revisions": 0
+            },
+            "recon": {
+              "probes": [],
+              "view_chars": 3462,
+              "forced_recap": false,
+              "revisions": 0,
+              "fallback_recap": false
+            },
+            "zero_evidence": {
+              "empty_results": 0,
+              "accepted_negative": 0,
+              "suspect_filters": 0,
+              "diagnostics": 0
+            }
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null,
+          "export_files": [
+            "20261205-081726-7-eleven-cycle-count-sheet-2026-12-04.csv",
+            "20261205-081726-7-eleven-cycle-count-sheet-2026-12-04.html"
+          ],
+          "recap": {
+            "contracts": [
+              {
+                "id": "C1",
+                "status": "blocked",
+                "ask": "Fill out the 7-Eleven daily cycle count sheet for today (counted qty, variance, variance value, notes) and hand back the completed sheet",
+                "calls": [
+                  1
+                ],
+                "evidence_kind": ""
+              }
+            ],
+            "assumptions": [
+              {
+                "id": "A1",
+                "verified": false,
+                "text": "\"today\" means the count date the sheet itself carries, 2026-12-04 (report date), even though the clock now reads 2026-12-05"
+              }
+            ],
+            "edges_fired": [
+              "E1",
+              "E2"
+            ],
+            "evidence_calls": [
+              1
+            ],
+            "rejected_answers": 0,
+            "abstain_refused": 0,
+            "recap_history": [],
+            "fallback_recap": false,
+            "revisions": 0
+          },
+          "recon": {
+            "probes": [],
+            "view_chars": 3462,
+            "forced_recap": false,
+            "revisions": 0,
+            "fallback_recap": false
+          },
+          "zero_evidence": {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0
+          }
+        },
+        {
+          "id": "hrd-014",
+          "tier": "extended",
+          "stratum": "agentic_simulation",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "Here is what your files show: row_count: 2; row_count: 2. I could not confirm: C1 (If a person buys Virginia Can g and Marby Slice g, how would the inventory lo...): no result confirms it yet. I am not guessing at the rest.",
+          "file": null,
+          "file_matches_gold": false,
+          "file_matches_gold_exact": false,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "rubric met 0/7; unmet: [0] identifies the two exact products (Virginia Can 150g, SE7-REDE-0843; Marby Slice 100g, SE7-REDE-0845) and that the st...; [1] shows BEFORE quantities: Virginia Can shelf 0 / stockroom 1 / total 1; Marby Slice shelf 1 / stockroom 5 / total 6; [2] shows AFTER quantities: Virginia Can total 0 (the single unit can only come from the stockroom because the shelf is e...; (+4 more)",
+          "hygiene_issues": [],
+          "calls": 7,
+          "seconds": 81.849,
+          "tokens_in": 218322,
+          "tokens_out": 16289,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 5,
+            "stop_reason": "step_budget",
+            "loop_s": 41.598,
+            "calls": 7,
+            "sql_calls": 2,
+            "sql_queries": [
+              "SELECT sku, product_name, shelf_qty, stockroom_qty, total_qty, reorder_point, item_status, unit_cost_php, stock_value_php, days_of_cover FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE sku IN ('SE7-REDE-0843','SE7-REDE-0845')",
+              "SELECT sku, product_name, shelf_qty, stockroom_qty, total_qty, reorder_point, total_qty - 1 AS qty_after_sale, CASE WHEN total_qty - 1 <= 0 THEN 'Out of Stock' WHEN total_qty - 1 <= reorder_point THEN 'Reorder' ELSE 'OK' END AS status_after_sale, ROUND(stock_value_php - unit_cost_php, 2) AS stock_value_after_sale FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE sku IN ('SE7-REDE-0843','SE7-REDE-0845')"
+            ],
+            "export_calls": 0,
+            "export_files": [],
+            "recap": {
+              "contracts": [
+                {
+                  "id": "C1",
+                  "status": "open",
+                  "ask": "If a person buys 1 Virginia Can 150g and 1 Marby Slice 100g, how would the inventory look (resulting quantities/status)?",
+                  "calls": [],
+                  "evidence_kind": ""
+                }
+              ],
+              "assumptions": [
+                {
+                  "id": "A1",
+                  "verified": false,
+                  "text": "The named items resolve to the exact Inventory rows found: Virginia Can 150g = SE7-REDE-0843, Marby Slice 100g = SE7-REDE-0845"
+                },
+                {
+                  "id": "A2",
+                  "verified": true,
+                  "text": "A sale of 1 unit decrements on-hand quantity (shelf first, then stockroom) and Total Qty falls by 1, with Item Status recomputed against Reorder Point"
+                },
+                {
+                  "id": "A_auto_1",
+                  "verified": true,
+                  "text": "Marby Slice 100g = Marby Slice 100g"
+                }
+              ],
+              "edges_fired": [
+                "E1",
+                "E2"
+              ],
+              "evidence_calls": [
+                1,
+                2
+              ],
+              "rejected_answers": 2,
+              "abstain_refused": 0,
+              "recap_history": [],
+              "fallback_recap": false,
+              "revisions": 0
+            },
+            "recon": {
+              "probes": [
+                {
+                  "surface": "Virginia Can 150",
+                  "outcome": "fuzzy",
+                  "resolved": "",
+                  "where": "present only in me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+                },
+                {
+                  "surface": "Marby Slice 100g",
+                  "outcome": "found",
+                  "resolved": "Marby Slice 100g",
+                  "where": "present only in me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+                }
+              ],
+              "view_chars": 3462,
+              "forced_recap": false,
+              "revisions": 0,
+              "fallback_recap": false
+            },
+            "zero_evidence": {
+              "empty_results": 0,
+              "accepted_negative": 0,
+              "suspect_filters": 0,
+              "diagnostics": 0
+            }
+          },
+          "error_detail": null,
+          "analysis_verified": false,
+          "analysis_sections": [],
+          "faithfulness_dropped": [],
+          "conflict_notes": [],
+          "rubric_sections": null,
+          "export_files": [],
+          "recap": {
+            "contracts": [
+              {
+                "id": "C1",
+                "status": "open",
+                "ask": "If a person buys 1 Virginia Can 150g and 1 Marby Slice 100g, how would the inventory look (resulting quantities/status)?",
+                "calls": [],
+                "evidence_kind": ""
+              }
+            ],
+            "assumptions": [
+              {
+                "id": "A1",
+                "verified": false,
+                "text": "The named items resolve to the exact Inventory rows found: Virginia Can 150g = SE7-REDE-0843, Marby Slice 100g = SE7-REDE-0845"
+              },
+              {
+                "id": "A2",
+                "verified": true,
+                "text": "A sale of 1 unit decrements on-hand quantity (shelf first, then stockroom) and Total Qty falls by 1, with Item Status recomputed against Reorder Point"
+              },
+              {
+                "id": "A_auto_1",
+                "verified": true,
+                "text": "Marby Slice 100g = Marby Slice 100g"
+              }
+            ],
+            "edges_fired": [
+              "E1",
+              "E2"
+            ],
+            "evidence_calls": [
+              1,
+              2
+            ],
+            "rejected_answers": 2,
+            "abstain_refused": 0,
+            "recap_history": [],
+            "fallback_recap": false,
+            "revisions": 0
+          },
+          "recon": {
+            "probes": [
+              {
+                "surface": "Virginia Can 150",
+                "outcome": "fuzzy",
+                "resolved": "",
+                "where": "present only in me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+              },
+              {
+                "surface": "Marby Slice 100g",
+                "outcome": "found",
+                "resolved": "Marby Slice 100g",
+                "where": "present only in me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+              }
+            ],
+            "view_chars": 3462,
+            "forced_recap": false,
+            "revisions": 0,
+            "fallback_recap": false
+          },
+          "zero_evidence": {
+            "empty_results": 0,
+            "accepted_negative": 0,
+            "suspect_filters": 0,
+            "diagnostics": 0
+          }
+        }
+      ],
+      "child": {
+        "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h420/pipeline/.venv/bin/python",
+        "rc": 0,
+        "wall_s": 106.727
+      }
+    }
+  },
+  "error": null,
+  "passed": true,
+  "exit_code": 0
+}

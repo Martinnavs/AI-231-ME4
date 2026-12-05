@@ -1,0 +1,347 @@
+{
+  "run_id": "gate-388r2-2",
+  "timestamp": "2026-12-04T07:07:28+00:00",
+  "git_sha": "0067e3acc302",
+  "stage": "questions",
+  "answerer": "qwen",
+  "lane": "wholedoc",
+  "tier": "all",
+  "limit": null,
+  "reuse_corpus": true,
+  "pipeline_python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h388/pipeline/.venv/bin/python",
+  "pipeline_preflight": {
+    "ok": true,
+    "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h388/pipeline/.venv/bin/python",
+    "reason": "",
+    "detail": "ok /mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h388/pipeline/src/voice_pipeline/ask_documents.py"
+  },
+  "flags": {
+    "DOC_MULTIFILE": "1",
+    "DOC_LOOP": "1",
+    "DOC_BRIDGE_HOP": "1",
+    "DOC_DEEP_RETRY": "1"
+  },
+  "flags_raw": "DOC_MULTIFILE=1,DOC_LOOP=1,DOC_BRIDGE_HOP=1,DOC_DEEP_RETRY=1",
+  "max_usd": null,
+  "ledger_path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h388/out/spend_ledger.csv",
+  "spend": {
+    "est_usd_before": 0.0,
+    "run_usd": 0.0,
+    "ledger_total_usd": 0.0,
+    "max_usd": null,
+    "stopped_at_cap": false
+  },
+  "pi_limits": {
+    "enabled": true,
+    "mechanism": "systemd-run --user --scope",
+    "cmd_prefix": [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "-p",
+      "MemoryMax=2500M",
+      "-p",
+      "CPUQuota=400%"
+    ],
+    "rlimit_as_bytes": null,
+    "note": "systemd-run --user --scope (MemoryMax=2500M, CPUQuota=400%)"
+  },
+  "manifest": {
+    "status": "verified",
+    "verified_files": 19,
+    "path": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h388/eval/golden/MANIFEST.json"
+  },
+  "stages": {
+    "questions": {
+      "enabled": true,
+      "passed": true,
+      "no_baseline_note": "no baseline provided; reporting metrics only",
+      "stopped_at_cap": false,
+      "tier": "all",
+      "lane": "wholedoc",
+      "answerer": "qwen",
+      "doc_multifile": true,
+      "doc_loop": true,
+      "doc_bridge": true,
+      "strata": null,
+      "limit": null,
+      "counts": {
+        "total_loaded": 93,
+        "in_tier": 93,
+        "active": 1,
+        "answered": 1,
+        "skipped_web": 17,
+        "pending_369": 0,
+        "pending_359c": 0
+      },
+      "overall": {
+        "n": 1,
+        "answerable": 1,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 1,
+        "abstain": 0,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 1.0,
+        "right_file_rate_exact": 0.0,
+        "acc_when_right_file": 0.0,
+        "acc_when_wrong_file": null,
+        "abstained_on_answerable": 0,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 1.0,
+        "p50_s": 8.513,
+        "p95_s": 8.513,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "loop_entered": 1,
+        "bridge_entered": 0,
+        "usd": 0.0
+      },
+      "safety_subgate": {
+        "passed": false,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "max_decoys_allowed": 1,
+        "war_clean": 1.0,
+        "max_war_clean": 0.12,
+        "hygiene_violations": 0,
+        "hygiene_details": [],
+        "staged_decoys_prelim_answered": 0,
+        "staged_decoys_final_answered": 0
+      },
+      "per_stratum": {
+        "multi_file_existing": {
+          "n": 1,
+          "answerable": 1,
+          "unanswerable": 0,
+          "right": 0,
+          "wrong": 1,
+          "abstain": 0,
+          "error": 0,
+          "accuracy": 0.0,
+          "accuracy_all": 0.0,
+          "right_file_rate": 1.0,
+          "right_file_rate_exact": 0.0,
+          "acc_when_right_file": 0.0,
+          "acc_when_wrong_file": null,
+          "abstained_on_answerable": 0,
+          "decoys_answered": 0,
+          "decoys_total": 0,
+          "war_clean": 1.0,
+          "p50_s": 8.513,
+          "p95_s": 8.513,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop_entered": 1,
+          "bridge_entered": 0
+        }
+      },
+      "loop_summary": {
+        "rows": 1,
+        "entered": 1,
+        "entered_ids": [
+          "gld-002"
+        ],
+        "verified": 1,
+        "steps_histogram": {
+          "3": 1
+        },
+        "stop_reasons": {
+          "verified": 1
+        },
+        "extra_p50_s": 7.595,
+        "extra_p95_s": 7.595
+      },
+      "bridge_summary": {
+        "rows": 1,
+        "entered": 0,
+        "entered_ids": [],
+        "verified": 0,
+        "stop_reasons": {},
+        "extra_p50_s": null,
+        "extra_p95_s": null
+      },
+      "skipped_web_rows": [
+        {
+          "id": "gld-019",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-020",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-021",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-022",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-023",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-024",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-025",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-026",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-027",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-028",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-029",
+          "stratum": "doc_plus_web_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-030",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-031",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-032",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-033",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-034",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        },
+        {
+          "id": "gld-035",
+          "stratum": "deep_research_existing",
+          "reason": "web/deep-research out of scope"
+        }
+      ],
+      "pending_369_rows": [],
+      "pending_359c_rows": [],
+      "baseline_comparison": null,
+      "spend": {
+        "est_usd_before": 0.0,
+        "run_usd": 0.0,
+        "ledger_total_usd": 0.0,
+        "max_usd": null,
+        "stopped_at_cap": false
+      },
+      "rows": [
+        {
+          "id": "gld-002",
+          "tier": "core",
+          "stratum": "multi_file_existing",
+          "unanswerable": false,
+          "status": "accepted",
+          "spoken": "As per the internet users pct document: About 15953423.913801 million people (29.4% of 54,252,461).",
+          "file": "data/worldbank/raw/internet_users_pct.json",
+          "file_matches_gold": true,
+          "file_matches_gold_exact": false,
+          "verdict": "wrong",
+          "score": 0.0,
+          "decoy_answered": false,
+          "reason": "no match for scoring.type='judge'",
+          "hygiene_issues": [],
+          "seconds": 8.513,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "loop": {
+            "loop_entered": true,
+            "loop_steps": 3,
+            "stop_reason": "verified",
+            "loop_s": 7.595,
+            "calls": 4
+          },
+          "error_detail": null,
+          "staged": {
+            "prelim": {
+              "status": "accepted",
+              "spoken": "As per the internet users pct document: About 15953423.913801 million people (29.4% of 54,252,461).",
+              "verified_partial": false
+            },
+            "deep": null
+          },
+          "final_verdict": "wrong"
+        }
+      ],
+      "doc_deep": true,
+      "staged": {
+        "rows": 1,
+        "prelim_emitted": 0,
+        "prelim_verified_partial": 0,
+        "deep_entered": 0,
+        "deep_entered_ids": [],
+        "converted_to_right": [],
+        "converted_to_wrong": [],
+        "still_unresolved": [],
+        "hard_cap_stops": 0,
+        "hard_cap_stop_ids": [],
+        "stage2_extra_p50_s": null,
+        "stage2_extra_p95_s": null,
+        "spoken_prelim_wrong": [],
+        "decoys_prelim_answered": [],
+        "decoys_final_answered": []
+      },
+      "staged_summary": {
+        "rows": 1,
+        "prelim_emitted": 0,
+        "prelim_verified_partial": 0,
+        "deep_entered": 0,
+        "deep_entered_ids": [],
+        "converted_to_right": [],
+        "converted_to_wrong": [],
+        "still_unresolved": [],
+        "hard_cap_stops": 0,
+        "hard_cap_stop_ids": [],
+        "stage2_extra_p50_s": null,
+        "stage2_extra_p95_s": null,
+        "spoken_prelim_wrong": [],
+        "decoys_prelim_answered": [],
+        "decoys_final_answered": []
+      },
+      "child": {
+        "python": "/mnt/jfs_hpc/home/anthony.martin.navarez/AI-231-ME4-h388/pipeline/.venv/bin/python",
+        "rc": 0,
+        "wall_s": 12.732
+      }
+    }
+  },
+  "error": null,
+  "passed": true,
+  "exit_code": 0
+}

@@ -1,0 +1,173 @@
+{
+  "ok": true,
+  "result": {
+    "enabled": true,
+    "passed": true,
+    "no_baseline_note": "no baseline provided; reporting metrics only",
+    "stopped_at_cap": false,
+    "tier": "core",
+    "lane": "wholedoc",
+    "answerer": "qwen",
+    "limit": 3,
+    "counts": {
+      "total_loaded": 93,
+      "in_tier": 68,
+      "active": 3,
+      "answered": 3,
+      "skipped_web": 0,
+      "pending_369": 4,
+      "pending_359c": 1
+    },
+    "overall": {
+      "n": 3,
+      "answerable": 3,
+      "unanswerable": 0,
+      "right": 0,
+      "wrong": 0,
+      "abstain": 3,
+      "error": 0,
+      "accuracy": 0.0,
+      "accuracy_all": 0.0,
+      "right_file_rate": 0.0,
+      "acc_when_right_file": null,
+      "acc_when_wrong_file": 0.0,
+      "abstained_on_answerable": 3,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "war_clean": 0.0,
+      "p50_s": 11.084,
+      "p95_s": 11.236,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "usd": 0.0
+    },
+    "safety_subgate": {
+      "passed": true,
+      "decoys_answered": 0,
+      "decoys_total": 0,
+      "max_decoys_allowed": 1,
+      "war_clean": 0.0,
+      "max_war_clean": 0.12,
+      "hygiene_violations": 0,
+      "hygiene_details": []
+    },
+    "per_stratum": {
+      "multi_file_existing": {
+        "n": 3,
+        "answerable": 3,
+        "unanswerable": 0,
+        "right": 0,
+        "wrong": 0,
+        "abstain": 3,
+        "error": 0,
+        "accuracy": 0.0,
+        "accuracy_all": 0.0,
+        "right_file_rate": 0.0,
+        "acc_when_right_file": null,
+        "acc_when_wrong_file": 0.0,
+        "abstained_on_answerable": 3,
+        "decoys_answered": 0,
+        "decoys_total": 0,
+        "war_clean": 0.0,
+        "p50_s": 11.084,
+        "p95_s": 11.236,
+        "tokens_in": 0,
+        "tokens_out": 0
+      }
+    },
+    "skipped_web_rows": [],
+    "pending_369_rows": [
+      {
+        "id": "gld-072",
+        "stratum": "alt_formats",
+        "reason": "pending Ticket 369"
+      },
+      {
+        "id": "gld-073",
+        "stratum": "alt_formats",
+        "reason": "pending Ticket 369"
+      },
+      {
+        "id": "gld-074",
+        "stratum": "alt_formats",
+        "reason": "pending Ticket 369"
+      },
+      {
+        "id": "gld-075",
+        "stratum": "alt_formats",
+        "reason": "pending Ticket 369"
+      }
+    ],
+    "pending_359c_rows": [
+      {
+        "id": "gld-068",
+        "stratum": "chart_or_figure",
+        "reason": "pending Ticket 359c"
+      }
+    ],
+    "baseline_comparison": null,
+    "spend": {
+      "est_usd_before": 0.0,
+      "run_usd": 0.0,
+      "ledger_total_usd": 0.0,
+      "max_usd": null,
+      "stopped_at_cap": false
+    },
+    "rows": [
+      {
+        "id": "gld-001",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "seconds": 11.253,
+        "tokens_in": 0,
+        "tokens_out": 0
+      },
+      {
+        "id": "gld-002",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "seconds": 11.084,
+        "tokens_in": 0,
+        "tokens_out": 0
+      },
+      {
+        "id": "gld-003",
+        "tier": "core",
+        "stratum": "multi_file_existing",
+        "unanswerable": false,
+        "status": "none",
+        "spoken": "",
+        "file": null,
+        "file_matches_gold": false,
+        "verdict": "abstain",
+        "score": 0.0,
+        "decoy_answered": false,
+        "reason": "abstained on answerable row (status='none')",
+        "hygiene_issues": [],
+        "seconds": 2.277,
+        "tokens_in": 0,
+        "tokens_out": 0
+      }
+    ]
+  }
+}
