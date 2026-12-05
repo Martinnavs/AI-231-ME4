@@ -1,0 +1,18 @@
+{
+  "comment": "Trusted-source priority lists for web answers (ticket 431). When DOC_TRUSTED_SOURCES is on (default off), a question that matches a topic's cues is answered with: the topic's official sites checked first (search hint in the web system prompt), a provenance tag appended to the reply (official / unconfirmed / avoid-only), one retry naming the official domains when the first reply had no official citation, and avoid hosts dropped from the Sources list. To add a topic: copy an entry below with its own cues (case-insensitive regexes, word boundaries; a bare 'up' must never match) and domain lists (bare registered domains: a domain matches its exact host or any subdomain, so upd.edu.ph covers coe.upd.edu.ph). Example of a LATER topic (not in ticket 431): DTI/e-Presyo for Philippine retail prices (official: dti.gov.ph, epresyo.dti.gov.ph).",
+  "topics": [
+    {
+      "name": "UP",
+      "cues": [
+        "\\bUP\\s+(?:Diliman|Cebu|Manila|Los\\s+Ba[nñ]os|Visayas|Mindanao)\\b",
+        "\\bUPD\\b",
+        "\\bUniversity\\s+of\\s+the\\s+Philippines\\b",
+        "\\bUP\\s+(?:College|School|Institute|Hospital|Centre|Center|University|Law|Engineering|Business|Arts|Science)\\b"
+      ],
+      "official": ["upd.edu.ph", "up.edu.ph"],
+      "secondary": ["ched.gov.ph", "gov.ph", "edu.ph"],
+      "avoid": ["engineerdee.com"],
+      "note": "Official UP pages verified 2026-12-05 (upd.edu.ph officials, coe.upd.edu.ph MEng AI, pages.upd.edu.ph AI program and catalog, crs.upd.edu.ph catalog). ched.gov.ph, gov.ph and other institutions' edu.ph pages are secondary for UP facts. engineerdee.com is an unverified blog that produced a claim the agent had repeated; a UP OVPDX page described a different campus offering (secondary at best)."
+    }
+  ]
+}

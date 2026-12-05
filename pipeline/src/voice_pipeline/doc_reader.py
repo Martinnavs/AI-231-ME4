@@ -2515,9 +2515,16 @@ def _build_accepted_local_result(
 
 
 def _is_hedged_web(text: str | None) -> bool:
-    """True when a web reply expresses uncertainty rather than a confirmed fact."""
+    """True when a web reply expresses uncertainty rather than a confirmed fact.
+
+    Ticket 431: the trusted-source provenance tags are hedges, not confirmed facts. The
+    unconfirmed tag ("...I could not confirm this on an official UP page.") is already
+    caught by "could not confirm" above; the avoid-only tag carries neither phrase, so it
+    is listed here by its stable text."""
     low = str(text or "").lower()
-    return "couldn't confirm" in low or "could not confirm" in low
+    if "couldn't confirm" in low or "could not confirm" in low:
+        return True
+    return "unofficial source i would not rely on" in low
 
 
 def _format_local_provenance(spoken: str) -> str:

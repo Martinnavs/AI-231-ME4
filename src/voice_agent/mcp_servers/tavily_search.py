@@ -693,9 +693,12 @@ def build_server(
             return final_text, None  # the hedge is said as is: no source, not cached
         text = gemini_grounding.attribute(
             first_sentences(final_text, ANSWER_SENTENCES, ANSWER_CHARS),
-            gemini_grounding.source_names(used),
+            gemini_grounding.source_names(used, query=query),
             gemini_grounding.changeable(query),
         )
+        # ticket 431: the provenance tag for a matched topic (official / unconfirmed /
+        # avoid-only); '' when the flag is off or no topic matches
+        text += gemini_grounding.trusted_tag(used, query)
         remember(wanted, text)
         return text, None
 
@@ -722,12 +725,16 @@ def build_server(
         spend.add(answer)
         pages = "; ".join(dict.fromkeys(t for t in answer.titles if t))[:300]
         header = f"Researched with Google Search on {today().isoformat()} (no links).\n"
-        cited = gemini_grounding.source_sentence(answer, True).strip()  # "Sources: A and B."
+        cited = gemini_grounding.source_sentence(
+            answer, True, query=query
+        ).strip()  # "Sources: A and B."
         return (
             header
             + answer.text
             + (f"\nPages used: {pages}" if pages else "")
             + (f"\n{cited}" if cited else "")
+            # ticket 431: the provenance tag for a matched topic ('' when off/unmatched)
+            + gemini_grounding.trusted_tag(answer, query)
         )
 
     @server.tool(
