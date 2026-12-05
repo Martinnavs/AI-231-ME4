@@ -625,6 +625,10 @@ def test_flag_on_three_domains_cards_faithfulness_and_report(
             str(r[0])
             for r in conn.execute("SELECT rel_key FROM files WHERE status = 'ok'").fetchall()
         }
+        insights_file_row = conn.execute(
+            "SELECT kind, n_chunks FROM files WHERE rel_key = ? AND status = 'ok'",
+            (insights_mod.INSIGHTS_REL_KEY,),
+        ).fetchone()
         v_chunks = conn.execute(
             "SELECT section, text, converter FROM chunk_data WHERE rel_key = ? ORDER BY ord",
             (insights_mod.INSIGHTS_REL_KEY,),
@@ -637,6 +641,13 @@ def test_flag_on_three_domains_cards_faithfulness_and_report(
         conn.close()
 
     assert card_row is not None
+    # The computed artifact must be a first-class corpus file: readers resolve quote
+    # attribution, _file_known, and multifile routing from `files`. Without this row a
+    # step-0 answer that quotes the insights document is vetoed as an unknown file.
+    assert insights_mod.INSIGHTS_REL_KEY in real_files
+    assert insights_file_row is not None
+    assert insights_file_row[0] == "md"
+    assert insights_file_row[1] == len(v_chunks)
     assert insights_mod.INSIGHTS_CARD_TITLE in card_row[0]
     assert v_chunks
     for sec, txt, conv in v_chunks:

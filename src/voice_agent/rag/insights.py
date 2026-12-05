@@ -1359,6 +1359,7 @@ def apply_ingest_insights(
 
     conn.execute("DELETE FROM chunk_data WHERE rel_key = ?", (INSIGHTS_REL_KEY,))
     conn.execute("DELETE FROM file_cards WHERE rel_key = ?", (INSIGHTS_REL_KEY,))
+    conn.execute("DELETE FROM files WHERE rel_key = ?", (INSIGHTS_REL_KEY,))
     conn.commit()
 
     sheets_db = sheet_sql.sheets_db_path(corpus_db)
@@ -1381,6 +1382,30 @@ def apply_ingest_insights(
     report_sha256 = hashlib.sha256(report_md.encode("utf-8")).hexdigest()
 
     chunks = _insights_chunks(cards, report_date=rep_iso, report_sha256=report_sha256)
+
+    # Register the computed artifact as a first-class corpus file (a ``files`` row with
+    # status ok). Readers resolve quote attribution, ``_file_known``, and multifile
+    # routing from ``files``; without this row the insights document is unknown, so a
+    # step-0 answer that quotes it is vetoed (``quote_file_unknown``) and the run
+    # abstains. The chunk_data/file_cards rows alone are not enough.
+    _st = report_path.stat()
+    conn.execute(
+        "INSERT OR REPLACE INTO files VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            INSIGHTS_REL_KEY,
+            "ok",
+            None,
+            "md",
+            len(report_md.encode("utf-8")),
+            _st.st_mtime_ns,
+            _st.st_ctime_ns,
+            report_sha256,
+            None,
+            "computed corpus insights artifact",
+            json.dumps([rep_iso]),
+            len(chunks),
+        ),
+    )
     base_row = conn.execute("SELECT COALESCE(MAX(ord), -1) FROM chunk_data").fetchone()
     base_ord = int(base_row[0]) + 1 if base_row else 0
 
