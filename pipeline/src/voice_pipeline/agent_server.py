@@ -93,6 +93,7 @@ from voice_pipeline.chain_state import (
     wants_cancel,
 )
 from voice_pipeline.device_say import device_sentence
+from voice_pipeline import doc_query
 from voice_pipeline.doc_answer import (
     DOC_ANSWER_TIMEOUT_S,
     DocAnswer,
@@ -350,6 +351,9 @@ class AgentServer:
         # the docs ingest DB (read-only): the file cards' date_max feeds the source year
         # (ticket 259, R2-2)
         self.docs_db = docs_db
+        self._doc_scoped = False  # this turn follows an earlier document question (no web guess)
+        self._doc_carry = doc_query.Carry()  # the subject of the last document question
+        self._doc_codes: frozenset[str] | None = None  # course/part codes in the corpus, lazily
         self._cards_con: Any = None  # lazily opened sqlite connection, or None
         # ticket 290: the wholedoc lane's step narrator (per-session: its phrasing
         # counter rotates across turns; it resolves <title> from the file cards)
@@ -475,6 +479,16 @@ class AgentServer:
         elapsed = time.perf_counter() - started
         return {"status": "ok", "text": text, "first_call_s": 0.0, "first_text_s": elapsed,
                 "end_s": elapsed, "fast_path": True}  # fmt: skip
+
+    def doc_question(self, said: str) -> str:
+        """The question as the documents see it (doc_query): spoken forms normalised, 'in the
+        document' filler dropped, a follow-up tied to the last document question."""
+        if self._doc_codes is None:
+            self._doc_codes = (
+                doc_query.codes_from_db(self.docs_db) if self.docs_db is not None else frozenset()
+            )
+        self._doc_scoped = bool(self._doc_carry.get()) and doc_query.is_followup(said)
+        return doc_query.rewrite(said, self._doc_carry, self._doc_codes)
 
     def history(self, messages: list[dict[str, Any]]) -> list[tuple[str, str]]:
         """The last earlier (user, router lines) pair(s); a reply the router did not write
@@ -1003,7 +1017,12 @@ class AgentServer:
             # returning the step-0 honest miss). Flag off: the cascade block in
             # _work is dead code (doc_loop_enabled() False). The legacy closures
             # above stay the lane's.
-            mf = doc_multifile_enabled() and bool(use_multifile(said, doc_route.cached_files(self)))
+            mf = doc_multifile_enabled() and (
+                bool(use_multifile(said, doc_route.cached_files(self)))
+                # 'how many ...' may be answered by a different file than the first one that
+                # names the thing (a one-store inventory against the directory of 88 branches)
+                or (doc_query.count_multifile_enabled() and doc_query.is_count_question(said))
+            )
 
             async def _doc_ctx(q: str) -> list[dict[str, Any]]:
                 # ticket 367 stage 1: the arm-A context is BOUNDED per segment - the
@@ -1560,6 +1579,20 @@ class AgentServer:
             and doc_route.document_cue(said, doc_route.cached_files(self))
         ):
             return await self.spoken(DOCS_DONT_SAY, on_text, **doc_fields)
+        if (
+            NO_ANSWER_POLICY
+            and self._doc_scoped
+            and doc_query.enabled()
+            and doc_result.status in ("none", "check_failed")
+        ):
+            # a follow-up of a document question: the web knows other schools' curricula, not
+            # theirs - say so instead of answering about someone else
+            self._doc_scoped = False
+            return await self.spoken(
+                prefix or (DOCS_DONT_SAY if doc_result.status == "none" else DOCS_UNCONFIRMED_PREFIX),
+                on_text,
+                **doc_fields,
+            )
         if web_fallback is not None and (web := await web_fallback(prefix)) is not None:
             web.update(doc_fields)
             return web
@@ -1990,7 +2023,7 @@ class AgentServer:
                         # no local router (the Pi): every question goes to the checked document
                         # path first; commands and chit-chat fall through to Gemini below
                         doc_result = await self._ask_docs(
-                            said, session or "", self.turn_now, on_say
+                            self.doc_question(said), session or "", self.turn_now, on_say
                         )
                         doc_s = round(time.perf_counter() - turned_at, 3)
                         if doc_result.status == "accepted":
@@ -2076,7 +2109,7 @@ class AgentServer:
                                 work = self._docs_general_turn(said, session, on_text, turned_at)
                             else:
                                 doc_result = await self._ask_docs(
-                                    said, session or "", self.turn_now, on_say
+                                    self.doc_question(said), session or "", self.turn_now, on_say
                                 )
                                 doc_s = round(time.perf_counter() - turned_at, 3)
                                 if doc_result.status == "accepted":

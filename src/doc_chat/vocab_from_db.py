@@ -16,6 +16,19 @@ from lan_speech.transcript_repair import COMMON_WORDS
 _ACRONYM_RE = re.compile(r"\b[A-Z]{2,10}\b")
 _ID_RE = re.compile(r"\b[A-Za-z]{1,6} ?\d{1,5}(?:[A-Za-z]\d{0,5}|-\d{1,4})?\b")
 _TERM_RE = re.compile(r"\b[a-z]{5,24}\b")
+# always kept, whatever their count and outside the `limit` (they appear once or twice in a
+# corpus and the common words outrank them): course/part codes, the title written beside a
+# code, and people named with a title - the things people say aloud and recognizers get wrong
+# ("MT 211" heard as "MP 211", "Mei L. Castro" as "May Castro")
+_CODE_RE = re.compile(r"\b[A-Z]{2,4} \d{3}[A-Z]?\b")
+_CODE_TITLE_RE = re.compile(
+    r"\b[A-Z]{2,4} \d{3}[A-Z]?\s+([A-Z][A-Za-z&,'\-]*(?: (?:[A-Z][A-Za-z&,'\-]*|and|of|for|in|to|the))"
+    r"{0,7})(?=\s+\d|\s*$|\s{2,})",
+    re.M,
+)
+_TITLED_RE = re.compile(
+    r"\b(?:Dr|Mr|Ms|Mrs|Prof|Engr|Atty)\. ([A-Z][\w'-]+(?: [A-Z]\.(?= )| [A-Z][\w'-]+){1,3})"
+)
 _BOOST = 100  # added to the score when a candidate appears in a file name/card title
 
 
@@ -74,4 +87,12 @@ def _rank(text: str, where: str, limit: int) -> dict[str, str]:
         if count >= 3:
             add(token, "term", count)
     ranked = sorted(cands.items(), key=lambda kv: (-kv[1][1], kv[0]))
-    return {name: cat for name, (cat, _score) in ranked[:limit]}
+    out = {name: cat for name, (cat, _score) in ranked[:limit]}
+    for code in sorted(set(_CODE_RE.findall(text))):
+        out.setdefault(code, "id")
+    for title in sorted({m.strip(" ,") for m in _CODE_TITLE_RE.findall(text)}):
+        if len(title) >= 6 and title.casefold() not in common:
+            out.setdefault(title, "term")
+    for person in sorted(set(_TITLED_RE.findall(text))):
+        out.setdefault(person.rstrip("."), "name")
+    return out

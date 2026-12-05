@@ -11,7 +11,7 @@ help: ## List documented targets
 ROUTER_MODEL ?= router-350m-kd-web4-s0-unverified
 ROUTER_THREADS ?= 3
 GGUF_TOOLS ?= $(HOME)/work/gguf-tools
-ENTITIES ?= config/entities.json
+ENTITIES ?= $(if $(wildcard config/entities-docs.json),config/entities-docs.json,config/entities.json)
 KITTEN_VOICE ?= Jasper
 KITTEN_SITE ?= $(HOME)/work/tts-bakeoff/venv/lib/python3.12/site-packages
 SPEECH_ARGS ?=
@@ -86,10 +86,14 @@ test-chain: ## (laptop, free) the tests behind the addressee gate, the delegate 
 	.venv/bin/python -m pytest -q tests/doc_chat/test_addressee.py tests/mcp_servers tests/agent tests/test_chain_eval.py
 	cd pipeline && .venv/bin/python -m pytest -q tests/test_chain_state.py tests/test_chain_wiring.py tests/test_scratchpad.py
 
+entities: ## (laptop) speech names for your corpus: make entities DB=out/me4/corpus.db (adds course codes, titles, titled people to config/entities-docs.json; make up uses that file when it exists)
+	@test -n "$(DB)" || { echo "usage: make entities DB=out/<corpus>/corpus.db" >&2; exit 2; }
+	uv run python scripts/make_entities.py --db "$(DB)" --merge $(if $(wildcard config/entities-docs.json),config/entities-docs.json,config/entities.json) -o config/entities-docs.json
+
 pi-check: ## (run ON the Pi) config/pi.env, venv, token mode, audio device, the six clips
 	scripts/stack/pi_check.sh
 
-pi-sync: ## (laptop) make the Pi's code exactly PI_REF (default HEAD), the same way every time: rsync with --delete, scripts executable, search mode PI_SEARCH_MODE=demo|benchmark|auto|keep (default demo), restart pi-speaker and pi-agent (PI_RESTART=all|agent|none), verify by checksum
+pi-sync: ## (laptop) make the Pi's code exactly PI_REF (default HEAD), the same way every time: rsync with --delete, scripts executable, search mode PI_SEARCH_MODE=demo|benchmark|auto|keep (default demo), ship a corpus with PI_CORPUS=<ingest dir> PI_CORPUS_RAW=<raw folder> (copies corpus.db, .fts, .sheets.db and the raw files to the Pi, points --docs-db/--docs-dir at them), restart pi-speaker and pi-agent (PI_RESTART=all|agent|none), verify by checksum
 	scripts/stack/pi_sync.sh sync
 
 pi-mode: ## (laptop) only the Pi's search mode, no restart: make pi-mode MODE=demo|benchmark|auto (demo = unconstrained Tavily; benchmark = Google first)

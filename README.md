@@ -74,7 +74,7 @@ Do not run `uv run` or `uv sync` from a copied or symlinked tree; use the real r
 | `make check-all` / `make test-all` | full ruff + mypy and full pytest suites for root and `pipeline/` | free |
 | `make pi-detect`, `make up` / `make run`, `make talk`, `make down`, `make status` | voice + document stack (`ME4_UI=1` adds upload UI, `DOC_OUTBOX=1` enables outbox) | live audio, needs you |
 | `make text-up`, `make text`, `make text-down` | text-only local agent server and terminal chat (`NO_ROUTER=1` for Gemini only) | free (local) / spends (cloud LLM) |
-| `make pi-sync`, `make pi-mode MODE=...`, `make pi-env`, `make pi-firewall`, `make pi-tune` | Pi deployment and configuration | touches the Pi, ask first |
+| `make pi-sync` (`PI_REF=`, and `PI_CORPUS=`/`PI_CORPUS_RAW=` to ship a corpus: [QUICKSTART §9](docs/QUICKSTART.md)), `make pi-mode MODE=...`, `make pi-env`, `make pi-firewall`, `make pi-tune` | Pi deployment and configuration | touches the Pi, ask first |
 
 ## Test it yourself, in this order
 
