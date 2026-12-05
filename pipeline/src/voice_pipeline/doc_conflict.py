@@ -174,6 +174,35 @@ _KV_META_VALUES: frozenset[str] = frozenset(
     }
 )
 
+_ROLE_COL_STEMS: frozenset[str] = frozenset(
+    {
+        "category",
+        "function",
+        "kind",
+        "label",
+        "position",
+        "relationship",
+        "role",
+        "title",
+        "type",
+    }
+)
+
+# Column stems that hold the person/contact a role-like column names.
+_PERSON_PRIMARY_STEMS: frozenset[str] = frozenset(
+    {
+        "approv",
+        "assignee",
+        "contact",
+        "hold",
+        "manag",
+        "name",
+        "own",
+        "person",
+    }
+)
+_PERSON_SECONDARY_STEMS: frozenset[str] = frozenset({"email", "phone"})
+
 _GENERIC_ENTITY_WORDS: frozenset[str] = (
     _STOPWORDS
     | _ATTR_MODIFIERS
@@ -262,6 +291,23 @@ class _KvEntry:
     stems: frozenset[str]
 
 
+@dataclass(frozen=True)
+class _VirtualFact:
+    """An attribute named in a row VALUE (e.g. a role cell), not a column header."""
+
+    attribute: str
+    stems: frozenset[str]
+    value: str
+    col_name: str
+
+
+@dataclass(frozen=True)
+class _RoleLayout:
+    role: _ColInfo
+    primary: _ColInfo
+    secondary: tuple[_ColInfo, ...]
+
+
 def conflict_enabled() -> bool:
     """Return True when ``DOC_CONFLICT`` is explicitly enabled (default OFF)."""
     return os.environ.get(CONFLICT_ENV, "").strip().lower() in _FLAG_ON
@@ -299,6 +345,7 @@ def _header_tokens(raw_header: str) -> list[str]:
     return [t for t in _norm_name(raw_header).split() if t not in _STOPWORDS]
 
 
+@functools.lru_cache(maxsize=262144)
 def _header_stems(raw_header: str) -> frozenset[str]:
     stemmed = [_stem_word(t) for t in _header_tokens(raw_header)]
     if not stemmed:
@@ -563,6 +610,106 @@ def _extract_kv_entries(tbl: _TableData) -> tuple[_KvEntry, ...]:
     return tuple(entries)
 
 
+def _is_role_like_values(tbl: _TableData, col: _ColInfo) -> bool:
+    """True when a column reads like a set of role/type phrases (low cardinality or multi-word)."""
+    vals: list[str] = []
+    for row in tbl.rows:
+        raw = row[col.index]
+        if raw is None:
+            continue
+        s = str(raw).strip()
+        if s:
+            vals.append(s)
+    if not vals:
+        return False
+    distinct = len({_norm_value(v) for v in vals})
+    if distinct <= max(2, int(len(vals) * 0.6)):
+        return True
+    phrase_like = sum(1 for v in vals if len(_norm_name(v).split()) >= 2)
+    return phrase_like / len(vals) >= 0.3
+
+
+def _detect_role_layouts(tbl: _TableData) -> tuple[_RoleLayout, ...]:
+    """Find role-like text columns paired with the person/contact column they label."""
+    text_cols = [c for c in tbl.columns if c.sqltype == "TEXT"]
+    layouts: list[_RoleLayout] = []
+    for role_col in text_cols:
+        if role_col.is_name_col or not (role_col.stems & _ROLE_COL_STEMS):
+            continue
+        if not _is_role_like_values(tbl, role_col):
+            continue
+        others = [c for c in text_cols if c.index != role_col.index]
+        primary: _ColInfo | None = None
+        for cand in others:
+            if cand.stems & _PERSON_PRIMARY_STEMS:
+                primary = cand
+                break
+        if primary is None and len(others) == 1:
+            primary = others[0]
+        if primary is None:
+            continue
+        secondary = tuple(
+            c
+            for c in others
+            if c.index != primary.index and bool(c.stems & _PERSON_SECONDARY_STEMS)
+        )
+        layouts.append(_RoleLayout(role=role_col, primary=primary, secondary=secondary))
+    return tuple(layouts)
+
+
+def _build_virtual_facts(tbl: _TableData) -> tuple[tuple[_VirtualFact, ...], ...] | None:
+    """Per-row virtual facts for attributes named in role values; ``None`` when none apply."""
+    layouts = _detect_role_layouts(tbl)
+    if not layouts:
+        return None
+    per_row: list[tuple[_VirtualFact, ...]] = []
+    for row in tbl.rows:
+        facts: list[_VirtualFact] = []
+        for layout in layouts:
+            raw_role = row[layout.role.index]
+            if raw_role is None:
+                continue
+            role_val = str(raw_role).strip()
+            if not role_val:
+                continue
+            role_stems = _header_stems(role_val)
+            if not role_stems:
+                continue
+            raw_primary = row[layout.primary.index]
+            if raw_primary is not None:
+                primary_val = str(raw_primary).strip()
+                if primary_val:
+                    facts.append(
+                        _VirtualFact(
+                            attribute=role_val,
+                            stems=role_stems,
+                            value=primary_val,
+                            col_name=layout.primary.column,
+                        )
+                    )
+            for sec in layout.secondary:
+                raw_sec = row[sec.index]
+                if raw_sec is None:
+                    continue
+                sec_val = str(raw_sec).strip()
+                if not sec_val:
+                    continue
+                attribute = f"{role_val} {sec.original_header}"
+                attr_stems = _header_stems(attribute)
+                if not attr_stems:
+                    continue
+                facts.append(
+                    _VirtualFact(
+                        attribute=attribute,
+                        stems=attr_stems,
+                        value=sec_val,
+                        col_name=sec.column,
+                    )
+                )
+        per_row.append(tuple(facts))
+    return tuple(per_row)
+
+
 def _contains_bounded_token(haystack_cf: str, needle_cf: str) -> bool:
     pat = re.compile(rf"(?<![a-z0-9]){re.escape(needle_cf)}(?![a-z0-9])")
     return pat.search(haystack_cf) is not None
@@ -802,6 +949,96 @@ def _compare_row_to_kv(
             )
 
 
+def _virtual_stems_match(
+    stems_a: frozenset[str],
+    stems_b: frozenset[str],
+    q_stems: frozenset[str] | None,
+) -> bool:
+    if not _stems_compare(stems_a, stems_b):
+        return False
+    if q_stems is None:
+        return True
+    return _attribute_stems_match_question(stems_a, stems_b, q_stems)
+
+
+def _compare_virtual_to_kv(
+    grouped: dict[tuple[str, str], tuple[str, str, set[tuple[str, str, str]]]],
+    *,
+    entity_key: str,
+    entity_label: str,
+    q_stems: frozenset[str] | None,
+    facts: Sequence[_VirtualFact],
+    tbl_a: _TableData,
+    tbl_kv: _TableData,
+    kv_entries: Sequence[_KvEntry],
+) -> None:
+    for fact in facts:
+        nf = _norm_value(fact.value)
+        if not nf:
+            continue
+        for entry in kv_entries:
+            if not _virtual_stems_match(fact.stems, entry.stems, q_stems):
+                continue
+            nb = _norm_value(entry.value)
+            if not nb or nf == nb:
+                continue
+            _record_conflict(
+                grouped,
+                entity_key=entity_key,
+                entity_label=entity_label,
+                stems_a=fact.stems,
+                header_a=fact.attribute,
+                col_a=fact.col_name,
+                val_a=fact.value,
+                rel_key_a=tbl_a.rel_key,
+                table_a=tbl_a.table_name,
+                stems_b=entry.stems,
+                header_b=entry.label,
+                val_b=entry.value,
+                rel_key_b=tbl_kv.rel_key,
+                table_b=tbl_kv.table_name,
+            )
+
+
+def _compare_virtual_pair(
+    grouped: dict[tuple[str, str], tuple[str, str, set[tuple[str, str, str]]]],
+    *,
+    entity_key: str,
+    entity_label: str,
+    q_stems: frozenset[str] | None,
+    facts_a: Sequence[_VirtualFact],
+    facts_b: Sequence[_VirtualFact],
+    tbl_a: _TableData,
+    tbl_b: _TableData,
+) -> None:
+    for fact_a in facts_a:
+        na = _norm_value(fact_a.value)
+        if not na:
+            continue
+        for fact_b in facts_b:
+            if not _virtual_stems_match(fact_a.stems, fact_b.stems, q_stems):
+                continue
+            nb = _norm_value(fact_b.value)
+            if not nb or na == nb:
+                continue
+            _record_conflict(
+                grouped,
+                entity_key=entity_key,
+                entity_label=entity_label,
+                stems_a=fact_a.stems,
+                header_a=fact_a.attribute,
+                col_a=fact_a.col_name,
+                val_a=fact_a.value,
+                rel_key_a=tbl_a.rel_key,
+                table_a=tbl_a.table_name,
+                stems_b=fact_b.stems,
+                header_b=fact_b.attribute,
+                val_b=fact_b.value,
+                rel_key_b=tbl_b.rel_key,
+                table_b=tbl_b.table_name,
+            )
+
+
 def find_conflicts(sheets_db: Path | str | None, question: str) -> list[Conflict]:
     """Detect deterministic cross-file value disagreements for a single-entity lookup."""
     if sheets_db is None or not question or not question.strip():
@@ -833,6 +1070,7 @@ def find_conflicts(sheets_db: Path | str | None, question: str) -> list[Conflict
         return []
 
     kv_entries_by_table = {tbl.table_name: _extract_kv_entries(tbl) for tbl in kv_tables}
+    virtual_by_table = {tbl.table_name: _build_virtual_facts(tbl) for tbl in row_tables}
 
     hits_by_row: dict[tuple[int, int], list[_EntityHit]] = {}
     for h in hits:
@@ -877,6 +1115,19 @@ def find_conflicts(sheets_db: Path | str | None, question: str) -> list[Conflict
                     tbl_b=tbl_b,
                     row_b=row_b,
                 )
+                facts_a = virtual_by_table.get(tbl_a.table_name)
+                facts_b = virtual_by_table.get(tbl_b.table_name)
+                if facts_a and facts_b and facts_a[ra_idx] and facts_b[rb_idx]:
+                    _compare_virtual_pair(
+                        grouped,
+                        entity_key=entity_key,
+                        entity_label=entity_label,
+                        q_stems=q_stems,
+                        facts_a=facts_a[ra_idx],
+                        facts_b=facts_b[rb_idx],
+                        tbl_a=tbl_a,
+                        tbl_b=tbl_b,
+                    )
 
         for tbl_kv in kv_tables:
             if tbl_kv.rel_key == tbl_a.rel_key:
@@ -898,6 +1149,18 @@ def find_conflicts(sheets_db: Path | str | None, question: str) -> list[Conflict
                 tbl_kv=tbl_kv,
                 kv_entries=kv_entries,
             )
+            facts_a = virtual_by_table.get(tbl_a.table_name)
+            if facts_a and facts_a[ra_idx]:
+                _compare_virtual_to_kv(
+                    grouped,
+                    entity_key=entity_key,
+                    entity_label=entity_label,
+                    q_stems=q_stems,
+                    facts=facts_a[ra_idx],
+                    tbl_a=tbl_a,
+                    tbl_kv=tbl_kv,
+                    kv_entries=kv_entries,
+                )
 
     conflicts: list[Conflict] = []
     for entity_label, attr_label, entries in grouped.values():
@@ -1220,6 +1483,7 @@ def scan_all_conflicts_ranked(
     kv_matchers_by_table = {
         tname: _precompute_kv_matcher(entries) for tname, entries in kv_entries_by_table.items()
     }
+    virtual_by_table = {tbl.table_name: _build_virtual_facts(tbl) for tbl in row_tables}
     deadline = time.monotonic() + float(deadline_s)
 
     grouped: dict[tuple[str, str], tuple[str, str, set[tuple[str, str, str]]]] = {}
@@ -1248,7 +1512,8 @@ def scan_all_conflicts_ranked(
             if not kv_entries:
                 continue
             kv_codes, kv_blob_cf, kv_blob_norm = kv_matchers_by_table[tbl_kv.table_name]
-            for row_a in tbl_a.rows:
+            facts_a = virtual_by_table.get(tbl_a.table_name)
+            for ra_idx, row_a in enumerate(tbl_a.rows):
                 if not _row_links_to_kv_fast(
                     tbl_a, row_a, kv_codes, kv_blob_cf, kv_blob_norm, link_cols_a
                 ):
@@ -1268,6 +1533,17 @@ def scan_all_conflicts_ranked(
                     tbl_kv=tbl_kv,
                     kv_entries=kv_entries,
                 )
+                if facts_a and facts_a[ra_idx]:
+                    _compare_virtual_to_kv(
+                        grouped,
+                        entity_key=entity_key,
+                        entity_label=entity_label,
+                        q_stems=None,
+                        facts=facts_a[ra_idx],
+                        tbl_a=tbl_a,
+                        tbl_kv=tbl_kv,
+                        kv_entries=kv_entries,
+                    )
 
     # 2. Row-table <-> Row-table scan via hash-indexed key columns
     n_row = len(row_tables)
@@ -1292,7 +1568,9 @@ def scan_all_conflicts_ranked(
                     b_index.setdefault(kb, []).append(rb_idx)
             if not b_index:
                 continue
-            for row_a in tbl_a.rows:
+            facts_a = virtual_by_table.get(tbl_a.table_name)
+            facts_b = virtual_by_table.get(tbl_b.table_name)
+            for ra_idx, row_a in enumerate(tbl_a.rows):
                 if time.monotonic() > deadline:
                     break
                 ka = _norm_value(row_a[ca_link.index])
@@ -1312,6 +1590,17 @@ def scan_all_conflicts_ranked(
                         skip_col_a=ca_link.index,
                         skip_col_b=cb_link.index,
                     )
+                    if facts_a and facts_b and facts_a[ra_idx] and facts_b[rb_idx]:
+                        _compare_virtual_pair(
+                            grouped,
+                            entity_key=entity_key,
+                            entity_label=entity_label,
+                            q_stems=None,
+                            facts_a=facts_a[ra_idx],
+                            facts_b=facts_b[rb_idx],
+                            tbl_a=tbl_a,
+                            tbl_b=tbl_b,
+                        )
 
     per_entity_counts: dict[str, int] = {}
     valid_items: list[tuple[str, Conflict]] = []
