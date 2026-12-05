@@ -402,7 +402,10 @@ def test_docweb_external_program_fit_reaches_web(monkeypatch: pytest.MonkeyPatch
         )
     )
     assert result.status == "accepted"
-    assert web.calls == ["What does UP Diliman's MEng AI program require?"]
+    assert web.calls == [
+        "What does UP Diliman's MEng AI program require?\n"
+        "Document finding: AI 301 covers linear models."
+    ]
 
 
 def test_docweb_program_fit_requires_an_outside_institution(
@@ -658,7 +661,10 @@ def test_doc_loop_cascade_web_composition(monkeypatch: pytest.MonkeyPatch) -> No
     assert trace_ok["loop_entered"] is True
     assert trace_ok["stop_reason"] == "verified"
     assert trace_ok["quote_norm_used"] is True
-    assert web_ok.calls == ["What is the industry benchmark price for 500ml dairy cans?"]
+    assert web_ok.calls == [
+        "What is the industry benchmark price for 500ml dairy cans?\n"
+        "Document finding: Alaska 500ml is priced at 1555.5."
+    ]
     assert res_ok.spoken is not None
     assert res_ok.spoken.startswith("From your files, ")
     assert "On the web, Industry average is 1600." in res_ok.spoken

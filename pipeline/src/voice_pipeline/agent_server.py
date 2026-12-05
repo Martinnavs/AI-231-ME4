@@ -1238,6 +1238,10 @@ class AgentServer:
                     published = True
             if published:
                 headline = outbox.speakable_headline(spoken_orig)
+                if result.web_text:
+                    web_headline = outbox.speakable_headline(result.web_text)
+                    if web_headline and web_headline not in (headline or ""):
+                        headline = f"{headline} {web_headline}" if headline else web_headline
                 new_spoken = (
                     f"{headline} {outbox.POINTER_LINE}" if headline else outbox.POINTER_LINE
                 )
