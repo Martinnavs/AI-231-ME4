@@ -1,0 +1,54 @@
+# ME4 final numbers, 2026-12-05 (project close)
+
+Code: `origin/v2/main` `2a275f6` plus the "use GLM" rename (`1f610af`) and two test fixes. The
+rename only touches the opt-in hard-mode lane, so the Gemini numbers below carry over.
+Config: shipped simple configuration. ON: `DOC_LANE=wholedoc`, `DOC_MULTIFILE`, `DOC_LOOP`,
+`DOC_BRIDGE_HOP`, `DOC_SHEET_SQL`, `DOC_SHEET_DATES`, `DOC_AGG_ROUTE`, `DOC_READER_RETRY`,
+`DOC_INTENT_COMPARE`, `DOC_QUOTE_NORM`, `DOC_LOOP_SQL_DEDUP`, `DOC_ANALYZE_V2`, `DOC_CONFLICT`.
+OFF: `DOC_HARD_MODE`, `DOC_HARD_RECAP`, `DOC_DOCWEB`, `DOC_OUTBOX`, `DOC_EXPORT`,
+`DOC_ZERO_EVIDENCE`, `DOC_TRUSTED_SOURCES`, insights.
+Corpus for the real-zip sets: fresh ingest of `me4.zip` on this code (6/6 files, 3,227 chunks).
+
+## Production model (Gemini)
+
+| Set | Rows | Result |
+|---|---|---|
+| Sealed real-zip questions | 25 | 18/21 answerable right, 0 wrong, 3 abstained (sl-002, sl-012, sl-013); decoys 3/4 refused; p50 3.9 s, p95 8.1 s; $0.251 |
+| ME3 general questions (must not be answered from the documents) | 41 | 39 correctly not answered; 2 answered: m3-021 (today's date, clock path, same as before) and m3-028 (a milk question answered from the spreadsheet); $0.106 |
+| Golden paired gate vs the earlier Gemini run | 71 shared | 63 right / 4 abstain / 4 wrong (baseline on the same rows: 59 / 5 / 7); no decoy answered (baseline answered gld-015); p50 1.9 s, p95 7.0 s; $0.475 |
+| Golden rows gld-068, 072-075 (pending-ticket flags) | 5 | 5/5 right |
+
+Regression verdict: no regression versus the baseline. The gate prints FAIL on one flip,
+gld-009 (right to abstain). Repeated 3x it is right 2/3 on the current code and 1/3 on the
+code before the last loop commit: noise.
+
+## Hard path (GLM 5.3 flash, Cohere pin; the owner's pushed run, not re-run)
+
+See `docs/runs/hard-set-glm-onit-2026-12-05/README.md`: hard spoken 27/54 (27/54 with
+details), OnIt 10/19 on its comparable rows, exact-answer rows 3/4 vs 0/4, sealed-hard 3/52
+spoken and 16/52 with sections vs OnIt 5/52 and 15/52. Hard mode stays OFF
+(`DOC_HARD_MODE`) because the RECAP notebook it requires is not proven.
+
+## Known open issues (not fixed, documented)
+
+1. **Decoy sl-025** ("Which 7-Eleven branch had the highest sales last month?") is answered by
+   Gemini about half the time ("biggest branch in Luzon"). A 3-run bisect over the flags was
+   inconclusive (refused 2/3 base, 1/3 compare, 3/3 quote-norm, 1/3 dedup, 1/3 V2, 3/3
+   conflict): model variance, not one flag. Needs a metric-match guard ("highest sales" is
+   not "biggest branch").
+2. **m3-028**: a general question that names something in the corpus is answered from the
+   files. A document-relevance gate would cover this and sl-025.
+3. The holdout (`eval/final_holdout/`) was NOT run: one run per model after freeze, aggregates
+   only. It is the only honest estimate for unseen questions.
+4. Vision OCR needs an OpenRouter key on the Pi (local fallback otherwise).
+
+## Cost of the final round
+
+Required runs $0.83; stopped first launch $0.13; diagnostics about $0.70; total $1.66
+(estimate was $0.7-1.0; the sl-025 loop runs cost about $0.025 each, not $0.01).
+
+## Tests
+
+Pipeline suite: 2,887 passed, 2 failed before this commit. Both were stale tests (a fake
+`_ask_docs` without the `on_say` argument; a test relying on an untracked `corpus/` dir) and
+are fixed here. The hard-mode tests need `PYTHONPATH=../src`.

@@ -171,10 +171,15 @@ def test_docs_dir_precedence_and_child_command(
 def test_relative_corpus_baby_onit_resolves_to_repo_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "corpus" / "baby-onit").mkdir(parents=True)  # corpus/ is not tracked in git
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(agent_tools, "REPO_ROOT", fake_repo)
+    monkeypatch.chdir(cwd)
     resolved = agent_tools.resolve_docs_dir("corpus/baby-onit")
-    assert resolved == agent_tools.REPO_ROOT / "corpus" / "baby-onit"
+    assert resolved == (fake_repo / "corpus" / "baby-onit").resolve()
 
 
 def test_agent_server_main_passes_docs_dir_flag(

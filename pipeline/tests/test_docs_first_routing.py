@@ -626,7 +626,9 @@ async def test_docs_miss_fallthrough_is_logged() -> None:
     await fx.build()
     try:
 
-        async def _fake_ask_docs(question: str, session: str, now: Any = None) -> DocResult:
+        async def _fake_ask_docs(
+            question: str, session: str, now: Any = None, on_say: Any = None
+        ) -> DocResult:
             return res
 
         fx.server._ask_docs = _fake_ask_docs
