@@ -629,6 +629,29 @@ def _find_header_index(rows: Sequence[Sequence[Any]]) -> int | None:
     return None
 
 
+def _numeric_header_over_data(
+    header_row: Sequence[Any], data_rows: Sequence[Sequence[Any]]
+) -> bool:
+    """True when the candidate header holds a number over numeric data (a key/value
+    row, not a header). A row of year numbers (two or more, all 1900..2100) stays a header."""
+    numeric = [
+        (c_idx, kind, val)
+        for c_idx, cell in enumerate(header_row)
+        for kind, val in [_classify_cell(cell)]
+        if kind in ("int", "real")
+    ]
+    if not numeric:
+        return False
+    years = [val for _, kind, val in numeric if kind == "int" and 1900 <= val <= 2100]
+    if len(years) == len(numeric) and len(years) >= 2:
+        return False
+    return any(
+        _classify_cell(row[c_idx] if c_idx < len(row) else None)[0] in ("int", "real")
+        for c_idx, _, _ in numeric
+        for row in data_rows
+    )
+
+
 def _build_card_text(
     table_name: str,
     rel_key: str,
@@ -680,6 +703,10 @@ def _grid_to_sheet_table(
 
     header_row = non_empty[header_idx]
     data_rows = non_empty[header_idx + 1 :]
+    headerless = _numeric_header_over_data(header_row, data_rows)
+    if headerless:
+        header_row = []
+        data_rows = non_empty[header_idx:]
     if len(data_rows) < MIN_TABLE_DATA_ROWS:
         return None
 
@@ -696,7 +723,9 @@ def _grid_to_sheet_table(
     raw_headers = [
         _format_cell_text(header_row[c]) if c < len(header_row) else "" for c in active_cols
     ]
-    if not any(h.strip() for h in raw_headers):
+    if headerless and len(active_cols) == 2:
+        raw_headers = ["label", "value"]
+    if not headerless and not any(h.strip() for h in raw_headers):
         return None
 
     col_names = sanitise_column_names(raw_headers)
