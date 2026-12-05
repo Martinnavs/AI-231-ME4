@@ -84,8 +84,10 @@ sync_code() {
   fi
 }
 
-# keep equal to DEFAULT_FLAGS in scripts/ask_docs.py (the freeze configuration)
-FREEZE_DOC_FLAGS="DOC_LANE=wholedoc DOC_MULTIFILE=1 DOC_LOOP=1 DOC_BRIDGE_HOP=1 DOC_SHEET_SQL=1 DOC_SHEET_DATES=1 DOC_AGG_ROUTE=1 DOC_LOOP_SQL_DEDUP=1 DOC_READER_RETRY=1 DOC_QUOTE_NORM=1 DOC_INTENT_COMPARE=1 DOC_CONFLICT=1"
+# DEFAULT_FLAGS of scripts/ask_docs.py (the freeze configuration) plus DOC_NARRATION=1: the wholedoc lane answers in
+# one long step with nothing to show the client, which drops a silent turn after 8 s (fillers.json giveup_s); the
+# narration line ("Checking <title>.") is the progress signal that moves that cap to 20 s
+FREEZE_DOC_FLAGS="DOC_NARRATION=1 DOC_LANE=wholedoc DOC_MULTIFILE=1 DOC_LOOP=1 DOC_BRIDGE_HOP=1 DOC_SHEET_SQL=1 DOC_SHEET_DATES=1 DOC_AGG_ROUTE=1 DOC_LOOP_SQL_DEDUP=1 DOC_READER_RETRY=1 DOC_QUOTE_NORM=1 DOC_INTENT_COMPARE=1 DOC_CONFLICT=1"
 
 sync_doc_flags() {
   case "$PI_DOC_FLAGS" in
