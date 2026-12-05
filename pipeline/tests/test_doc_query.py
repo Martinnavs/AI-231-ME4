@@ -145,3 +145,18 @@ def test_ensure_doc_files_loads_the_catalogue_once_before_a_read():
     assert asyncio.run(srv.ensure_doc_files()) == ["me4/a.docx", "me4/b.pdf"]
     asyncio.run(srv.ensure_doc_files())
     assert calls == ["docs_status"]  # asked once, then served from the cache
+
+
+def test_glm_cue_stays_out_of_the_context_and_an_immediate_followup_stays_in_glm():
+    c = dq.Carry()
+    first = dq.rewrite("Use GLM, fill out the cycle count sheet in seven eleven and give me the file.", c, CODES)
+    assert dq.has_glm_cue(first)
+    follow = dq.rewrite("Yes, could you store it in a file somewhere?", c, CODES)
+    assert follow.startswith("use GLM ") and "context: fill out the cycle count" in follow
+    assert not dq.has_glm_cue(follow.split("(context:")[1])  # no cue inside the quoted context
+    # a standalone question ends it
+    alone = dq.rewrite("Who is the chancellor of UAI?", c, CODES)
+    assert not dq.has_glm_cue(alone) and not c.glm
+    # a plain follow-up of a plain turn is not GLM
+    dq.rewrite("How many deans are there?", c, CODES)
+    assert not dq.has_glm_cue(dq.rewrite("And their names?", c, CODES))

@@ -187,6 +187,7 @@ class Carry:
     base: str = ""
     last: str = ""
     at: float = 0.0
+    glm: bool = False  # the last document turn asked for GLM; an immediate follow-up stays in it
 
     def get(self, now: float | None = None) -> str:
         if not self.base or ((now or time.monotonic()) - self.at) > CONTEXT_TTL_S:
@@ -194,12 +195,27 @@ class Carry:
         parts = [self.base] + ([self.last] if self.last and self.last != self.base else [])
         return " | ".join(parts)[:CONTEXT_MAX_CHARS]
 
-    def put(self, core: str, *, followup: bool, now: float | None = None) -> None:
+    def put(self, core: str, *, followup: bool, glm: bool = False, now: float | None = None) -> None:
+        self.glm = glm
+        core = _tidy(_GLM_CUE.sub("", core)) or core
         if followup and self.base:
             self.last = core
         else:
             self.base, self.last = core, ""
         self.at = now or time.monotonic()
+
+
+# the spoken "use GLM" cue (hard_mode.py owns the real detector; this copy only keeps it out of the
+# carried context, where it would turn the next plain follow-up into a GLM turn by accident)
+_GLM_CUE = re.compile(
+    r"(?:\b(?:use|using|with|via|ask|try)\s+glm(?:[\s-]+(?:v?5(?:\.3)?|flash|mode))*\b"
+    r"|\bglm(?:[\s-]+(?:v?5(?:\.3)?|flash))*\s+mode\b)[,;:\s]*",
+    re.I,
+)
+
+
+def has_glm_cue(text: str) -> bool:
+    return _GLM_CUE.search(text or "") is not None
 
 
 def _quiet(text: str) -> str:
@@ -231,10 +247,14 @@ def rewrite(
     core = _tidy(expand_acronyms(strip_scope(normal), acronyms))
     query = add_synonyms(core)
     followup = bool(prev) and is_followup(normal)
+    glm = has_glm_cue(core)
     if followup:
         query = f"{query} (context: {_quiet(prev)})"
+        if carry is not None and carry.glm and not glm:
+            query = f"use GLM {query}"  # the task goes on in the mode it started in
+            glm = True
     if carry is not None:
-        carry.put(core, followup=followup)
+        carry.put(core, followup=followup, glm=glm)
     return query
 
 
