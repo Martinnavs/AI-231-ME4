@@ -90,7 +90,7 @@ JUDGE_BACKEND=openrouter python3 scripts/qwen_rubric_judge.py <scratch>/j_out.js
 | hrd-011 | 3/3 · 3/3 | 1/3 · 1/3 |
 | hrd-013 | 2/6 · 6/6 | 4/6 · 6/6 |
 | hrd-014 | 0/7 · 0/7 | 0/7 · 0/7 |
-| **total** | **21/52 · 25/52** | **15/52 · 17/52** |
+| **total** | **21/54 · 25/54** | **15/54 · 17/54** |
 
 `me4zip_sealed_hard` (6 rows): GLM spoken 2/52, sections 15/52; DeepSeek spoken 2/52, sections 11/52.
 Spend: GLM **$0.43** (44 + 7 calls); DeepSeek ≈ $0.67 (two ledgers, see the sf run notes).
