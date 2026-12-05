@@ -71,3 +71,23 @@ Per stratum (Gemini): lookup 6/6, aggregate 6/7, doc 3/4, diagram 3/4, vague 3/4
 decoy 5/6, comparison 1/5 (2 wrong, 2 abstain). Comparison across the two stores is the
 weak spot. The one error row had no error detail and was NOT re-run (one run per model).
 The gate's own "wrong" on the open rows is a lexical score; use the judge numbers.
+
+## Post-holdout fixes (branch `fix/store-compare`, all flags default OFF)
+
+Diagnosed from the holdout comparison failures (no tuning on the holdout rows; checked on 8 fresh
+two-store questions in `eval/me4zip_compare/`, golds computed from the dashboard sheets).
+
+| Change | What it fixes | Evidence |
+|---|---|---|
+| Ingest: a key/value sheet keeps its first row as data (no flag) | the first KPI value (e.g. product count) was only a column name | verified on the real corpus; 3+1 unit tests |
+| `DOC_SQL_EVIDENCE` | correct two-value SQL answers rejected because the quotes were not in the result's row format; also SQL float noise (`4102995.3700000001`) now shown rounded | most-expensive-item-per-store question: abstained -> verified correct; fresh set cmp-001 abstain -> right; 10 unit tests |
+| `DOC_TWO_ENTITY` | question naming two entities must get a value for each | no measurable effect on the fresh set; left OFF |
+| `DOC_LOOP_TRACE_REJECTED` | records the rejected answer and the verifier veto on an `unverified_answer` stop | diagnostic only |
+
+Regression with `DOC_SQL_EVIDENCE=1` (Gemini): sealed 22 right / 2 abstain / 1 wrong (before 21 / 3 / 1;
+the decoy sl-025 is now refused, nothing that was right broke); ME3 39/41 as before (one row flipped
+each way, a single-pass variance: m3-041 abstains 3/3 with and without the flag). Golden was NOT re-run.
+
+Still open: cmp-002 (`quote_file_not_loaded`) and cmp-007 (`no_new_segment`) still abstain; the V2
+"compare" step answers any "which store has more X" with a canned two-store blurb that the lexical
+scorer passes (cmp-003, cmp-006) - a real bug, not fixed. Enable `DOC_SQL_EVIDENCE=1` on the Pi to use the fix.
