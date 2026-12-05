@@ -4,6 +4,19 @@ A spoken and text document assistant built on top of the ME3 laptop-CPU + Raspbe
 
 Status: **frozen 2026-12-05** (project closed). Read first: [`docs/FINAL-NUMBERS-2026-12-05.md`](docs/FINAL-NUMBERS-2026-12-05.md) (final results, shipped flags, open issues), [`docs/FREEZE.md`](docs/FREEZE.md), [`docs/FREEZE-DRAFT-2026-12-05.md`](docs/FREEZE-DRAFT-2026-12-05.md) (what ships, flag table, checklist), [`docs/TOMBSTONES.md`](docs/TOMBSTONES.md) (closed decisions — read before proposing changes), [`docs/QUICKSTART.md`](docs/QUICKSTART.md) (fresh clone to demo and your own zip), [`docs/CI-GATE.md`](docs/CI-GATE.md) (regression gate), [`docs/INGEST.md`](docs/INGEST.md) (standalone ingest and `DbIndex`), [`docs/EVAL-PROTOCOL-2026-12-04.md`](docs/EVAL-PROTOCOL-2026-12-04.md) (eval rules and final holdout), [`docs/HANDOFF-AGENT-PROMPT-2026-12-04-PM.md`](docs/HANDOFF-AGENT-PROMPT-2026-12-04-PM.md) (latest handoff), and [`docs/CLEANUP-PLAN-2026-12-05.md`](docs/CLEANUP-PLAN-2026-12-05.md) (freeze cleanup inventory). Full document list: [`docs/INDEX.md`](docs/INDEX.md).
 
+## Headline numbers (Gemini, production path, frozen code `5ab2ecd`)
+
+| Metric | Final holdout (36 rows, one run) | Sealed real-zip set (21 answerable + 4 decoys) |
+|---|---|---|
+| Answered correctly | **75%** (27/36) | **86%** (18/21) |
+| Answered wrongly (the number to watch) | **17%** (6/36) | **0%** (0/21) |
+| Abstained | 6% (2/36), plus 1 error | 14% (3/21) |
+| Decoys correctly refused | 5/6 | 3/4 |
+| Latency p50 / p95 | 3.1 s / 11.4 s | 3.9 s / 8.1 s |
+| Cost per question | about $0.009 | about $0.010 |
+
+Weakest area: questions that compare the two stores (1/5 on the holdout). The holdout is a one-shot unseen set; the sealed set was used during development, so read it as the optimistic number. Details and caveats: [`docs/FINAL-NUMBERS-2026-12-05.md`](docs/FINAL-NUMBERS-2026-12-05.md).
+
 ## How a question flows
 
 ```
