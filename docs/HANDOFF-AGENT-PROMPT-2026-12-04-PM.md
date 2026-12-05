@@ -95,3 +95,90 @@ TWO FINDINGS the next agent must not re-derive:
 1. DIAGRAM PRECISION: the FLOWCHART PDF's vector edges are largely FALSE — nodes 0/23/24 (AI 101, GE 101, GE 103) each fan out to 21 courses (a shared bus collapsed into 21 edges; ~63 of 82 edges). Page 1 is an unparseable grid. The org chart (a real tree) is correct at 21 edges. The CURRICULUM is a TABLE (correctly emits no edges) and its TEXT already states the prerequisites (`AI 301 ... AI 203`). => fix flowchart bus handling and/or ROUTE prerequisite questions to the curriculum text; do NOT render these as images (vision/400): both are born-digital with a text layer and VLM edge-F1 is low.
 2. DOC+WEB real end-to-end is gated by the verbatim-quote guard (xlsx quotes are not byte-verbatim -> `multifile_guard` vetoes) and by loop/web non-composition (`doc_loop.cascade` has no `web` param). See the 407b ticket Execution Log.
 
+## 11. Continuation session (2026-12-05): integration landed, insight root cause, GLM numbers
+
+`v2/main` now carries the whole soft-freeze integration plus the fixes below (all flags
+default OFF; flag-off behaviour unchanged):
+- merge `exp/sf0` -> `v2/main`: h420 (RECAP/recon/zero-evidence), h450 (ingest insight
+  cards), h431 (trusted sources), h432 (vision OCR fallback), h436 (conflicts), p440
+  (packaging), + the sf0 insight-registration fix + sf1's `DOC_RECAP_RELAX`.
+- `feat(openrouter)`: `CI_GATE_OR_PROVIDER` pins the upstream OpenRouter provider for the
+  doc request and the web seam (`allow_fallbacks: false`) — `bench_baselines.make_openrouter_doc_request`
+  and `ci_gate.make_openrouter_web` take a `provider` argument.
+
+### 11.1 Insight cards — root cause FOUND and FIXED
+The computed `insights/corpus-insights.md` artifact had `chunk_data` + `file_cards` + FTS
+rows but **no `files` row**, so every reader path resolving quote attribution from `files`
+(`resolve_file_name`, `_file_known`, multifile routing) treated a quote from it as an
+unknown file -> veto -> `unverified_answer` -> abstain. The step-0 reply was already
+excellent (it named the San Juan Corner conflict with both sources + the operational
+figures, quoting the insights file). `DOC_TRUST_INSIGHTS` (sf0) was a band-aid that never
+fixed the missing row — and it is counterproductive once the row exists (it forces
+all-abstain). Fix: `apply_ingest_insights` INSERTs a first-class `files` row
+(`status ok`, `kind md`, `n_chunks`); regression test in `tests/test_insights_450.py`.
+Plain-reader (V2 off), sealed hard, OpenRouter Qwen judge (spoken / +sections):
+`sh-003` 0/8·0/8 -> 0/8·1/8, `sh-005` 0/9·0/9 -> 2/9·4/9 (total 0/37 -> 2/37 spoken,
+0/37 -> 5/37 with sections). Under V2 it changes nothing (V2's analysis path already
+answers those rows and bypasses the reader's file check).
+
+### 11.2 doc+web — works, and composes on a real row
+`tests/test_docweb_408.py` 12 passed — must run in the **pipeline venv** (else all skip).
+Real corpus + capped OpenRouter web seam: the web half fires with provenance separation
+("Your files do not cover that. On the web, ..."). With the registered-insight corpus,
+`sh-004` shows the first true local+web composition: "From your files, as per the Corpus
+insights (computed) note: ... On the web, ...". Caveat: `DOC_DOCWEB` still **misroutes**
+pure-local questions to the web (`hrd-012`, `sh-006`) -> keep it OFF by default, ON only
+for explicit web rows.
+
+### 11.3 Flag status (all default OFF)
+- `DOC_HARD_RECAP` (+ hard mode): **actively regresses** — it rejects correct answers. In
+  the trace the loop issues the CORRECT sql and it executes, but the contract comes back
+  `status="open", calls=[], rejected_answers=2, stop_reason="step_budget"`, and the harness
+  speaks the partial `"Here is what your files show: row_count: N. I could not confirm: C1
+  ..."` — the *shape* of the result, never its *value*. Two coupled defects: (A)
+  confirmation requires the MODEL to cite evidence call numbers (it didn't -> `calls: []`),
+  so code-confirmation can never fire; (B) the partial renders `row_count: N`, not the
+  values. `hrd-011` 3/3->1/3, `hrd-009` 2/4->1/4, `hrd-014` 3/7->0/7, `hrd-006/012` right->wrong.
+- `DOC_RECAP_RELAX` (sf1): inert — sealed hard effectively unchanged, and under V2 the
+  RECAP is bypassed (rows take the analysis path).
+- `DOC_TRUST_INSIGHTS` (sf0): superseded + counterproductive; leave OFF.
+- Ship: `DOC_ANALYZE_V2` + `DOC_CONFLICT` + the simpler config, + the insight-registration fix.
+
+### 11.4 GLM 5.3 flash (OpenRouter, provider pinned to Cohere) — the whole hard set
+Same protocol as the DeepSeek `sf-a`/`sf-b` (every effective flag + `CI_GATE_HARD_MODE=1` +
+the web seam), registered-insight corpus. Spend **$0.43** total (44 + 7 calls).
+
+`me4zip_hard` (spoken / +sections), GLM vs DeepSeek on the 10 comparable rows:
+| row | GLM | DeepSeek |
+|---|---|---|
+| hrd-001 | 0/6 · 0/6 | 0/6 · 0/6 |
+| hrd-002 | 3/6 · 3/6 | 4/6 · 4/6 |
+| hrd-003 | 5/6 · 5/6 | 0/6 · 0/6 |
+| hrd-004 | 0/6 · 0/6 | 0/6 · 0/6 |
+| hrd-005 | 3/6 · 3/6 | 4/6 · 4/6 |
+| hrd-009 | 3/4 · 2/4 | 1/4 · 1/4 |
+| hrd-010 | 2/4 · 3/4 | 1/4 · 1/4 |
+| hrd-011 | 3/3 · 3/3 | 1/3 · 1/3 |
+| hrd-013 | 2/6 · 6/6 | 4/6 · 6/6 |
+| hrd-014 | 0/7 · 0/7 | 0/7 · 0/7 |
+| **total** | **21/52 · 25/52** | **15/52 · 17/52** |
+
+`me4zip_sealed_hard` (6 rows): GLM spoken 2/52, sections **15/52**; DeepSeek spoken 2/52,
+sections 11/52. Per row — `sh-001` 1/11·5/11 (DS 1/11·0/11), `sh-003` 0/8·2/8 (DS 0/8·3/8),
+`sh-005` 1/9·8/9 (same), `sh-002/004/006` 0 (same). Verdicts: GLM got **`hrd-006` right** (a
+row the RECAP kills for DeepSeek) and answered `hrd-009/010/011` (`verified`).
+
+**Conclusion: GLM 5.3 flash (Cohere) beats DeepSeek v4.1 flash on both sets** (+6 spoken /
++8 sections on `me4zip_hard`; +4 sections on the sealed hard set) at negligible spend. Ship
+on GLM.
+
+### 11.5 Next steps
+1. Freeze the simple config on GLM (`DOC_ANALYZE_V2` + `DOC_CONFLICT` + sheet/quote/multifile
+   flags; hard mode / hard-recap / docweb OFF); write `FREEZE.md` with these numbers.
+2. Run `eval/final_holdout` ONCE on GLM (aggregates only, uncontaminated) to certify.
+3. Highest-value fix remaining: the RECAP confirmation rule (Defect A/B above) — see the
+   external brief `docs/research/HARD-QUESTIONS-AND-RECAP-EXTERNAL-2026-12-05.md` (self-
+   contained, repo-independent) for the full diagnosis and the bounded questions posed to an
+   outside agent. Full flag/status detail in
+   `docs/research/INSIGHT-REGISTRATION-AND-FLAGS-2026-12-05.md`.
+
