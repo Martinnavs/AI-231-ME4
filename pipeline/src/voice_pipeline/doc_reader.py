@@ -945,9 +945,7 @@ def _answer_numbers_in_quotes(
     if not ans_nums:
         return True
     quote_nums = {
-        _norm_number_token(m.group(0))
-        for q in quote_texts
-        for m in _NUMBER_RE.finditer(q or "")
+        _norm_number_token(m.group(0)) for q in quote_texts for m in _NUMBER_RE.finditer(q or "")
     }
     quote_nums.update(extra)
     return all(n in quote_nums for n in ans_nums)
@@ -2024,6 +2022,7 @@ async def read_documents(
     doc_analyze: bool | None = None,
     doc_analyze_v2: bool | None = None,
     doc_conflict: bool | None = None,
+    metric_details: bool = False,
 ) -> DocResult:
     """One turn's whole-file answer (ticket 280, DOC_LANE="wholedoc").
 
@@ -2084,6 +2083,7 @@ async def read_documents(
     sources = _sources_of(passages)
     v2_on = doc_analyze_v2_enabled() if doc_analyze_v2 is None else bool(doc_analyze_v2)
     v2_attempted = False
+    web_question = False
     resolved_db = (
         sheets_db
         or getattr(context, "_sheets_db", None)
@@ -2091,7 +2091,9 @@ async def read_documents(
         or None
     )
 
-    def _try_doc_analyze_v2() -> DocResult | None:
+    def _try_doc_analyze_v2(
+        evidence: Sequence[Mapping[str, Any]] | None = None,
+    ) -> DocResult | None:
         from voice_pipeline import doc_analyze_v2 as _doc_analyze_v2
 
         resolved_cards: Mapping[str, Mapping[str, Any]] | Sequence[Mapping[str, Any]] | None
@@ -2115,13 +2117,12 @@ async def read_documents(
             budget_s=budget_s,
             started=started,
             file_names=file_names,
-            passages=passages,
+            passages=passages if evidence is None else evidence,
         )
 
     if v2_on:
         from voice_pipeline import doc_analyze_v2 as _doc_analyze_v2
 
-        web_question = False
         if web is not None and doc_docweb_enabled():
             # a question that needs the web must reach the web half, not a local-only analysis
             from voice_pipeline import intent_parser as _intent_parser
@@ -2154,6 +2155,50 @@ async def read_documents(
         v2_res = _try_doc_analyze_v2()
         if v2_res is not None:
             return v2_res
+    if (
+        metric_details
+        and web_question
+        and normal_res.status == "accepted"
+        and normal_res.file
+        and normal_res.quote_found
+        and time.monotonic() - started < budget_s
+    ):
+        # Keep the GLM answer and its external comparison. The local V2
+        # renderer supplies separately verified details without a model call.
+        metrics = _try_doc_analyze_v2()
+        if metrics is None and re.search(
+            r"\b(?:org chart|hierarchy|leadership structure|management spans?)\b", question, re.I
+        ):
+            charts = [
+                name
+                for name in file_names
+                if re.search(
+                    r"\borg(?:ani[sz]ation(?:al)?)?\s+chart\b",
+                    Path(name).stem.replace("_", " ").replace("-", " "),
+                    re.I,
+                )
+            ]
+            remaining = budget_s - (time.monotonic() - started)
+            if len(charts) == 1 and charts[0] not in sources and remaining >= 2.0:
+                chart = charts[0]
+                title = Path(chart).stem.replace("_", " ").replace("-", " ")
+                try:
+                    primary = await asyncio.wait_for(context(title), timeout=min(2.0, remaining))
+                except Exception:
+                    primary = []
+                chart_evidence = [
+                    p for p in _strip_directive_paragraphs(primary) if p.get("source") == chart
+                ]
+                if chart_evidence:
+                    metrics = _try_doc_analyze_v2(chart_evidence)
+        if metrics is not None and metrics.analysis_verified and metrics.analysis_sections:
+            normal_res = replace(
+                normal_res,
+                sources=list(dict.fromkeys([*normal_res.sources, *metrics.sources])),
+                analysis_sections=list(
+                    dict.fromkeys([*normal_res.analysis_sections, *metrics.analysis_sections])
+                ),
+            )
     if resolved_db is not None and normal_res.status in ("accepted", "none"):
         from voice_pipeline import doc_conflict as _doc_conflict
 

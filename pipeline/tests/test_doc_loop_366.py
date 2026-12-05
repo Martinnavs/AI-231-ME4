@@ -393,6 +393,30 @@ def test_wall_clock_refuses_entry() -> None:
 
 
 # --- 5. the verified win (read the second file, answer with both quotes) ----------
+def test_handover_reads_the_directory_before_the_model() -> None:
+    directory = "operations/branch_directory.docx"
+    profile = "River Street is the largest North region branch, with 18 staff."
+    result, trace, request, tools = _run(
+        "I'm taking over the biggest North branch on Monday. What should I do in my first week?",
+        _step0_miss(),
+        file_names=[FILE_A, directory],
+        read={directory: [_passage(directory, profile)]},
+        replies=[
+            _answer(
+                "answer",
+                "River Street has 18 staff. Monday: meet the branch team.",
+                [{"file": directory, "quote": profile}],
+            )
+        ],
+    )
+    assert tools.read_calls == [(directory, "largest")]
+    assert trace["stop_reason"] == "verified"
+    assert result.file == directory
+    assert len(request.calls) == 1
+    assert "Start by identifying the site" in request.calls[0]["content"]
+    assert request.calls[0]["content"].index(profile) < request.calls[0]["content"].index(TEXT_A)
+
+
 def test_verified_win_reads_second_file() -> None:
     reply = _answer("answer", "12.5 degrees and 40.0 volts", _quotes_a_b())
     result, trace, request, tools = _run(

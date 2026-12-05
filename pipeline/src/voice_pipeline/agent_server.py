@@ -1093,6 +1093,8 @@ class AgentServer:
                 step0_extra: dict[str, Any] = {}
                 if progress_hook is not None:
                     step0_extra["progress"] = progress_hook
+                if use_hard and hard_mode.hard_mode_model().startswith("z-ai/glm-"):
+                    step0_extra["metric_details"] = True
                 res = await read_documents(
                     said,
                     context=_doc_ctx,

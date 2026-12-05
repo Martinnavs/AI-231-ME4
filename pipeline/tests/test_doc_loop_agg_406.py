@@ -99,6 +99,97 @@ def _build_many_sheets_db(sheets_db: Path, n_rows: int = 75, n_categories: int =
     return tname
 
 
+def _build_scoped_count_db(
+    sheets_db: Path, *, listed_only: bool = False, competing: bool = False
+) -> str:
+    """Small typed fixtures for labeled-cell and listed/observed count paths."""
+    file_name = "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+    conn = sqlite3.connect(str(sheets_db))
+    try:
+        if listed_only:
+            table = "t_store__daily_cycle_count"
+            conn.execute(f'CREATE TABLE "{table}" (sku TEXT, counted INTEGER)')
+            conn.executemany(
+                f'INSERT INTO "{table}" VALUES (?, ?)', [(f"SKU-{i:02d}", None) for i in range(40)]
+            )
+            columns = [
+                {
+                    "column": "sku",
+                    "original_header": "SKU",
+                    "sqltype": "TEXT",
+                    "sample_values": ["SKU-01"],
+                },
+                {
+                    "column": "counted",
+                    "original_header": "Counted",
+                    "sqltype": "INTEGER",
+                    "sample_values": [],
+                },
+            ]
+            sheet = "Cycle Count"
+            rows = 40
+        else:
+            table = "t_store__categories"
+            conn.execute(
+                f'CREATE TABLE "{table}" (category TEXT, sku_count INTEGER, total_units INTEGER)'
+            )
+            conn.execute(f'INSERT INTO "{table}" VALUES (?, ?, ?)', ("Beverages", 295, 1))
+            columns = [
+                {
+                    "column": "category",
+                    "original_header": "Category",
+                    "sqltype": "TEXT",
+                    "sample_values": ["Beverages"],
+                },
+                {
+                    "column": "sku_count",
+                    "original_header": "SKU Count",
+                    "sqltype": "INTEGER",
+                    "sample_values": [295],
+                },
+                {
+                    "column": "total_units",
+                    "original_header": "Total Units",
+                    "sqltype": "INTEGER",
+                    "sample_values": [1],
+                },
+            ]
+            sheet = "Categories"
+            rows = 1
+        card_json = json.dumps(
+            {
+                "table_name": table,
+                "file": file_name,
+                "sheet": sheet,
+                "row_count": rows,
+                "columns": columns,
+            }
+        )
+        conn.execute(
+            "CREATE TABLE sheet_cards (table_name TEXT PRIMARY KEY, rel_key TEXT NOT NULL, "
+            "sheet_name TEXT NOT NULL, row_count INTEGER NOT NULL, "
+            "card_json TEXT NOT NULL, card_text TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO sheet_cards VALUES (?, ?, ?, ?, ?, ?)",
+            (table, file_name, sheet, rows, card_json, f"Table: {table}"),
+        )
+        if competing:
+            other = "me4/Mighty_Mart_Inventory.xlsx"
+            other_table = "t_mighty_mart__categories"
+            conn.execute(f'CREATE TABLE "{other_table}" AS SELECT * FROM "{table}"')
+            conn.execute(f'UPDATE "{other_table}" SET sku_count = 999')
+            other_card = {**json.loads(card_json), "table_name": other_table, "file": other}
+            conn.execute(
+                "INSERT INTO sheet_cards VALUES (?, ?, ?, ?, ?, ?)",
+                (other_table, other, sheet, rows, json.dumps(other_card), f"Table: {other_table}"),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return table
+
+
 class _ScriptedModel:
     def __init__(self, replies: list[dict[str, Any]]) -> None:
         self._replies = list(replies)
@@ -181,6 +272,125 @@ def test_sheet_aggregate_cue_unit() -> None:
     assert not cue("")
     # flag defaults to OFF
     assert intent_parser.doc_agg_route_enabled() is False
+
+
+@pytest.mark.parametrize("derived_selection", [False, True])
+def test_scoped_sheet_count_uses_labeled_cell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, derived_selection: bool
+) -> None:
+    monkeypatch.setenv("DOC_AGG_ROUTE", "1")
+    monkeypatch.setenv(dl.DOC_SHEET_SQL_ENV, "1")
+    sdb = tmp_path / "corpus.db.sheets.db"
+    table = _build_scoped_count_db(sdb, competing=True)
+    source = "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+    other = "me4/Mighty_Mart_Inventory.xlsx"
+    question = "How many SKUs does the 7-Eleven Categories sheet show for Beverages?"
+    derived = "insights/corpus-insights.md"
+    step0 = DocResult(
+        "accepted",
+        answer="1 SKU",
+        file=derived if derived_selection else source,
+        sources=[derived] if derived_selection else [source, other],
+        calls=2,
+        quote_found=True,
+    )
+    model = _ScriptedModel([])
+    (result, trace), _, _ = _cascade(
+        question, step0, model, sdb, tname=table, file_names=[source, other, derived]
+    )
+    assert result.answer == "Beverages: 295 SKUs."
+    assert result.calls == 2
+    assert result.sources == [source]
+    assert result.quotes == ["| Beverages | 295 |"]
+    assert trace["stop_reason"] == "verified"
+    assert trace["sql_calls"] == 1 and "sku_count" in trace["sql_queries"][0]
+    assert model.calls == []
+
+
+def test_scoped_sheet_count_distinguishes_listed_and_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DOC_AGG_ROUTE", "1")
+    monkeypatch.setenv(dl.DOC_SHEET_SQL_ENV, "1")
+    sdb = tmp_path / "corpus.db.sheets.db"
+    table = _build_scoped_count_db(sdb, listed_only=True)
+    source = "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+    question = (
+        "How many items are on the 7-Eleven daily cycle count, and how many have been counted?"
+    )
+    step0 = DocResult("accepted", answer="40 items", sources=[source], calls=3, quote_found=True)
+    model = _ScriptedModel([])
+    (result, trace), _, _ = _cascade(question, step0, model, sdb, tname=table, file_names=[source])
+    assert result.answer == "40 items are listed and 0 have been counted."
+    assert result.calls == 3
+    assert trace["sql_calls"] == 1 and trace["stop_reason"] == "verified"
+    assert model.calls == []
+
+    with sqlite3.connect(sdb) as conn:
+        conn.executemany(
+            f'UPDATE "{table}" SET counted = ? WHERE sku = ?',
+            [(0, "SKU-01"), (" ", "SKU-02")],
+        )
+    (result, _), _, _ = _cascade(question, step0, model, sdb, tname=table, file_names=[source])
+    assert result.answer == "40 items are listed and 1 have been counted."
+    assert model.calls == []
+
+    filtered_question = question.replace("cycle count,", "cycle count for last week,")
+    (result, _), _, _ = _cascade(
+        filtered_question, step0, _ScriptedModel([]), sdb, tname=table, file_names=[source]
+    )
+    assert result is step0
+
+    with sqlite3.connect(sdb) as conn:
+        conn.execute(f'UPDATE "{table}" SET counted = ? WHERE sku = ?', ("unknown", "SKU-02"))
+    (result, _), _, _ = _cascade(
+        question, step0, _ScriptedModel([]), sdb, tname=table, file_names=[source]
+    )
+    assert result is step0
+
+
+@pytest.mark.parametrize(
+    "edge",
+    ["no_scope", "wrong_file", "filtered_count", "multiple_labels", "duplicate", "null", "timeout"],
+)
+def test_scoped_sheet_count_falls_back_on_ambiguous_or_invalid_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edge: str
+) -> None:
+    monkeypatch.setenv("DOC_AGG_ROUTE", "1")
+    monkeypatch.setenv(dl.DOC_SHEET_SQL_ENV, "1")
+    sdb = tmp_path / "corpus.db.sheets.db"
+    table = _build_scoped_count_db(sdb, competing=True)
+    source = "me4/7-11_Store_Inventory_v2_no_circular_refs.xlsx"
+    other = "me4/Mighty_Mart_Inventory.xlsx"
+    step0 = DocResult("accepted", answer="answer", sources=[source], calls=1, quote_found=True)
+    question = {
+        "no_scope": "How many SKUs are there?",
+        "wrong_file": "How many SKUs does the Mighty Mart Categories sheet show for Beverages?",
+        "filtered_count": "How many SKUs are discontinued in the 7-Eleven Categories sheet?",
+        "multiple_labels": (
+            "How many SKUs does the 7-Eleven Categories sheet show for Beverages and Bakery?"
+        ),
+    }.get(edge, "How many SKUs does the 7-Eleven Categories sheet show for Beverages?")
+    if edge in {"duplicate", "null"}:
+        with sqlite3.connect(sdb) as conn:
+            if edge == "duplicate":
+                conn.execute(f'INSERT INTO "{table}" VALUES (?, ?, ?)', ("Beverages", 10, 1))
+            else:
+                conn.execute(f'UPDATE "{table}" SET sku_count = NULL')
+    if edge == "timeout":
+        module = dl._import_sheet_sql()
+        assert module is not None
+
+        def timed_out(*_args: Any, **_kwargs: Any) -> Any:
+            raise TimeoutError
+
+        monkeypatch.setattr(module, "run_readonly_sql", timed_out)
+    model = _ScriptedModel([])
+    (result, trace), _, _ = _cascade(
+        question, step0, model, sdb, tname=table, file_names=[source, other]
+    )
+    assert result is step0
+    assert trace["sql_calls"] == 0
 
 
 def test_agg_route_flag_off_falls_back_exactly(

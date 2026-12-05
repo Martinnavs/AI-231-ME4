@@ -6249,6 +6249,17 @@ def _build_headline_from_facts(
         if cmp_headline:
             return cmp_headline
 
+    # A conflict route often has already computed several useful operational
+    # findings, while the general selector favors broad file coverage. Put the
+    # highest impact operational facts first when a real conflict is also
+    # present; verification still runs over the ordinary rendered sections.
+    if route_class == "conflict":
+        impact = _build_impact_headline(
+            ranked, budget_words, question=question, display_labels=display_labels
+        )
+        if impact is not None:
+            return impact
+
     selected = _pick_headline_pairs(ranked, question=question, display_labels=display_labels)
     lead_res, lead_fact = selected[0]
     lead_label = _fact_label(lead_res, lead_fact, display_labels=display_labels, question=question)
@@ -6336,6 +6347,89 @@ def _build_headline_from_facts(
             if all(lbl in headline for lbl in required_labels):
                 return headline
     return _assemble(selected, None)
+
+
+def _build_impact_headline(
+    ranked: Sequence[tuple[PrimitiveResult, Fact]],
+    budget_words: int,
+    *,
+    question: str,
+    display_labels: Mapping[int, str] | None,
+) -> str | None:
+    """Pack high impact operational evidence and a named conflict into speech."""
+    operational = [
+        pair
+        for pair in ranked
+        if pair[1].kind.startswith(("expiry_", "anomaly_", "urgent_dates", "open_orders"))
+    ]
+    conflicts = [pair for pair in ranked if pair[1].kind == "conflict_scan"]
+    if not operational or not conflicts:
+        return None
+    operational.sort(key=lambda pair: _conflict_priority(pair[1]), reverse=True)
+    chosen = [operational[0]]
+
+    def aspect(kind: str) -> str:
+        return "expiry" if kind.startswith("expiry_") else kind
+
+    first_kind = aspect(operational[0][1].kind)
+    second = next((p for p in operational[1:] if aspect(p[1].kind) != first_kind), None)
+    if second is not None:
+        chosen.append(second)
+    chosen.append(max(conflicts, key=lambda pair: _conflict_priority(pair[1])))
+
+    res, fact = chosen[0]
+    clause = _impact_compact_clause(fact)
+    if fact.kind == "anomaly_reorder_order_gap":
+        # The producer's first sentence is a complete summary; its example
+        # list can consume the whole speech budget without adding scope.
+        clause = clause.split("; only ", 1)[0]
+    label = _fact_label(res, fact, display_labels=display_labels, question=question)
+    prefix = "From your files: "
+    # Mention priority explicitly where positive expiry/order-gap evidence is
+    # the lead finding, while leaving its supported values and entity together.
+    if (
+        fact.kind in ("expiry_zero_contrast", "expiry_window_stock", "anomaly_reorder_order_gap")
+        and _conflict_priority(fact) >= 4
+    ):
+        clause = f"Priority: {clause}"
+    clauses = [clause]
+    for res, fact in chosen[1:]:
+        part = _impact_compact_clause(fact)
+        part_label = _fact_label(res, fact, display_labels=display_labels, question=question)
+        if part_label != label and not part.startswith(part_label) and fact.kind != "conflict_scan":
+            part = f"in {part_label}, {part}"
+        candidate = prefix + "; ".join([*clauses, part]) + "."
+        if len(candidate.split()) <= budget_words:
+            clauses.append(part)
+    result = prefix + "; ".join(clauses) + "."
+    return result if len(result.split()) <= budget_words else None
+
+
+def _impact_compact_clause(fact: Fact) -> str:
+    """Keep the decision-bearing value pairs while dropping producer detail."""
+    text = _graph_headline_clause(fact.kind, fact.text.strip().rstrip("."))
+    if fact.kind == "expiry_zero_contrast":
+        m = re.match(r"(.+?) has 0 past-due items vs (.+?) with (\d+[\d,]*) past-due lines", text)
+        if m:
+            return f"{m.group(2)} has {m.group(3)} past-due lines"
+    if fact.kind == "anomaly_reorder_order_gap":
+        m = re.match(
+            r"Of (\d+[\d,]*) items at or below (.+?), (\d+[\d,]*) have no open order", text
+        )
+        if m:
+            return f"{m.group(3)} of {m.group(1)} items at or below {m.group(2)} have no open order"
+    if fact.kind == "conflict_scan":
+        if len(fact.entities) >= 6:
+            entity, attribute, file_a, file_b, value_a, value_b = fact.entities[:6]
+            return f"{entity} {attribute}: {file_a} says {value_a}, {file_b} says {value_b}"
+        match = re.search(
+            r"Cross-file conflict on (.+?) for (.+?): (.+?) says (.+?), (.+?) says (.+)$",
+            text,
+        )
+        if match:
+            attribute, entity, file_a, value_a, file_b, value_b = match.groups()
+            return f"{entity} {attribute}: {file_a} says {value_a}, {file_b} says {value_b}"
+    return text
 
 
 def render(

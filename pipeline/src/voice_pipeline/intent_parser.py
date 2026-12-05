@@ -598,6 +598,94 @@ def _docweb_cue(question: str, file_names: Sequence[str] = ()) -> bool:
     return _compare_against_external(q, file_names)
 
 
+_EXPLICIT_FILE_SCOPE_RE = re.compile(
+    r"\b(?:using|from|based on)\s+(?:the\s+)?(?:files?\s+on\s+hand|provided files?)\b"
+    r"|\busing\s+what\s+we\s+have\s+on\s+file\b"
+    r"|\baccording\s+to\s+(?:its|their|the|our|my)\s+[\w -]+\s+sheet\b"
+    r"|\bwithin\s+(?:the\s+)?[\w -]+\s+sheet\b"
+    r"|\b(?:in|on|within)\s+(?:the\s+)?[\w -]+\s+sheet\b",
+    re.IGNORECASE,
+)
+_FIT_CUE_RE = re.compile(
+    r"\b(?:fit|readiness|ready|prepared|qualif(?:y|ied)|eligible|aligned|thrive)\b", re.I
+)
+_PROGRAM_CODE_RE = re.compile(r"(?<![A-Za-z])([A-Z]{1,6})[\s_-]*(\d{2,4})(?!\d)")
+
+
+def _explicit_local_scope(question: str) -> bool:
+    """Recognize requests that explicitly constrain evidence to supplied files/sheets."""
+    return _EXPLICIT_FILE_SCOPE_RE.search(question or "") is not None
+
+
+def _external_program_fit(question: str, file_names: Sequence[str]) -> bool:
+    """Detect fit/readiness asks joining a file-backed program to an outside program."""
+    if _FIT_CUE_RE.search(question or "") is None:
+        return False
+    codes = [m.group(0) for m in _PROGRAM_CODE_RE.finditer(question or "")]
+
+    def norm_code(value: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", value.casefold())
+
+    local_codes = {
+        norm_code(m.group(0)) for name in file_names for m in _PROGRAM_CODE_RE.finditer(name)
+    }
+    matched_local = [code for code in codes if norm_code(code) in local_codes]
+    if matched_local:
+        for match in _PROGRAM_CODE_RE.finditer(question or ""):
+            if norm_code(match.group(0)) in local_codes:
+                continue
+            before = (question or "")[: match.start()]
+            institution = re.search(
+                r"\b(?:for|at|from|in)\s+([A-Z][A-Za-z&.-]*(?:\s+[A-Z][A-Za-z&.-]*){0,2})\s*$",
+                before,
+            )
+            if (
+                institution
+                and institution.group(1).casefold() not in " ".join(file_names).casefold()
+            ):
+                return True
+
+    # Some curricula are named by an initialism or title rather than a course
+    # number. Require a clear file-backed title overlap and a separately named
+    # external degree/program phrase plus institution.
+    local_tokens = {
+        t
+        for name in file_names
+        for t in re.findall(r"[a-z0-9]+", name.casefold())
+        if len(t) > 2 and t not in {"curriculum", "program", "programs", "degree", "file", "pdf"}
+    }
+    question_tokens = {
+        t for t in re.findall(r"[a-z0-9]+", (question or "").casefold()) if len(t) > 2
+    }
+    local_overlap = local_tokens & question_tokens
+    q_upper = set(re.findall(r"\b[A-Z]{3,}\b", question or ""))
+    local_acronyms: set[str] = set()
+    for name in file_names:
+        parts = re.split(r"[/_.\-\s]+", Path(name).stem)
+        stop = next(
+            (
+                i
+                for i, p in enumerate(parts)
+                if p.casefold() in {"curriculum", "program", "course", "degree"}
+            ),
+            len(parts),
+        )
+        title_parts = parts[:stop]
+        if len(title_parts) >= 2 and title_parts[0].isupper() and len(title_parts[0]) <= 3:
+            local_acronyms.add(title_parts[0] + "".join(p[0].upper() for p in title_parts[1:] if p))
+    local_named = len(local_overlap) >= 2 or bool(local_acronyms & q_upper)
+    outside_program = re.search(
+        r"\b(?P<institution>[A-Z][A-Za-z&.-]*(?:\s+[A-Z][A-Za-z&.-]*){0,3})['’]s\s+"
+        r"(?:MEng|MSc|MBA|PhD|BSc|BS|BA|MS)\s+[A-Z][\w-]+\s+(?:program|degree|curriculum)\b",
+        question or "",
+    )
+    return bool(
+        local_named
+        and outside_program is not None
+        and outside_program.group("institution").casefold() not in " ".join(file_names).casefold()
+    )
+
+
 # --- spreadsheet aggregate routing (ticket 406; DOC_AGG_ROUTE) -----------------
 #: env flag: deterministic routing of SPREADSHEET aggregates to the loop's
 #: ``sql`` tool (default OFF; flag off keeps routing byte-identical).
@@ -899,7 +987,17 @@ def parse_intent(
         # informational: the arm-A cue that fired (alone it no longer routes)
         reasons.append("arm-A cue present (not routing by itself)")
 
-    docweb_hit = doc_docweb_enabled() and _docweb_cue(q, file_names)
+    local_scope = _explicit_local_scope(q)
+    strong_external = bool(
+        _DOCWEB_EXT_CONCEPT_RE.search(q)
+        or _DOCWEB_MARKET_RE.search(q)
+        or _DOCWEB_ANALOG_RE.search(q)
+        or re.search(r"\b(?:retail\s+prices?|srp)\b", q, re.I)
+    )
+    freshness_only = _DOCWEB_TERM_RE.search(q) is not None and not strong_external
+    docweb_hit = (
+        doc_docweb_enabled() and _docweb_cue(q, file_names) and not (local_scope and freshness_only)
+    )
 
     def route(kind: str, reason: str, extra_entities: Sequence[str] = ()) -> dict[str, Any]:
         out["kind"] = kind
@@ -912,6 +1010,18 @@ def parse_intent(
             out["needs_web"] = True
             reasons.append("doc+web external/freshness cue (DOC_DOCWEB)")
         return out
+
+    # A fit/readiness comparison may name a local program (often in a corpus
+    # filename) and a separate outside program. Route it before generic
+    # two-name comparisons so it reaches the existing doc+web seam.
+    if doc_docweb_enabled() and _external_program_fit(q, file_names):
+        routed = route(
+            "doc_plus_web", "fit/readiness of a file-backed program against an outside program"
+        )
+        routed["needs_web"] = True
+        if "external program fit (DOC_DOCWEB)" not in reasons:
+            reasons.append("external program fit (DOC_DOCWEB)")
+        return routed
 
     # R0 the anaphoric hop (strongest: an explicit back-reference)
     if _multi_hop(q):
@@ -990,7 +1100,9 @@ def parse_intent(
         # actually called under DOC_DOCWEB it must carry a freshness word or a second
         # wh-clause, exactly like the kind labelling below
         needs_web = docweb_hit or (
-            compound_hit and (_FRESH_RE.search(q) is not None or len(list(_WH_RE.finditer(q))) >= 2)
+            compound_hit
+            and not _explicit_local_scope(q)
+            and (_FRESH_RE.search(q) is not None or len(list(_WH_RE.finditer(q))) >= 2)
         )
     else:
         needs_web = compound_hit or docweb_hit

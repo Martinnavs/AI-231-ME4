@@ -3163,6 +3163,10 @@ def _make_default_ask_fn(
                     "sheets_db": sheets_db_path,
                     "file_cards": cards,
                 }
+                if answerer == "openrouter" and os.environ.get("CI_GATE_OR_MODEL", "").startswith(
+                    "z-ai/glm-"
+                ):
+                    analyze_kwargs["metric_details"] = True
             if doc_conflict and sheets_db_path is not None:
                 analyze_kwargs = {
                     **analyze_kwargs,

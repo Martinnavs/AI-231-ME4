@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import time
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -345,6 +346,191 @@ def test_needs_web_doc_plus_web_cues_fire(
     monkeypatch.setenv("DOC_DOCWEB", "1")
     parsed = parse_intent(question, [FILE_INV, FILE_POLICY])
     assert parsed["needs_web"] is True, question
+
+
+def test_docweb_explicit_file_scope_stays_local(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOC_DOCWEB", "1")
+    for question in (
+        "What value is listed in the Inventory sheet, and what date window does the sheet cover?",
+        "What is the date window according to its Categories sheet, and what is the report date?",
+        "Using what we have on file, what is the latest order date and what is the prior date?",
+    ):
+        parsed = parse_intent(question, [FILE_INV])
+        assert parsed["needs_web"] is False, question
+
+
+def test_docweb_external_program_fit_reaches_web(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOC_DOCWEB", "1")
+    fit_question = (
+        "Will graduates of the BS Applied Intelligence curriculum thrive in UP Diliman's "
+        "MEng AI program?"
+    )
+    parsed = parse_intent(fit_question, ["programs/BS_Applied_Intelligence_Curriculum.pdf"])
+    assert parsed["kind"] == "doc_plus_web"
+    assert parsed["needs_web"] is True
+    question = fit_question
+    web = _fake_web("Stanford CS 229 covers machine learning foundations.")
+    reply = json.dumps(
+        {
+            "status": "web",
+            "answer": "AI 301 covers linear models.",
+            "file": FILE_POLICY,
+            "quote": "AI 301 covers linear models.",
+            "web_question": "What does UP Diliman's MEng AI program require?",
+        }
+    )
+    local_passage = {
+        "source": FILE_POLICY,
+        "id": f"{FILE_POLICY}#whole",
+        "section": "",
+        "page": None,
+        "file_date": "2026-12-04",
+        "text": POLICY_TEXT,
+        "score": 0.0,
+        "coverage": 0.0,
+        "part": "whole",
+    }
+    result = asyncio.run(
+        read_documents(
+            question,
+            context=_ctx([local_passage]),
+            request=_scripted_request([reply]),
+            web=web,
+            file_names=["programs/BS_Applied_Intelligence_Curriculum.pdf", FILE_POLICY],
+            now=NOW,
+            budget_s=15.0,
+        )
+    )
+    assert result.status == "accepted"
+    assert web.calls == ["What does UP Diliman's MEng AI program require?"]
+
+
+def test_docweb_program_fit_requires_an_outside_institution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DOC_DOCWEB", "1")
+    files = ["programs/AI_301_curriculum.pdf", "references/Stanford_CS_229.pdf"]
+    for question in (
+        "Is AI 301 ready for AI 302?",
+        "Is AI 301 ready for Stanford CS 229?",
+    ):
+        assert parse_intent(question, files)["needs_web"] is False
+
+
+def test_docweb_external_failure_keeps_local_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOC_DOCWEB", "1")
+    from voice_pipeline.doc_reader import attach_web_half
+
+    local = DocResult(
+        "accepted",
+        answer="AI 301 covers linear models.",
+        spoken="AI 301 covers linear models.",
+        file=FILE_POLICY,
+        quotes=["AI 301 covers linear models."],
+        sources=[FILE_POLICY],
+        quote_found=True,
+        quote_files=[FILE_POLICY],
+    )
+    failed = _fake_web(RuntimeError("offline"))
+    result = asyncio.run(
+        attach_web_half(
+            local, web=failed, web_q="Stanford CS 229", budget_s=15.0, started=time.monotonic()
+        )
+    )
+    assert result.status == "accepted"
+    assert result.answer == local.answer
+    assert result.sources == [FILE_POLICY]
+    assert result.web_text is None
+    assert "AI 301 covers linear models." in (result.spoken or "")
+    assert len(failed.calls) == 1
+
+
+@pytest.mark.parametrize("enabled,verified", [(True, True), (True, False), (False, True)])
+def test_web_answer_adds_only_verified_metric_details(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, verified: bool
+) -> None:
+    from voice_pipeline import doc_analyze_v2
+
+    monkeypatch.setenv("DOC_DOCWEB", "1")
+    local = "Standard shipping takes 3 business days."
+    measure = "Typical shipping on file takes 3 days."
+    monkeypatch.setattr(
+        doc_analyze_v2,
+        "analyze",
+        lambda *_a, **_kw: DocResult(
+            "accepted",
+            analysis_verified=verified,
+            analysis_sections=[measure],
+            sources=[FILE_POLICY],
+        ),
+    )
+    web = _fake_web("The industry benchmark is four business days.")
+    request = _scripted_request(
+        [json.dumps({"status": "answer", "answer": local, "file": FILE_POLICY, "quote": local})]
+    )
+    result = asyncio.run(
+        read_documents(
+            "How does our shipping turnaround compare with industry benchmarks?",
+            context=_ctx([{"source": FILE_POLICY, "text": POLICY_TEXT}]),
+            request=request,
+            web=web,
+            file_names=[FILE_POLICY],
+            now=NOW,
+            doc_analyze_v2=True,
+            metric_details=enabled,
+        )
+    )
+    assert result.status == "accepted"
+    assert result.answer == local and "four business days" in (result.spoken or "")
+    assert result.analysis_sections == ([measure] if enabled and verified else [])
+    assert result.analysis_verified is False
+    assert len(request.calls) == len(web.calls) == 1
+
+
+def test_metric_details_recovers_the_primary_org_chart(monkeypatch: pytest.MonkeyPatch) -> None:
+    from voice_pipeline import doc_analyze_v2
+
+    monkeypatch.setenv("DOC_DOCWEB", "1")
+    chart = "people/Harbor_Org_Chart.pdf"
+    insight = "The leadership hierarchy has four layers."
+    queries: list[str] = []
+
+    async def context(query: str) -> list[dict[str, Any]]:
+        queries.append(query)
+        source = chart if query == "Harbor Org Chart" else FILE_POLICY
+        return [{"source": source, "text": insight}]
+
+    def analyze(_question: str, *, passages: Sequence[Mapping[str, Any]], **_kw: Any) -> Any:
+        if passages[0]["source"] != chart:
+            return None
+        return DocResult(
+            "accepted",
+            analysis_verified=True,
+            analysis_sections=["Harbor Org Chart: four hierarchy layers."],
+            sources=[chart],
+        )
+
+    monkeypatch.setattr(doc_analyze_v2, "analyze", analyze)
+    question = "How deep is our leadership structure compared with management span norms?"
+    request = _scripted_request(
+        [json.dumps({"status": "answer", "answer": insight, "file": FILE_POLICY, "quote": insight})]
+    )
+    result = asyncio.run(
+        read_documents(
+            question,
+            context=context,
+            request=request,
+            web=_fake_web("Typical spans depend on role complexity."),
+            file_names=[FILE_POLICY, chart],
+            now=NOW,
+            doc_analyze_v2=True,
+            metric_details=True,
+        )
+    )
+    assert queries == [question, "Harbor Org Chart"]
+    assert result.analysis_sections == ["Harbor Org Chart: four hierarchy layers."]
+    assert result.sources == [FILE_POLICY, chart]
+    assert len(request.calls) == 1
 
 
 def test_web_only_fallback_paths(monkeypatch: pytest.MonkeyPatch) -> None:

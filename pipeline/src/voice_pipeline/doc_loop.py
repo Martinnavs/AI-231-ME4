@@ -118,6 +118,8 @@ from voice_pipeline.doc_reader import (
     READER_MAX_OUTPUT_TOKENS_CALC,
     READER_SCHEMA_MULTIFILE,
     READER_THINKING_CALC,
+    TRUSTED_INSIGHTS_REL_KEY,
+    _build_accepted_local_result,
     _emit_progress,
     _now_stamp,
     attach_web_half,
@@ -130,6 +132,7 @@ from voice_pipeline.doc_reader import (
     doc_text_by_file,
     finalize_multifile_answer,
     format_citation_spoken,
+    multifile_guard,
     parse_tool_reply,
     resolve_file_name,
     safe_calc,
@@ -813,6 +816,194 @@ def _loop_content(
     )
 
 
+async def _answer_scoped_sheet_count(
+    question: str,
+    *,
+    sheets_db: Path | str,
+    sheet_cards: Sequence[Mapping[str, Any]],
+    selected_sources: Sequence[str],
+    remaining_s: float,
+) -> tuple[DocResult, str] | None:
+    """Use typed SQL results for a stored count or a listed-and-counted request."""
+    labeled = re.fullmatch(
+        r"how many (?P<metric>[a-z][a-z0-9-]*) (?:does|do) (?P<scope>.+?) sheet "
+        r"show for (?P<label>[^?]+?)\??",
+        question.strip(),
+        re.IGNORECASE,
+    )
+    listed = re.fullmatch(
+        r"how many items are on (?P<scope>.+?),\s*and how many have been counted\??",
+        question.strip(),
+        re.IGNORECASE,
+    )
+    request = labeled or listed
+    if request is None or remaining_s < LOOP_MIN_REMAINING_S:
+        return None
+    mod = _import_sheet_sql()
+    if mod is None:
+        return None
+
+    from voice_pipeline import doc_analyze_v2
+
+    scope_text = request["scope"]
+    if re.search(r"\b(?:and|or|versus|vs)\b", scope_text, re.IGNORECASE):
+        return None
+    scope = f" {doc_analyze_v2._norm_name(scope_text)} "
+    matches: list[tuple[int, Mapping[str, Any]]] = []
+    for card in sheet_cards:
+        sheet = doc_analyze_v2._norm_name(str(card.get("sheet_name") or card.get("sheet") or ""))
+        file = str(card.get("rel_key") or card.get("file") or "")
+        if not sheet or not file or f" {sheet} " not in scope:
+            continue
+        file_scope = scope.replace(f" {sheet} ", " ", 1)
+        if listed is not None and f" daily {sheet} " in scope:
+            file_scope = file_scope.removesuffix(" daily ") + " "
+        file_tokens = set(doc_analyze_v2._norm_name(Path(file).stem).split())
+        scope_tokens = set(file_scope.split()) - {"the", "file", "workbook", "spreadsheet"}
+        if not scope_tokens or scope_tokens - file_tokens:
+            continue
+        hits = doc_analyze_v2._name_match_tokens(Path(file).stem, file_scope)
+        if hits:
+            matches.append((len(hits), card))
+    if not matches:
+        return None
+    best = max(score for score, _ in matches)
+    winners = [card for score, card in matches if score == best]
+    if len(winners) != 1:
+        return None
+
+    card = winners[0]
+    source = str(card.get("rel_key") or card.get("file") or "")
+    table = str(card.get("table_name") or "")
+    if source not in selected_sources or not table:
+        return None
+    columns = [c for c in (card.get("columns") or ()) if isinstance(c, Mapping) and c.get("column")]
+
+    if labeled is not None:
+        raw_metric = labeled["metric"]
+        if re.fullmatch(r"[A-Z]+s", raw_metric):
+            raw_metric = raw_metric.removesuffix("s")
+        metric = doc_analyze_v2._norm_name(raw_metric)
+        count_cols = [
+            str(c["column"])
+            for c in columns
+            if set(doc_analyze_v2._norm_name(str(c.get("original_header") or c["column"])).split())
+            == {metric, "count"}
+        ]
+        label_matches = {
+            (str(c["column"]), raw)
+            for c in columns
+            for key in ("distinct_values", "sample_values")
+            for raw in (c.get(key) or ())
+            if isinstance(raw, str) and raw.casefold() == labeled["label"].casefold()
+        }
+        if len(count_cols) != 1 or len(label_matches) != 1:
+            return None
+        label_col, label = next(iter(label_matches))
+        label_lit = "'" + label.replace("'", "''") + "'"
+        query = (
+            f"SELECT {_quote_ident(label_col)}, {_quote_ident(count_cols[0])} "
+            f"FROM {_quote_ident(table)} WHERE {_quote_ident(label_col)} = {label_lit} LIMIT 2"
+        )
+    else:
+        observed = [
+            str(c["column"])
+            for c in columns
+            if "counted"
+            in doc_analyze_v2._norm_name(str(c.get("original_header") or c["column"])).split()
+        ]
+        if len(observed) != 1:
+            return None
+        col = _quote_ident(observed[0])
+        query = (
+            f"SELECT COUNT(*) AS listed, "
+            f"COUNT(CASE WHEN TYPEOF({col}) IN ('integer', 'real') THEN 1 END) AS observed, "
+            f"COUNT(NULLIF(TRIM({col}), '')) AS nonblank FROM {_quote_ident(table)}"
+        )
+
+    try:
+        result = await asyncio.to_thread(
+            mod.run_readonly_sql,
+            sheets_db,
+            query,
+            max_rows=2,
+            timeout_s=min(SQL_DEFAULT_TIMEOUT_S, remaining_s),
+        )
+    except (OSError, sqlite3.Error, ValueError):
+        return None
+    if result.truncated or result.row_count != 1 or len(result.rows) != 1:
+        return None
+
+    row = result.rows[0]
+    if labeled is not None:
+        found_label, value = row
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        if found_label != label or not isinstance(value, int) or value < 0:
+            return None
+        answer = f"{found_label}: {value} {labeled['metric']}."
+    else:
+        total, counted, nonblank = row
+        if (
+            any(not isinstance(v, int) or v < 0 for v in row)
+            or counted != nonblank
+            or counted > total
+            or total == 0
+        ):
+            return None
+        answer = f"{total} items are listed and {counted} have been counted."
+
+    formatted = str(mod.format_sql_result(result))
+    quote = formatted.splitlines()[-1]
+    veto, grounded_answer = multifile_guard(
+        question, answer, [(source, quote)], None, {source: formatted}, file_names=[source]
+    )
+    if veto is not None:
+        return None
+    doc_result = _build_accepted_local_result(
+        question=question,
+        answer=grounded_answer,
+        file_=source,
+        quote=quote,
+        pages=[],
+        calc_expr=None,
+        document=formatted,
+        file_names=[source],
+        card=None,
+        sources=[source],
+        calls=0,
+    )
+    return doc_result, result.sql
+
+
+def _handover_profile_request(question: str, file_names: Sequence[str]) -> tuple[str, str] | None:
+    """Find the directory and subject for a first-week handover plan."""
+    if not re.search(r"\b(?:first week|day by day|day-by-day)\b", question, re.I):
+        return None
+    subject = re.search(r"\b(?:taking over|take over)\s+([^.!?]+)", question, re.I)
+    if subject is None:
+        return None
+    directories = [
+        file
+        for file in file_names
+        if Path(file).suffix.lower() in {".docx", ".pdf", ".md", ".txt"}
+        and re.search(r"\b(?:directory|profiles?)\b", Path(file).stem.replace("_", " "), re.I)
+    ]
+    if len(directories) != 1:
+        return None
+    query = re.sub(
+        r"\s+on\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$",
+        "",
+        subject[1].strip(),
+        flags=re.I,
+    )
+    if re.match(r"(?:the\s+)?(?:biggest|largest)\b", query, re.I):
+        # Find the document's size claim without drowning it in generic location terms.
+        # The full scope stays in the question the model answers.
+        query = "largest"
+    return directories[0], query
+
+
 async def cascade(
     question: str,
     step0: DocResult,
@@ -913,7 +1104,9 @@ async def cascade(
     zero_on = zero_on or recap_on
     resolved_sql = sql
     resolved_cards: list[dict[str, Any]] = [dict(c) for c in (sheet_cards or ())]
-    db_candidate = sheets_db or getattr(search_files, "_sheets_db", None)
+    db_candidate = (
+        sheets_db or getattr(search_files, "_sheets_db", None) or getattr(sql, "_sheets_db", None)
+    )
     if sheet_sql_on and resolved_sql is None:
         if db_candidate is not None and Path(db_candidate).is_file():
             resolved_sql, loaded_cards = make_sql_tool(db_candidate)
@@ -941,13 +1134,10 @@ async def cascade(
         for c in resolved_cards
         if c.get("rel_key") or c.get("file")
     }
-    agg_forced = (
-        agg_route_on
-        and sheet_sql_on
-        and resolved_sql is not None
-        and sheet_aggregate_cue(question)
-        and any(str(src) in sheet_rel_keys for src in step0.sources)
+    can_route_aggregate = (
+        agg_route_on and sheet_sql_on and resolved_sql is not None and sheet_aggregate_cue(question)
     )
+    agg_forced = can_route_aggregate and any(str(src) in sheet_rel_keys for src in step0.sources)
 
     # ticket 407b (DOC_DOCWEB): a ``doc_plus_web`` ask enters the loop only when
     # the flag is on AND a local half is present.
@@ -959,7 +1149,46 @@ async def cascade(
         (step0.answer or "").strip() or step0.sources or step0.quotes or step0.file
     )
 
-    if not step0_missed(step0) and not agg_forced:
+    # A uniquely matching workbook/sheet is stronger than the derived note.
+    # Keep the selected-file guard when the reader found a primary source.
+    derived_selection = step0.file == TRUSTED_INSIGHTS_REL_KEY or (
+        bool(step0.sources) and all(src == TRUSTED_INSIGHTS_REL_KEY for src in step0.sources)
+    )
+    if (
+        can_route_aggregate
+        and (agg_forced or derived_selection)
+        and not recap_on
+        and not needs_web
+        and db_candidate is not None
+        and budget_s - elapsed_s >= LOOP_MIN_REMAINING_S
+    ):
+        shortcut_started = time.monotonic()
+        shortcut = await _answer_scoped_sheet_count(
+            question,
+            sheets_db=db_candidate,
+            sheet_cards=resolved_cards,
+            selected_sources=file_names if derived_selection else step0.sources,
+            remaining_s=budget_s - elapsed_s,
+        )
+        shortcut_elapsed = time.monotonic() - shortcut_started
+        elapsed_s += shortcut_elapsed
+        if shortcut is not None:
+            scoped_result, executed_sql = shortcut
+            scoped_result.calls = step0.calls
+            trace = _trace(
+                scoped_result,
+                entered=True,
+                loop_calls=0,
+                stop_reason="verified",
+                loop_s=shortcut_elapsed,
+            )
+            trace.update({"sql_calls": 1, "sql_queries": [executed_sql]})
+            return scoped_result, trace
+
+    handover = (
+        _handover_profile_request(question, file_names) if not needs_web and not recap_on else None
+    )
+    if not step0_missed(step0) and not agg_forced and not (handover and derived_selection):
         return step0, _trace(step0, entered=False, loop_calls=0, stop_reason=None, loop_s=0.0)
     if not (
         loop_eligible(
@@ -972,6 +1201,7 @@ async def cascade(
             export=export_active,
         )
         or agg_forced
+        or handover is not None
     ):
         return step0, _trace(
             step0, entered=False, loop_calls=0, stop_reason="not_eligible", loop_s=0.0
@@ -987,6 +1217,23 @@ async def cascade(
         seed = list(await context(question))
     except Exception:
         seed = []
+    if handover is not None and budget_s - elapsed_s >= LOOP_MIN_REMAINING_S:
+        profile_file, profile_query = handover
+        profile_started = time.monotonic()
+        try:
+            profile = await asyncio.wait_for(
+                read_segments(profile_file, profile_query), timeout=min(2.0, budget_s - elapsed_s)
+            )
+        except Exception:
+            profile = []
+        elapsed_s += time.monotonic() - profile_started
+        primary = [p for p in profile if p.get("source") == profile_file and p.get("text")]
+        if primary:
+            ids = {p["id"] for p in primary if p.get("id")}
+            seed = [
+                *primary,
+                *(p for p in seed if p.get("source") != profile_file or p.get("id") not in ids),
+            ]
     # ticket 386: the code-driven bridge hop BEFORE the free loop (flag
     # DOC_BRIDGE_HOP, default off; only a step-0 miss of kind multi_hop - or
     # DOC_LOOP_FORCE - enters). A verified bridge answer returns here; a
@@ -1387,6 +1634,12 @@ async def _run_loop(
         if agg_forced
         else ""
     )
+    if not recap_on and _handover_profile_request(question, list(files_text)):
+        agg_note += (
+            "Start by identifying the site from the directory evidence above. State any "
+            "ambiguity in the site match. Use the site's verified facts to build the day-by-day "
+            "plan. Use spreadsheet calculations only for a specific inventory follow-up.\n"
+        )
 
     transcript = _loop_content(
         question,
@@ -3256,6 +3509,8 @@ def make_sql_tool(
             max_rows=max_rows,
             timeout_s=timeout_s,
         )
+
+    sql._sheets_db = db_path  # type: ignore[attr-defined]
 
     return sql, cards
 

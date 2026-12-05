@@ -18,6 +18,123 @@ from voice_pipeline import doc_reader
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=ZoneInfo("Asia/Manila"))
 
+
+def _spoken_conflict_fixture() -> tuple[v2.PrimitiveResult, ...]:
+    facts = (
+        v2.Fact(
+            "expiry_zero_contrast",
+            "2 items are expired and 5 expire within 30 days",
+            numbers=(2, 5, 30),
+            entities=("items",),
+            magnitude=5,
+        ),
+        v2.Fact(
+            "anomaly_reorder_order_gap",
+            "3 items have reorder gaps",
+            numbers=(3,),
+            entities=("items",),
+            magnitude=3,
+        ),
+        v2.Fact(
+            "conflict_scan",
+            "Conflict for Acme: Vendor A lists 10 units while Vendor B lists 12 units",
+            numbers=(10, 12),
+            entities=("Acme", "Vendor A", "Vendor B"),
+            magnitude=1,
+        ),
+    )
+    return (
+        v2.PrimitiveResult("sheet_analyze", "inventory", "inventory.xlsx", "Stock", "", 20, facts),
+    )
+
+
+def test_conflict_spoken_prioritizes_operational_findings() -> None:
+    results = _spoken_conflict_fixture()
+    question = "What expiry risks, reorder gaps, and conflicts are present?"
+    rendered = v2.render(results, budget_words=45, question=question, route_class="conflict")
+    verified = v2.verify(rendered, results, question, route_class="conflict")
+    assert verified.accepted
+    assert "Priority:" in verified.headline
+    assert verified.headline.index("expired") < verified.headline.index("reorder gaps")
+    assert verified.headline.index("reorder gaps") < verified.headline.index("Acme")
+    assert "10 units" in verified.headline and "12 units" in verified.headline
+
+
+def test_conflict_spoken_preserves_sections_and_budget() -> None:
+    results = _spoken_conflict_fixture()
+    question = "What expiry risks, reorder gaps, and conflicts are present?"
+    rendered = v2.render(results, budget_words=45, question=question, route_class="conflict")
+    verified = v2.verify(rendered, results, question, route_class="conflict")
+    assert len(rendered.headline.split()) <= 45
+    assert verified.sections == rendered.sections
+    assert verified.accepted
+
+
+def test_conflict_spoken_compacts_producer_shaped_sh005_facts() -> None:
+    facts = (
+        v2.Fact(
+            "expiry_zero_contrast",
+            (
+                "Southpoint Market has 0 past-due items vs Northgate Store with 66 past-due lines "
+                "(2,981 units, PHP 106,617.58 at cost); within 30 days, Southpoint Market has "
+                "0 items vs Northgate Store with 4 lines"
+            ),
+            numbers=(0, 66, 2981, 106617.58, 30, 4),
+            entities=("Southpoint Market", "Northgate Store"),
+            magnitude=70,
+            source_label="Northgate Store vs Southpoint Market",
+            covered_files=("store.xlsx", "mart.xlsx"),
+        ),
+        v2.Fact(
+            "anomaly_reorder_order_gap",
+            (
+                "Of 28 items at or below Reorder Point, 27 have no open order; only 1 has an "
+                "open order: PO-123 for Widget A"
+            ),
+            numbers=(28, 27, 1),
+            entities=("Reorder Point", "Widget A", "PO-123"),
+            magnitude=27,
+            source_label="Northgate Store",
+        ),
+        v2.Fact(
+            "conflict_scan",
+            (
+                "Cross-file conflict on manager for Northgate Store (1 differing field; record "
+                "mismatch, lower operational impact than expired stock or ordering gaps): "
+                "Northgate Directory says Avery Cole, Northgate Store says Jordan Reed"
+            ),
+            numbers=(1,),
+            entities=(
+                "Northgate Store",
+                "manager",
+                "Northgate Directory",
+                "Northgate Store",
+                "Avery Cole",
+                "Jordan Reed",
+            ),
+            magnitude=1,
+            source_label="Northgate Directory vs Northgate Store",
+            covered_files=("directory.xlsx", "store.xlsx"),
+        ),
+    )
+    results = (
+        v2.PrimitiveResult("doc_packs", "inventory", "store.xlsx", "Inventory", "", 40, facts),
+    )
+    question = "What are the stock expiry and reorder issues, and who is the conflicting manager?"
+    rendered = v2.render(results, budget_words=45, question=question, route_class="conflict")
+    verified = v2.verify(rendered, results, question, route_class="conflict")
+    assert verified.accepted
+    assert len(verified.headline.split()) <= 45
+    for value in ("66", "27", "28", "Avery Cole", "Jordan Reed"):
+        assert value in verified.headline
+    assert (
+        verified.headline.index("66")
+        < verified.headline.index("27")
+        < verified.headline.index("Avery Cole")
+    )
+    assert verified.sections == rendered.sections
+
+
 TRADE_CURRICULUM_TEXT = """
 Trade School Electrical Technology
 Semester 1 (18 units)
