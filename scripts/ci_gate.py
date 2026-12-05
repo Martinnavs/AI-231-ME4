@@ -2432,6 +2432,7 @@ def make_openrouter_web(
     *,
     post: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     max_calls: int = 6,
+    provider: str | None = None,
 ) -> Callable[[str], Awaitable[str | None]]:
     """Gate-only web seam: one OpenRouter chat call in web-search mode (``<model>:online``).
 
@@ -2480,6 +2481,8 @@ def make_openrouter_web(
             "max_tokens": 3000,
             "reasoning": {"effort": "low"},
         }
+        if provider:
+            payload["provider"] = {"order": [provider], "allow_fallbacks": False}
         t0 = time.monotonic()
         try:
             data = await asyncio.to_thread(do_post, payload)
@@ -2778,6 +2781,7 @@ def _build_openrouter_request(
                 ledger,
                 os.environ.get("CI_GATE_OR_MODEL") or DEFAULT_OR_MODEL,
                 os.environ.get("CI_GATE_OR_EFFORT") or "low",
+                provider=os.environ.get("CI_GATE_OR_PROVIDER") or None,
             )
         inner = state["guard"]
         try:
@@ -3335,6 +3339,9 @@ def run_questions_stage(
             os.environ["CI_GATE_WEB_OR_MODEL"].strip(),
             today or "",
             max_calls=int(os.environ.get("CI_GATE_WEB_MAX_CALLS", "6")),
+            provider=os.environ.get("CI_GATE_WEB_OR_PROVIDER")
+            or os.environ.get("CI_GATE_OR_PROVIDER")
+            or None,
         )
     for r in tier_rows:
         if _is_web_row(r) and web is None:

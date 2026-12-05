@@ -759,7 +759,7 @@ def read_openrouter_key() -> str:
 
 
 async def make_openrouter_doc_request(
-    cap_usd: float, ledger: Any, model: str, effort: str
+    cap_usd: float, ledger: Any, model: str, effort: str, provider: str | None = None
 ) -> tuple[dict[str, Any], Any]:
     """The openrouter backend's document request: same guard/ledger contract as
     ``make_gemini_doc_request`` (refuse before a call that would pass the cap,
@@ -817,6 +817,10 @@ async def make_openrouter_doc_request(
             "reasoning": {"effort": effort},
             "response_format": {"type": "json_object"},
         }
+        if provider:
+            # Pin the upstream provider (OpenRouter provider routing). allow_fallbacks False
+            # keeps a run reproducible on one host instead of silently hopping providers.
+            payload["provider"] = {"order": [provider], "allow_fallbacks": False}
         data = await asyncio.to_thread(_post, payload)
         usage = data.get("usage") or {}
         p_tok = int(usage.get("prompt_tokens") or est_in)
