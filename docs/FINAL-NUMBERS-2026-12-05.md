@@ -57,8 +57,10 @@ are fixed here. The hard-mode tests need `PYTHONPATH=../src`.
 
 Code `5ab2ecd`, fresh `me4.zip` corpus, shipped flags. Split by difficulty (owner-approved):
 Gemini fh-001..036 (production path), GLM 5.3 flash in hard mode (Cohere pin) fh-037..040.
-The questions were read (not the gold answers) before the run to make the split, so this is
-an honest one-shot number but the set is no longer unseen for any future tuning.
+The questions (not the gold answers) were read once to route each row to a model. That is a
+routing decision, not tuning: the set stays a valid holdout provided no code, prompt, flag or
+threshold is changed in response to these rows. One caveat: which rows went to GLM was chosen
+by reading them, so the split slightly favours each model on its own rows.
 
 | Model | Rows | Result | Cost | Latency |
 |---|---|---|---|---|
