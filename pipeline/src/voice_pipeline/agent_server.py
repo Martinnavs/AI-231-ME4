@@ -354,6 +354,7 @@ class AgentServer:
         self._doc_scoped = False  # this turn follows an earlier document question (no web guess)
         self._doc_carry = doc_query.Carry()  # the subject of the last document question
         self._doc_codes: frozenset[str] | None = None  # course/part codes in the corpus, lazily
+        self._doc_acronyms: dict[str, str] = {}  # 'BSAI' -> 'BS Applied Intelligence', from the corpus
         self._cards_con: Any = None  # lazily opened sqlite connection, or None
         # ticket 290: the wholedoc lane's step narrator (per-session: its phrasing
         # counter rotates across turns; it resolves <title> from the file cards)
@@ -487,8 +488,10 @@ class AgentServer:
             self._doc_codes = (
                 doc_query.codes_from_db(self.docs_db) if self.docs_db is not None else frozenset()
             )
+            if self.docs_db is not None:
+                self._doc_acronyms = doc_query.acronyms_from_db(self.docs_db)
         self._doc_scoped = bool(self._doc_carry.get()) and doc_query.is_followup(said)
-        return doc_query.rewrite(said, self._doc_carry, self._doc_codes)
+        return doc_query.rewrite(said, self._doc_carry, self._doc_codes, self._doc_acronyms)
 
     def history(self, messages: list[dict[str, Any]]) -> list[tuple[str, str]]:
         """The last earlier (user, router lines) pair(s); a reply the router did not write

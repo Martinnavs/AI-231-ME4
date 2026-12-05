@@ -204,7 +204,12 @@ def _tidy(text: str) -> str:
     return re.sub(r"\s+([?.,!])", r"\1", re.sub(r"\s{2,}", " ", text)).strip()
 
 
-def rewrite(said: str, carry: Carry | None = None, codes: Collection[str] = ()) -> str:
+def rewrite(
+    said: str,
+    carry: Carry | None = None,
+    codes: Collection[str] = (),
+    acronyms: dict[str, str] | None = None,
+) -> str:
     """The question to send to the documents. ``carry`` is updated with this turn's subject."""
     if not enabled() or not said.strip():
         return said
@@ -214,7 +219,7 @@ def rewrite(said: str, carry: Carry | None = None, codes: Collection[str] = ()) 
         base, _, last = prev.partition(" | ")
         return f"{last} (context: {base})" if last else base
     normal = normalize_spoken(said, codes)
-    core = _tidy(strip_scope(normal))
+    core = _tidy(expand_acronyms(strip_scope(normal), acronyms or {}))
     query = add_synonyms(core)
     followup = bool(prev) and is_followup(normal)
     if followup:
@@ -222,6 +227,57 @@ def rewrite(said: str, carry: Carry | None = None, codes: Collection[str] = ()) 
     if carry is not None:
         carry.put(core, followup=followup)
     return query
+
+
+_PHRASE = re.compile(
+    r"\b((?:[A-Z]{2} )?[A-Z][a-z]+(?:(?: (?:of|and|for|in)) [A-Z][a-z]+| [A-Z][a-z]+){1,4})\b"
+)
+
+
+def acronyms_from_phrases(phrases: Collection[str]) -> dict[str, str]:
+    """'BSAI' -> 'BS Applied Intelligence', 'UAI' -> 'University of Applied Intelligence':
+    the initials of a capitalised phrase (a leading two-letter degree word counts whole).
+    ``phrases`` come most frequent first; the first phrase to claim an acronym keeps it."""
+    out: dict[str, str] = {}
+    for phrase in phrases:
+        words = phrase.split()
+        caps = [w for w in words if w[0].isupper()]
+        forms = {"".join(w[0] for w in caps)}
+        if len(words[0]) == 2 and words[0].isupper() and len(caps) > 1:
+            forms.add(words[0] + "".join(w[0] for w in caps[1:]))
+        for f in forms:
+            if 3 <= len(f) <= 6:
+                out.setdefault(f, phrase)
+    return out
+
+
+def acronyms_from_db(db_path: str | Path) -> dict[str, str]:
+    """Acronyms the corpus's own capitalised phrases make ('BSAI', 'UAI'), phrase seen 3+ times."""
+    from collections import Counter
+
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            seen: Counter[str] = Counter()
+            for (text,) in conn.execute("SELECT text FROM chunk_data"):
+                seen.update(_PHRASE.findall(text or ""))
+        finally:
+            conn.close()
+        return acronyms_from_phrases([p for p, n in seen.most_common() if n >= 3])
+    except Exception:
+        return {}
+
+
+def expand_acronyms(text: str, acronyms: dict[str, str]) -> str:
+    """'a BSAI student' -> 'a BSAI (BS Applied Intelligence) student': the files write the phrase."""
+    if not acronyms:
+        return text
+
+    def one(m: re.Match[str]) -> str:
+        phrase = acronyms.get(m.group(0).upper())
+        return f"{m.group(0)} ({phrase})" if phrase and phrase.lower() not in text.lower() else m.group(0)
+
+    return re.sub(r"\b[A-Za-z]{3,6}\b", one, text)
 
 
 def codes_from_db(db_path: str | Path) -> frozenset[str]:

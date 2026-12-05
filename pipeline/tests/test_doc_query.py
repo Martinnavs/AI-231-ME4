@@ -75,3 +75,12 @@ def test_off_switch(monkeypatch):
     assert dq.rewrite("How many Seven Eleven stores in the document?", c, CODES) == (
         "How many Seven Eleven stores in the document?"
     )
+
+
+def test_acronyms_come_from_the_corpus_phrases():
+    ac = dq.acronyms_from_phrases(["BS Applied Intelligence", "University of Applied Intelligence"])
+    assert ac["BSAI"] == "BS Applied Intelligence" and ac["UAI"] == "University of Applied Intelligence"
+    q = dq.rewrite("How many AI courses will a BSAI student take in the first year?", dq.Carry(), (), ac)
+    assert "BSAI (BS Applied Intelligence)" in q
+    # already written out: no duplicate
+    assert dq.expand_acronyms("a BSAI (BS Applied Intelligence) student", ac).count("(") == 1
