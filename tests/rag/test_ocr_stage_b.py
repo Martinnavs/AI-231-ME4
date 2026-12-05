@@ -116,12 +116,17 @@ def _make_fake_engine() -> type:
 
 
 @pytest.fixture(autouse=True)
-def _fake_ocr() -> None:
-    """Patch rapidocr import to use a fake engine."""
+def _fake_ocr(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Patch rapidocr import to use a fake engine.
+
+    Set via monkeypatch so the fake engine is torn down after each test: a
+    leaked ``_ENGINE`` makes later test files read text through a stale fake
+    (ticket 432's vision fallback consults the cached engine).
+    """
     from voice_agent.rag import ocr as ocr_mod
 
     fake_class = _make_fake_engine()
-    ocr_mod._ENGINE = fake_class()
+    monkeypatch.setattr(ocr_mod, "_ENGINE", fake_class())
 
 
 @pytest.fixture()

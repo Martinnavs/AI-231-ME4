@@ -365,7 +365,7 @@ def _run_ocr_phase(
     from voice_agent.rag import ocr as ocr_mod  # noqa: PLC0415
     from voice_agent.rag.images import ImageRef  # noqa: PLC0415
 
-    if pending_count and not ocr_mod.engine_available():
+    if pending_count and not ocr_mod.backend_with_fallback_available():
         conn.execute(
             "UPDATE images SET status = 'skipped', error = 'no ocr engine' WHERE status = 'pending'"
         )
@@ -376,6 +376,9 @@ def _run_ocr_phase(
 
     start = time.monotonic()
     session = ocr_mod.OcrSession()
+    # Ticket 432: vision->local fallback counters are per-run; zero them here
+    # so the end-of-phase log line reflects only this phase.
+    ocr_mod.reset_vision_fallback_counts()
     # Dedupe state: images committed read/unread by earlier runs (ticket 302:
     # a deadline-resume run must not re-OCR the twin of an image an earlier
     # run already stored) plus images resolved earlier in this phase.
@@ -533,6 +536,10 @@ def _run_ocr_phase(
         f"ocr: {session.read_count} read, {session.skipped_count} skipped,"
         f" {session.unread_count} unread"
     )
+    # Ticket 432: one line only when the vision backend fell back this phase.
+    fallback_line = ocr_mod.vision_fallback_line()
+    if fallback_line:
+        print(fallback_line)
     return session.read_count, session.skipped_count, session.unread_count
 
 
