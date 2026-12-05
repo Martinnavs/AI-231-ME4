@@ -317,6 +317,7 @@ async def openrouter_call(
     timeout_s: float = OR_TIMEOUT_S,
     client: httpx.AsyncClient | None = None,
     spend_tag: str | None = None,
+    provider: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """One OpenRouter chat-completions call with the given or failover model. Returns (reply text,
     usage dict). Raises OpenRouterError when the key is missing, the provider refuses, or
@@ -341,6 +342,9 @@ async def openrouter_call(
     }
     if effort is not None:
         payload["reasoning"] = {"effort": effort}
+    if provider:
+        # pin the upstream provider (no fallback): used by hard mode for a reproducible model
+        payload["provider"] = {"order": [provider], "allow_fallbacks": False}
     if json_reply:
         payload["response_format"] = _response_format(schema, model=target_model)
     http = client if client is not None else _shared_client()

@@ -1,8 +1,8 @@
-"""Hard-mode DeepSeek lane via OpenRouter (ticket 417).
+"""Hard-mode GLM lane via OpenRouter (ticket 417; cue renamed from "use DeepSeek" on 2026-12-05).
 
-A spoken cue in a document question ("use DeepSeek ...", "with deep seek", ...)
-switches that single document turn to OpenRouter DeepSeek with a long wall-clock
-budget and OpenRouter ``:online`` web search. Without the cue (or without an
+A spoken cue in a document question ("use GLM ...", "with GLM 5.3 flash", "GLM mode", ...)
+switches that single document turn to OpenRouter GLM (pinned to one upstream provider) with a
+long wall-clock budget and OpenRouter ``:online`` web search. Without the cue (or without an
 OpenRouter key), the document lane stays unchanged on Gemini.
 """
 
@@ -20,7 +20,8 @@ import httpx
 from voice_pipeline import provider_failover
 from voice_pipeline.ask_documents import REPLY_SCHEMA, JsonRequest
 
-DEFAULT_HARD_MODE_MODEL = "deepseek/deepseek-v4.1-flash"
+DEFAULT_HARD_MODE_MODEL = "z-ai/glm-5.3-flash"
+DEFAULT_HARD_MODE_PROVIDER = "Cohere"
 DEFAULT_HARD_MODE_BUDGET_S = 900.0
 HARD_MODE_UNBOUNDED_BUDGET_S = 3600.0
 DEFAULT_HARD_MODE_WEB_MAX_CALLS = 6
@@ -54,10 +55,18 @@ HARD_MODE_WEB_MAX_CALLS: int = _parse_web_max_calls(os.environ.get("HARD_MODE_WE
 
 
 def hard_mode_enabled() -> bool:
-    """Owner rule 2026-12-05: every DeepSeek turn runs with the RECAP notebook (tickets 420/433).
-    Until the RECAP is shipped, "use DeepSeek" stays OFF: ``DOC_HARD_MODE`` must be truthy
+    """Owner rule 2026-12-05: every GLM hard-mode turn runs with the RECAP notebook (420/433).
+    Until the RECAP is shipped, "use GLM" stays OFF: ``DOC_HARD_MODE`` must be truthy
     (``1/true/on/yes``) to switch it on; the spoken cue is still stripped from the question."""
     return os.environ.get("DOC_HARD_MODE", "").strip().lower() in {"1", "true", "on", "yes"}
+
+
+def hard_mode_provider() -> str | None:
+    """The OpenRouter upstream provider hard mode is pinned to (env ``HARD_MODE_PROVIDER``,
+    default Cohere; an empty value lets OpenRouter choose). A pinned provider never falls back."""
+    raw = os.environ.get("HARD_MODE_PROVIDER")
+    value = DEFAULT_HARD_MODE_PROVIDER if raw is None else raw.strip()
+    return value or None
 
 
 def hard_mode_model() -> str:
@@ -82,13 +91,13 @@ def hard_mode_web_max_calls() -> int:
     return max(0, HARD_MODE_WEB_MAX_CALLS)
 
 
-_DEEPSEEK = r"deep\s*[- ]?\s*seek"
-_SUFFIX = r"(?:\s+(?:v?4\.1|flash|mode))"
+_GLM = r"glm"
+_SUFFIX = r"(?:[\s-]+(?:v?5(?:\.3)?|flash|mode))"
 _VERB = r"(?:use|using|with|via|ask|try|switch\s+to|go\s+with)"
 _CUE_RE = re.compile(
-    rf"(?:\b{_VERB}\s+)?\bhard\s+mode\s+(?:with|using|via)\s+{_DEEPSEEK}{_SUFFIX}*\b"
-    rf"|\b{_VERB}\s+{_DEEPSEEK}{_SUFFIX}*\b"
-    rf"|\b{_DEEPSEEK}(?:\s+(?:v?4\.1|flash))*\s+mode\b",
+    rf"(?:\b{_VERB}\s+)?\bhard\s+mode\s+(?:with|using|via)\s+{_GLM}{_SUFFIX}*\b"
+    rf"|\b{_VERB}\s+{_GLM}{_SUFFIX}*\b"
+    rf"|\b{_GLM}(?:[\s-]+(?:v?5(?:\.3)?|flash))*\s+mode\b",
     re.IGNORECASE,
 )
 
@@ -158,7 +167,7 @@ def _strip_cue_match(text: str, start: int, end: int) -> str:
 
 
 def detect_hard_mode(said: str) -> tuple[str, bool]:
-    """Detect and strip a spoken DeepSeek hard-mode cue from ``said``.
+    """Detect and strip a spoken "use GLM" hard-mode cue from ``said``.
 
     Returns ``(cleaned_question, True)`` when a cue is present, or
     ``(said, False)`` unchanged byte-for-byte otherwise.
@@ -176,7 +185,7 @@ def make_hard_json_request(
     model: str | None = None,
     timeout_s: float | None = None,
 ) -> JsonRequest:
-    """Return the document lane's JSON request bound to OpenRouter DeepSeek."""
+    """Return the document lane's JSON request bound to OpenRouter GLM (provider pinned)."""
     target_model = model or hard_mode_model()
     call_timeout = timeout_s if timeout_s is not None else hard_mode_budget_s()
 
@@ -198,6 +207,7 @@ def make_hard_json_request(
             json_reply=True,
             timeout_s=call_timeout,
             client=client,
+            provider=hard_mode_provider(),
             spend_tag=HARD_MODE_SPEND_TAG,
         )
         try:
@@ -261,6 +271,9 @@ def make_hard_web(
             "reasoning": {"effort": "low"},
             "usage": {"include": True},
         }
+        pinned = hard_mode_provider()
+        if pinned:
+            payload["provider"] = {"order": [pinned], "allow_fallbacks": False}
         http = client if client is not None else provider_failover._shared_client()
         try:
             response = await http.post(

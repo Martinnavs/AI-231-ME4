@@ -961,7 +961,7 @@ class AgentServer:
             budget_s = hard_mode.hard_mode_budget_s()
             if on_say is not None:
                 with contextlib.suppress(Exception):
-                    await on_say("Thinking this through with DeepSeek.")
+                    await on_say("Thinking this through with GLM.")
         else:
             assert self.doc_json_request is not None
             doc_request = self.doc_json_request  # narrowed for the closures below
@@ -1114,7 +1114,7 @@ class AgentServer:
                     cascade_extra: dict[str, Any] = {"web": doc_web} if use_hard else {}
                     if _loop_export is not None:
                         cascade_extra["export"] = _loop_export
-                    # ticket 420: the hard-mode RECAP on a "use DeepSeek" turn only
+                    # ticket 420: the hard-mode RECAP on a "use GLM" turn only
                     if use_hard and doc_loop.doc_hard_recap_enabled():
                         cascade_extra["hard_recap"] = True
                     res, _loop_trace = await doc_loop.cascade(

@@ -1,4 +1,4 @@
-"""Offline tests for ticket 417: DeepSeek hard-mode via OpenRouter."""
+"""Offline tests for ticket 417: GLM hard-mode via OpenRouter ("use GLM")."""
 
 from __future__ import annotations
 
@@ -73,24 +73,24 @@ def _or_client(
 @pytest.mark.parametrize(
     ("utterance", "expected_question"),
     [
-        ("Use DeepSeek, what is the Q4 revenue?", "what is the Q4 revenue?"),
-        ("Using deep seek, what is the Q4 revenue?", "what is the Q4 revenue?"),
-        ("With deep-seek 4.1, what are the liabilities?", "what are the liabilities?"),
-        ("Switch to DeepSeek flash, summarize the contract.", "summarize the contract."),
-        ("Go with DeepSeek v4.1 and compare the budgets.", "compare the budgets."),
-        ("Try DeepSeek mode on the lease agreement.", "on the lease agreement."),
-        ("Ask DeepSeek what the interest rate is.", "what the interest rate is."),
-        ("Via deep seek, what was the profit?", "what was the profit?"),
-        ("Please use DeepSeek, what is the cap?", "what is the cap?"),
-        ("Using DeepSeek please, what is the per diem?", "what is the per diem?"),
-        ("DeepSeek mode, what is the deadline?", "what is the deadline?"),
-        ("Hard mode with deepseek: what is the delta?", "what is the delta?"),
-        ("What is the Q4 revenue, using DeepSeek?", "What is the Q4 revenue?"),
-        ("What is the Q4 revenue using DeepSeek please?", "What is the Q4 revenue?"),
-        ("What is the Q4 revenue? Use DeepSeek.", "What is the Q4 revenue?"),
-        ("What is the Q4 revenue and use DeepSeek?", "What is the Q4 revenue?"),
-        ("What, using DeepSeek, is the Q4 revenue?", "What is the Q4 revenue?"),
-        ("Compare Q3, with DeepSeek flash, and Q4 totals.", "Compare Q3 and Q4 totals."),
+        ("Use GLM, what is the Q4 revenue?", "what is the Q4 revenue?"),
+        ("Using GLM, what is the Q4 revenue?", "what is the Q4 revenue?"),
+        ("With GLM 5.3, what are the liabilities?", "what are the liabilities?"),
+        ("Switch to GLM flash, summarize the contract.", "summarize the contract."),
+        ("Go with GLM 5.3 and compare the budgets.", "compare the budgets."),
+        ("Try GLM mode on the lease agreement.", "on the lease agreement."),
+        ("Ask GLM what the interest rate is.", "what the interest rate is."),
+        ("Via GLM, what was the profit?", "what was the profit?"),
+        ("Please use GLM, what is the cap?", "what is the cap?"),
+        ("Using GLM please, what is the per diem?", "what is the per diem?"),
+        ("GLM mode, what is the deadline?", "what is the deadline?"),
+        ("Hard mode with GLM: what is the delta?", "what is the delta?"),
+        ("What is the Q4 revenue, using GLM?", "What is the Q4 revenue?"),
+        ("What is the Q4 revenue using GLM please?", "What is the Q4 revenue?"),
+        ("What is the Q4 revenue? Use GLM.", "What is the Q4 revenue?"),
+        ("What is the Q4 revenue and use GLM?", "What is the Q4 revenue?"),
+        ("What, using GLM, is the Q4 revenue?", "What is the Q4 revenue?"),
+        ("Compare Q3, with GLM flash, and Q4 totals.", "Compare Q3 and Q4 totals."),
     ],
 )
 def test_detect_hard_mode_cues(utterance: str, expected_question: str) -> None:
@@ -102,13 +102,13 @@ def test_detect_hard_mode_cues(utterance: str, expected_question: str) -> None:
 @pytest.mark.parametrize(
     "utterance",
     [
-        "what is DeepSeek",
-        "what is DeepSeek?",
-        "who made deepseek",
-        "Tell me about DeepSeek v4.1.",
-        "How does deep-seek compare to Gemini?",
-        "Does the report mention deep seek?",
-        "When was DeepSeek flash released?",
+        "what is GLM",
+        "what is GLM?",
+        "who made GLM",
+        "Tell me about GLM 5.3.",
+        "How does GLM compare to Gemini?",
+        "Does the report mention GLM?",
+        "When was GLM flash released?",
         "What is the per diem in New York?",
         "Compare Q3 and Q4 revenue in my budget file.",
         "",
@@ -146,7 +146,7 @@ async def test_openrouter_call_model_selection_and_spend_tag(
         await pf.openrouter_call(
             "SYS",
             "USR",
-            model="deepseek/deepseek-v4.1-flash",
+            model="z-ai/glm-5.3-flash",
             spend_tag="hard-mode",
             client=client,
         )
@@ -154,7 +154,7 @@ async def test_openrouter_call_model_selection_and_spend_tag(
     finally:
         await client.aclose()
 
-    assert seen[0]["model"] == "deepseek/deepseek-v4.1-flash"
+    assert seen[0]["model"] == "z-ai/glm-5.3-flash"
     assert seen[1]["model"] == pf.OPENROUTER_MODEL
 
     rows = ledger.read_text(encoding="utf-8").splitlines()
@@ -163,7 +163,7 @@ async def test_openrouter_call_model_selection_and_spend_tag(
     assert (tag, backend, model, prompt, completion, est_usd) == (
         "hard-mode",
         "openrouter",
-        "deepseek/deepseek-v4.1-flash",
+        "z-ai/glm-5.3-flash",
         "50",
         "10",
         "0.000042",
@@ -186,11 +186,11 @@ async def test_openrouter_call_never_leaks_key(
     c_tx = _or_client(fail_transport)
     try:
         with pytest.raises(pf.OpenRouterError) as err_500:
-            await pf.openrouter_call("SYS", "USR", key=secret, model="deepseek/x", client=c_500)
+            await pf.openrouter_call("SYS", "USR", key=secret, model="z-ai/x", client=c_500)
         assert secret not in str(err_500.value)
 
         with pytest.raises(pf.OpenRouterError) as err_tx:
-            await pf.openrouter_call("SYS", "USR", key=secret, model="deepseek/x", client=c_tx)
+            await pf.openrouter_call("SYS", "USR", key=secret, model="z-ai/x", client=c_tx)
         assert secret not in str(err_tx.value)
     finally:
         await c_500.aclose()
@@ -359,9 +359,9 @@ async def test_ask_docs_hard_mode_wires_request_web_budget_and_cascade(
     async def on_say(text: str) -> None:
         spoken_progress.append(text)
 
-    res = await server._ask_docs("Use DeepSeek, what is the Q4 total?", "s1", NOW, on_say)
+    res = await server._ask_docs("Use GLM, what is the Q4 total?", "s1", NOW, on_say)
     assert res.status == "accepted"
-    assert spoken_progress == ["Thinking this through with DeepSeek."]
+    assert spoken_progress == ["Thinking this through with GLM."]
 
     assert step0_seen["args"] == ("what is the Q4 total?",)
     assert step0_seen["kwargs"]["budget_s"] == hard_mode.HARD_MODE_BUDGET_S
@@ -467,7 +467,7 @@ async def test_ask_docs_cue_without_key_uses_default_path(
         said.append(text)
 
     caplog.set_level(logging.WARNING)
-    await server._ask_docs("Use DeepSeek, what is the per diem in New York?", "s1", NOW, on_say)
+    await server._ask_docs("Use GLM, what is the per diem in New York?", "s1", NOW, on_say)
 
     assert seen["args"] == ("what is the per diem in New York?",)
     assert seen["kwargs"]["request"] is default_request
@@ -495,3 +495,36 @@ def test_hard_mode_default_off_until_the_recap_ships(monkeypatch: pytest.MonkeyP
         assert hard_mode.hard_mode_enabled() is True
     monkeypatch.setenv("DOC_HARD_MODE", "0")
     assert hard_mode.hard_mode_enabled() is False
+
+
+def test_hard_mode_defaults_to_glm_pinned_to_cohere(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HARD_MODE_MODEL", raising=False)
+    monkeypatch.delenv("HARD_MODE_PROVIDER", raising=False)
+    assert hard_mode.DEFAULT_HARD_MODE_MODEL == "z-ai/glm-5.3-flash"
+    assert hard_mode.hard_mode_provider() == "Cohere"
+    monkeypatch.setenv("HARD_MODE_PROVIDER", "Fireworks")
+    assert hard_mode.hard_mode_provider() == "Fireworks"
+    monkeypatch.setenv("HARD_MODE_PROVIDER", "  ")
+    assert hard_mode.hard_mode_provider() is None  # an empty value lets OpenRouter choose
+
+
+@pytest.mark.asyncio
+async def test_openrouter_call_pins_the_upstream_provider_only_when_asked() -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "{}"}}], "usage": {"cost": 0.0}}
+        )
+
+    client = _or_client(handler)
+    try:
+        await pf.openrouter_call(
+            "S", "U", model="z-ai/glm-5.3-flash", provider="Cohere", client=client
+        )
+        await pf.openrouter_call("S", "U", client=client)
+    finally:
+        await client.aclose()
+    assert seen[0]["provider"] == {"order": ["Cohere"], "allow_fallbacks": False}
+    assert "provider" not in seen[1]

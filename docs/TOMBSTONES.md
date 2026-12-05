@@ -5,7 +5,7 @@ Rule: before you propose, build or "rediscover" something, grep this file. A tom
 | # | Closed (do not do) | Evidence / owner decision | Reopen only if |
 |---|---|---|---|
 | 1 | Force count/aggregate routing (`DOC_INTENT_COUNTS`) and the truncation guard (`DOC_TRUNC_GUARD`, ticket 403) | Paired Qwen run: sealed 9/21 vs 14/21 without it; flags stay OFF. `DOC_INTENT_COMPARE` replaced it | A fresh paired run on a NEW dev set shows a gain and 0 right->wrong |
-| 2 | LLM-planned tool calls on the 15 s normal path | Opus/neon measured duplicate SQL dumps and forged SQL; hard mode only ("use DeepSeek", tickets 417/420) | A paired run on the normal path that keeps latency and adds no wrong claims |
+| 2 | LLM-planned tool calls on the 15 s normal path | Opus/neon measured duplicate SQL dumps and forged SQL; hard mode only ("use GLM", tickets 417/420) | A paired run on the normal path that keeps latency and adds no wrong claims |
 | 3 | New "sealed" sets per stage; reading, tuning on or re-scoring the final holdout | Owner: "we are moving goalposts". `docs/EVAL-PROTOCOL-2026-12-04.md`: all existing sealed sets are BURNED (dev only); `eval/final_holdout/` is run ONCE per model after FREEZE, aggregates only, never opened | Never for the same set; a NEW holdout only if the owner asks |
 | 4 | Tuning to specific burned rows or to a +/-2 row delta | Eval protocol: below ~15 points on 21-31 rows it is noise; general fixes are judged by tests and ground truth | - |
 | 5 | Pushing to origin, moving tag `me4-rc-2026-11-27` / commit `1421c7c` | Owner: push only on the owner's word (origin `v2/main` is old; `v2-dev` holds a backup) | The owner says push |
@@ -25,3 +25,4 @@ Rule: before you propose, build or "rediscover" something, grep this file. A tom
 
 ## How to add a tombstone
 One row: what is closed, the measurement or owner quote with the file/date, and the exact evidence that would reopen it. Commit it with the change that closed the question.
+| 19 | The spoken hard-mode cue "use DeepSeek" | Owner 2026-12-05: hard mode now runs on GLM 5.3 flash (OpenRouter `z-ai/glm-5.3-flash`, upstream provider pinned to Cohere, `HARD_MODE_MODEL` / `HARD_MODE_PROVIDER` override it); the cue is "use GLM". GLM beat DeepSeek on both hard sets (handoff section 11.4) | A paired run on the hard sets showing another model beats GLM |

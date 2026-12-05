@@ -33,7 +33,7 @@ make freeze-check
 ## 5. Place API keys (by filename only; skip if staying fully local)
 Store each key as a single-line plain-text file with `chmod 600` under `~/.secrets/` (never commit or print them):
 - Gemini (production answering): `~/.secrets/google-ai-studio/api-key.txt`
-- OpenRouter (vision OCR, failover, DeepSeek hard mode): `~/.secrets/openrouter/api-key.txt`
+- OpenRouter (vision OCR, failover, GLM hard mode ("use GLM")): `~/.secrets/openrouter/api-key.txt`
 - Tavily (optional web search): `~/.secrets/tavily/api-key.txt`
 - Shared laptop/Pi session token (voice stack only): `~/.config/lan_speech_token`
 

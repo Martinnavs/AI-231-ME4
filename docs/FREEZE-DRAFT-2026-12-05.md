@@ -25,7 +25,7 @@ NOT measured on the merged HEAD: the golden full-tier paired gate (last run at 4
 | `DOC_DOCWEB` | OFF | gate has no production web; DeepSeek seam is gate-only; web golds unverified (Sonnet verification running) | wrong external claims unscored |
 | `DOC_INTENT_COUNTS`, `DOC_TRUNC_GUARD` | OFF (tombstone 1) | measured worse | - |
 | `DOC_SQL_AUTHOR` | OFF (tombstone 7) | no measured win | - |
-| "use DeepSeek" hard mode (417) behind `DOC_HARD_MODE` (default OFF) | OFF unless 420+433 (RECAP notebook, REQUIRED on every DeepSeek turn per owner 2026-12-05) pass their A/B and are merged; then ON (ticket 434) | 37+ unit tests; gate runs on DeepSeek | needs the OpenRouter key on the Pi; never run live |
+| "use GLM" hard mode (417) behind `DOC_HARD_MODE` (default OFF) | OFF unless 420+433 (RECAP notebook, REQUIRED on every DeepSeek turn per owner 2026-12-05) pass their A/B and are merged; then ON (ticket 434) | 37+ unit tests; gate runs on DeepSeek | needs the OpenRouter key on the Pi; never run live |
 | `DOC_OUTBOX` (418), `DOC_EXPORT` (419) | OFF | tests pass; h6 export verified in the gate | Pi must accept inbound connections from the laptop (owner to confirm); no live test |
 | `DOC_HARD_RECAP` (420) | not built yet | in implementation (Qwen) | A/B pending |
 | Capability registry (430) | after freeze | ticket written | - |
