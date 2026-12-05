@@ -11,7 +11,7 @@ help: ## List documented targets
 ROUTER_MODEL ?= router-350m-kd-web4-s0-unverified
 ROUTER_THREADS ?= 3
 GGUF_TOOLS ?= $(HOME)/work/gguf-tools
-ENTITIES ?= config/entities.json
+ENTITIES ?= $(if $(wildcard config/entities-docs.json),config/entities-docs.json,config/entities.json)
 KITTEN_VOICE ?= Jasper
 KITTEN_SITE ?= $(HOME)/work/tts-bakeoff/venv/lib/python3.12/site-packages
 SPEECH_ARGS ?=
@@ -85,6 +85,10 @@ chain-eval: ## (laptop, SPENDS about $0.01 per scenario) live chain evaluation; 
 test-chain: ## (laptop, free) the tests behind the addressee gate, the delegate doctor, the chain state, the scratchpad and the chain evaluation
 	.venv/bin/python -m pytest -q tests/doc_chat/test_addressee.py tests/mcp_servers tests/agent tests/test_chain_eval.py
 	cd pipeline && .venv/bin/python -m pytest -q tests/test_chain_state.py tests/test_chain_wiring.py tests/test_scratchpad.py
+
+entities: ## (laptop) speech names for your corpus: make entities DB=out/me4/corpus.db (adds course codes, titles, titled people to config/entities-docs.json; make up uses that file when it exists)
+	@test -n "$(DB)" || { echo "usage: make entities DB=out/<corpus>/corpus.db" >&2; exit 2; }
+	uv run python scripts/make_entities.py --db "$(DB)" --merge $(if $(wildcard config/entities-docs.json),config/entities-docs.json,config/entities.json) -o config/entities-docs.json
 
 pi-check: ## (run ON the Pi) config/pi.env, venv, token mode, audio device, the six clips
 	scripts/stack/pi_check.sh

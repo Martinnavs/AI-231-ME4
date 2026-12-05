@@ -46,3 +46,25 @@ def test_main_merges_a_corpus_with_a_names_file(me, tmp_path, monkeypatch) -> No
     assert me.main() == 0
     merged = json.loads(out.read_text())
     assert merged["EDSA"] == "term" and merged["Cornelius Suttree"] == "doc"
+
+
+def test_vocab_from_db_keeps_codes_titles_and_titled_people(tmp_path):
+    """Seen once or twice in a corpus, outranked by common words, and exactly what a recognizer
+    gets wrong: 'MT 211' heard as 'MP 211', 'Mei L. Castro' as 'May Castro' (2026-12-05)."""
+    import sqlite3
+
+    from doc_chat.vocab_from_db import vocab_from_db
+
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE chunk_data (text TEXT)")
+    con.execute(
+        "INSERT INTO chunk_data VALUES (?)",
+        ("MT 211 Multivariate Calculus 3 MT 112\nChair: Dr. Mei L. Castro, Ph.D. (NUS)\n",),
+    )
+    con.commit()
+    con.close()
+    v = vocab_from_db(db, limit=1)
+    assert v.get("MT 211") == "id" and v.get("MT 112") == "id"
+    assert v.get("Multivariate Calculus") == "term"
+    assert v.get("Mei L. Castro") == "name"

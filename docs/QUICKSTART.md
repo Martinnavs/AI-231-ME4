@@ -79,3 +79,10 @@ PI_REF=origin/main PI_CORPUS=out/me4 PI_CORPUS_RAW=<folder holding the raw files
 - After every sync it prints `verify: docs DB on the Pi: <path>`, or a `WARNING` when `AGENT_ARGS` has no `--docs-db` or the file is missing. Without `PI_CORPUS` the corpus on the Pi is left as it is.
 - Check by hand: `ssh <pi> 'ps -eo args | grep mcp_servers.docs'` shows the corpus path in use.
 - The laptop speech server loads names from `ENTITIES` (default `config/entities.json`); for your documents' names run `scripts/make_entities.py --db out/me4/corpus.db --merge config/entities.json -o config/entities-docs.json`, then `ENTITIES=config/entities-docs.json make up`.
+
+### What the agent does with a spoken question (2026-12-05 fixes)
+- **Question rewrite** (`pipeline/src/voice_pipeline/doc_query.py`, `DOC_QUERY_REWRITE=0` turns it off): before the documents see a question, spoken forms become the written ones ("Seven Eleven" -> "7-Eleven 7-11", "AI three zero five" -> "AI 305", "MT211" -> "MT 211", "MP 211" -> "MT 211" when only MT 211 exists in the corpus), "in the document" style filler is dropped (it used to outrank the files that actually matched), and store/branch are both searched.
+- **Follow-ups** ("How about the final semester?", "Which courses does it require?", "Are you sure?") carry the subject of the last two document questions for 10 minutes. A follow-up that the documents cannot answer says so; it no longer goes to the web (which answered about other schools).
+- **Count questions** ("How many ...") read several files, not only the top-ranked one (`DOC_COUNT_MULTIFILE=0` turns it off): a one-store inventory said "one 7-Eleven", the branch directory says 88.
+- **Speech names**: `make entities DB=out/me4/corpus.db` adds the corpus's course codes, course titles and titled people (Dr. ...) to `config/entities-docs.json`; `make up` uses that file when it exists (override with `ENTITIES=`). Restart the laptop stack after regenerating it.
+
