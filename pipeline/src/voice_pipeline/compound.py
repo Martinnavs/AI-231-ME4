@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 from collections.abc import Sequence
@@ -33,7 +34,9 @@ COMPOUND = True
 # the split call: the document lane's own cheap JSON model, no retrieval
 SPLIT_TIMEOUT_S = 2.0
 # the whole compound answer (split + document half + web lookup), from the miss on
-COMPOUND_BUDGET_S = 7.0
+# split + document half + web half share this; the wholedoc lane's document half alone can take 7-9 s,
+# which left the web half no time ("I couldn't check the web part", 2026-12-05). DOC_COMPOUND_BUDGET_S raises it
+COMPOUND_BUDGET_S = float(os.environ.get("DOC_COMPOUND_BUDGET_S", "7.0") or 7.0)
 
 # the web lookup's honest hedge (copied from evaluators.HEDGE, which copies the web
 # server's own line; the AST test pins them together). A lookup that ends this way has

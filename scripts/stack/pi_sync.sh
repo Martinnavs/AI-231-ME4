@@ -18,6 +18,7 @@
 #      $PI_CORPUS_DEST (default ~/me4-corpus) and points --docs-db/--docs-dir in the Pi's pi.env at them, before the restart
 #   PI_GLM=on (default) | off: with the freeze flags, also DOC_HARD_MODE (spoken "use GLM"), DOC_EXPORT and DOC_OUTBOX
 #      ("give me the file", served on the Pi's port 8765); off leaves them out
+#   PI_DOCWEB=on (default) | off: with the freeze flags, also DOC_DOCWEB and DOC_COMPOUND_BUDGET_S=15 (the web half of doc+web questions)
 #   PI_DOC_FLAGS=freeze (default) | off | keep: writes the shipped document-lane flags (DOC_LANE=wholedoc, DOC_MULTIFILE,
 #      DOC_LOOP, ...) into the Pi's pi.env on every sync (off removes them, keep leaves pi.env as it is). Without them the
 #      Pi runs the legacy lane (top-1 file, checks), which is NOT the configuration `make ask` and every reported number
@@ -34,6 +35,7 @@ PI_REF=${PI_REF:-HEAD}
 PI_RESTART=${PI_RESTART:-all}
 PI_DOC_FLAGS=${PI_DOC_FLAGS:-freeze}
 PI_GLM=${PI_GLM:-on}
+PI_DOCWEB=${PI_DOCWEB:-on}
 PI_SEARCH_MODE=${PI_SEARCH_MODE:-demo}
 DEPENDENCY_FILES=(pyproject.toml uv.lock pipeline/pyproject.toml pipeline/uv.lock)
 mapfile -t SSH_ARGS < <(ssh_opts)
@@ -94,6 +96,9 @@ FREEZE_DOC_FLAGS="DOC_NARRATION=1 DOC_LANE=wholedoc DOC_MULTIFILE=1 DOC_LOOP=1 D
 
 # "use GLM" hard mode (needs the OpenRouter key file on the Pi) and the file export ("give me the file") with its outbox page
 GLM_FLAGS="DOC_HARD_MODE=1 DOC_EXPORT=1 DOC_OUTBOX=1"
+# the web half of "what the document says, and what is out there" questions: wider detection (DOC_DOCWEB) and a
+# compound budget the wholedoc document half does not eat (default 7 s shared by split, document half and web half)
+WEB_FLAGS="DOC_DOCWEB=1 DOC_COMPOUND_BUDGET_S=15"
 
 sync_doc_flags() {
   case "$PI_DOC_FLAGS" in
@@ -105,6 +110,7 @@ sync_doc_flags() {
   if [ "$PI_DOC_FLAGS" = freeze ]; then
     lines=$(printf '%s\n' $FREEZE_DOC_FLAGS)
     [ "$PI_GLM" = on ] && lines="$lines"$'\n'"$(printf '%s\n' $GLM_FLAGS)"
+    [ "$PI_DOCWEB" = on ] && lines="$lines"$'\n'"$(printf '%s\n' $WEB_FLAGS)"
   fi
   # the block between the markers is ours; the rest of pi.env is kept (a copy goes to pi.env.bak)
   pi_ssh "cd $PI_REPO/config && cp pi.env pi.env.bak && sed -i '/^# --- doc flags (pi_sync) ---\$/,/^# --- end doc flags ---\$/d' pi.env"
