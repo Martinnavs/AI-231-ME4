@@ -727,6 +727,7 @@ def l1b_guard(
     *,
     now: datetime | None = None,
     truncated: bool = False,
+    trust_insights: bool = False,
 ) -> tuple[str | None, str]:
     """The ticket-281 (L1B) wrong-answer guards for an accepted answer. Returns
     ``(veto, corrected_answer)``: ``veto`` is None when the answer is grounded (the
@@ -735,8 +736,9 @@ def l1b_guard(
     must miss instead. Checks evidence presence and computation, never answer
     formatting (no trimming, no spelling vetoes)."""
     # 1. evidence-quote groundedness: a non-empty quote, >= QUOTE_OVERLAP_MIN of its
-    #    content tokens in the loaded document.
-    if not quote or quote_overlap(quote, document) < QUOTE_OVERLAP_MIN:
+    #    content tokens in the loaded document. Trusted insights skip token overlap
+    #    and instead enforce answer-number grounding in the quote below.
+    if not quote or (not trust_insights and quote_overlap(quote, document) < QUOTE_OVERLAP_MIN):
         return "quote_grounding", answer
     # 1b. (ticket 403, DOC_TRUNC_GUARD) count/total/sum/average over a partial view
     #     must not return a bare number so the cascade can run instead.
@@ -752,6 +754,7 @@ def l1b_guard(
         if not acronym_present(ac, re.sub(r"\s+", "", document).lower()):
             return "acronym_absent", answer
     # 3. safe AST calc + operand presence + spoken-number correction.
+    calc_extra_nums: set[str] = set()
     if calc_expr:
         value = safe_calc(calc_expr)
         if value is None:
@@ -775,6 +778,13 @@ def l1b_guard(
         if not times_in_quotes(calc_time_args(calc_expr), [document]):
             return "time_operand_absent", answer
         answer = _correct_calc_number(question, answer, value)
+        calc_extra_nums = _calc_result_tokens(question, value)
+    if (
+        trust_insights
+        and quote is not None
+        and not _answer_numbers_in_quotes(answer, [quote], extra=calc_extra_nums)
+    ):
+        return "quote_number_absent", answer
     return None, answer
 
 
@@ -856,6 +866,91 @@ def doc_quote_norm_enabled() -> bool:
     """Format-tolerant quote guard normalization (ticket 412): env
     ``DOC_QUOTE_NORM``, default OFF. Flag off = current behaviour byte-identical."""
     return _env_flag("DOC_QUOTE_NORM")
+
+
+TRUSTED_INSIGHTS_REL_KEY = "insights/corpus-insights.md"
+
+
+def doc_trust_insights_enabled() -> bool:
+    """Trust quotes from the computed ``insights/corpus-insights.md`` virtual document
+    (ticket sf0): env ``DOC_TRUST_INSIGHTS``, default OFF. Flag off = current behaviour
+    byte-identical."""
+    return _env_flag("DOC_TRUST_INSIGHTS")
+
+
+def _resolve_trusted_insights_file(
+    file_: str,
+    file_names: Sequence[str],
+    available_files: Collection[str],
+) -> str | None:
+    """Resolve ``file_`` to :data:`TRUSTED_INSIGHTS_REL_KEY` when ``DOC_TRUST_INSIGHTS``
+    is ON and the computed insights artifact is present in ``available_files``."""
+    if not doc_trust_insights_enabled():
+        return None
+    if TRUSTED_INSIGHTS_REL_KEY not in available_files:
+        return None
+    norm = str(file_ or "").strip().replace("\\", "/")
+    if not norm:
+        return None
+    if norm == TRUSTED_INSIGHTS_REL_KEY:
+        return TRUSTED_INSIGHTS_REL_KEY
+    if Path(norm).name == "corpus-insights.md" and resolve_file_name(file_, file_names) is None:
+        return TRUSTED_INSIGHTS_REL_KEY
+    return None
+
+
+def _resolve_single_file(
+    file_: str,
+    file_names: Sequence[str],
+    sources: Sequence[str],
+) -> tuple[str | None, bool]:
+    """Resolve a single-file answer's ``file`` and whether it is trusted insights."""
+    resolved = resolve_file_name(file_, file_names)
+    if resolved is None:
+        resolved = _resolve_trusted_insights_file(file_, file_names, sources)
+    if resolved is None:
+        return None, False
+    is_trusted = doc_trust_insights_enabled() and resolved == TRUSTED_INSIGHTS_REL_KEY
+    return (resolved if is_trusted else file_), is_trusted
+
+
+def _norm_number_token(tok: str) -> str:
+    """Normalize a numeric token for answer-vs-quote grounding."""
+    s = tok.replace(",", "")
+    if "." in s:
+        whole, frac = s.split(".", 1)
+        whole = whole.lstrip("0") or "0"
+        frac = frac.rstrip("0")
+        return f"{whole}.{frac}" if frac else whole
+    return s.lstrip("0") or "0"
+
+
+def _calc_result_tokens(question: str, value: float) -> set[str]:
+    """Normalized number tokens representing a verified calc result."""
+    out = {_norm_number_token(_trim_float(value))}
+    m = _DECIMAL_PLACES_RE.search(question or "")
+    if m:
+        out.add(_norm_number_token(f"{value:.{int(m.group(1))}f}"))
+    return out
+
+
+def _answer_numbers_in_quotes(
+    answer: str,
+    quote_texts: Sequence[str],
+    *,
+    extra: Collection[str] = (),
+) -> bool:
+    """True when every number in ``answer`` appears in ``quote_texts`` or ``extra``."""
+    ans_nums = [_norm_number_token(m.group(0)) for m in _NUMBER_RE.finditer(answer or "")]
+    if not ans_nums:
+        return True
+    quote_nums = {
+        _norm_number_token(m.group(0))
+        for q in quote_texts
+        for m in _NUMBER_RE.finditer(q or "")
+    }
+    quote_nums.update(extra)
+    return all(n in quote_nums for n in ans_nums)
 
 
 def doc_analyze_enabled() -> bool:
@@ -1317,20 +1412,30 @@ def multifile_guard(
        appears in the QUOTES (the quote digits, not the whole document - the quote
        cap of four quotes of 3-30 words is the raised cap the operands need)."""
     norm_on = doc_quote_norm_enabled()
+    trust_insights = doc_trust_insights_enabled()
     if norm_on and trace is not None:
         trace["quote_norm_used"] = False
     if not quotes:
         return "quote_grounding", answer
+    resolved_files: list[str] = []
     for file_, _quote in quotes:
-        if resolve_file_name(file_, file_names) is None:
+        resolved = resolve_file_name(file_, file_names)
+        if resolved is None and trust_insights:
+            resolved = _resolve_trusted_insights_file(file_, file_names, files_text)
+        if resolved is None:
             return "quote_file_unknown", answer
+        resolved_files.append(resolved)
     norm_used = False
-    for file_, quote in quotes:
-        text = files_text.get(resolve_file_name(file_, file_names) or "")
+    used_trusted_insights = False
+    for resolved, (_file, quote) in zip(resolved_files, quotes, strict=True):
+        text = files_text.get(resolved)
         if text is None:
             return "quote_file_not_loaded", answer
         if not quote:
             return "quote_not_verbatim", answer
+        if trust_insights and resolved == TRUSTED_INSIGHTS_REL_KEY:
+            used_trusted_insights = True
+            continue
         if _fold(quote) not in _fold(text):
             if not norm_on:
                 return "quote_not_verbatim", answer
@@ -1354,6 +1459,7 @@ def multifile_guard(
         combined = "".join(files_text.values())
         if not acronym_present(ac, re.sub(r"\s+", "", combined).lower()):
             return "acronym_absent", answer
+    calc_extra_nums: set[str] = set()
     if calc_expr:
         value = safe_calc(calc_expr)
         if value is None:
@@ -1377,6 +1483,11 @@ def multifile_guard(
         if not times_in_quotes(calc_time_args(calc_expr), [q for _, q in quotes]):
             return "time_operand_absent", answer
         answer = _correct_calc_number(question, answer, value)
+        calc_extra_nums = _calc_result_tokens(question, value)
+    if used_trusted_insights and not _answer_numbers_in_quotes(
+        answer, [q for _, q in quotes], extra=calc_extra_nums
+    ):
+        return "quote_number_absent", answer
     return None, answer
 
 
@@ -1778,14 +1889,20 @@ def _resolve_multifile_comparison_strict(
         return "comparison_unknown_kind", None
     if comparison.get("inverted"):
         polarity = "max" if polarity == "min" else "min"
+    trust_insights = doc_trust_insights_enabled()
     verified: list[tuple[dict[str, str], str, float | date]] = []
     for op in comparison["operands"]:
         f = resolve_file_name(op["file"], file_names)
+        if f is None and trust_insights:
+            f = _resolve_trusted_insights_file(op["file"], file_names, files_text)
         if f is None or files_text.get(f) is None:
             return "comparison_operand_file", None
         if not op["entity"] or not op["value"]:
             return "comparison_incomplete", None
-        if not op["quote"] or _fold(op["quote"]) not in _fold(files_text[f]):
+        is_trusted_op = trust_insights and f == TRUSTED_INSIGHTS_REL_KEY
+        if not op["quote"] or (
+            not is_trusted_op and _fold(op["quote"]) not in _fold(files_text[f])
+        ):
             return "comparison_operand_unbacked", None
         value = _parse_operand_value(op["value"])
         if value is None or not _value_backed_by_quote(op["value"], op["quote"]):
@@ -2251,9 +2368,14 @@ async def _read_documents_normal(
         # fall-through DocResult("web") stands for the caller's own web fallback/miss
         # path (the document part rides along for the logs).
         has_local_web_half = docweb_on and needs_web and bool(answer)
-        if docweb_on and needs_web and not answer:
-            if file_ and not _file_known(file_, file_names):
+        web_file = file_
+        web_trusted = False
+        if file_:
+            resolved_web_file, web_trusted = _resolve_single_file(file_, file_names, sources)
+            if resolved_web_file is None:
                 return DocResult("none", sources=sources, calls=calls)
+            web_file = resolved_web_file
+        if docweb_on and needs_web and not answer:
             if web is not None:
                 return await _web_only_fallback(
                     web=web,
@@ -2267,29 +2389,27 @@ async def _read_documents_normal(
                 DocResult(
                     "web",
                     answer=None,
-                    file=file_ or None,
+                    file=web_file or None,
                     quotes=[quote] if quote else [],
                     web_question=web_q,
                     calc=calc_expr,
                     sources=sources,
                     calls=calls,
                     cited_pages=pages,
-                    quote_found=_quote_found(quote, document),
-                    quote_files=[file_] if file_ else [],
+                    quote_found=bool(web_trusted and quote) or _quote_found(quote, document),
+                    quote_files=[web_file] if web_file else [],
                 )
                 if web_q
                 else DocResult("none", sources=sources, calls=calls)
             )
         if not web_q and not has_local_web_half:
             return DocResult("none", sources=sources, calls=calls)
-        if file_ and not _file_known(file_, file_names):
-            return DocResult("none", sources=sources, calls=calls)
         if web is None:
             if not web_q and has_local_web_half:
                 return _build_accepted_local_result(
                     question=question,
                     answer=answer,
-                    file_=file_,
+                    file_=web_file,
                     quote=quote,
                     pages=pages,
                     calc_expr=calc_expr,
@@ -2298,24 +2418,25 @@ async def _read_documents_normal(
                     card=card,
                     sources=sources,
                     calls=calls,
+                    trust_insights=web_trusted,
                 )
             return DocResult(
                 "web",
                 answer=answer or None,
-                file=file_ or None,
+                file=web_file or None,
                 quotes=[quote] if quote else [],
                 web_question=web_q,
                 calc=calc_expr,
                 sources=sources,
                 calls=calls,
                 cited_pages=pages,
-                quote_found=_quote_found(quote, document),
-                quote_files=[file_] if file_ else [],
+                quote_found=bool(web_trusted and quote) or _quote_found(quote, document),
+                quote_files=[web_file] if web_file else [],
             )
         local_res = _build_accepted_local_result(
             question=question,
             answer=answer,
-            file_=file_,
+            file_=web_file,
             quote=quote,
             pages=pages,
             calc_expr=calc_expr,
@@ -2324,6 +2445,7 @@ async def _read_documents_normal(
             card=card,
             sources=sources,
             calls=calls,
+            trust_insights=web_trusted,
         )
         if has_local_web_half:
             return await _attach_web_half(
@@ -2350,7 +2472,7 @@ async def _read_documents_normal(
                 "accepted",
                 spoken=spoken,
                 answer=answer,
-                file=file_,
+                file=web_file,
                 quotes=[quote] if quote else [],
                 web_question=web_q,
                 web_text=web_text,
@@ -2362,7 +2484,7 @@ async def _read_documents_normal(
                 date_max=local_res.date_max,
                 cited_pages=pages,
                 quote_found=local_res.quote_found,
-                quote_files=[file_] if file_ else [],
+                quote_files=[web_file] if web_file else [],
             )
         # ticket 352: the doc part may be empty (the reader put everything on the
         # web): the spoken lead is then dropped, never an empty "As per ...:"
@@ -2371,7 +2493,7 @@ async def _read_documents_normal(
             "accepted",
             spoken=spoken,
             answer=answer,
-            file=file_,
+            file=web_file,
             quotes=[quote] if quote else [],
             web_question=web_q,
             calc=calc_expr,
@@ -2382,7 +2504,7 @@ async def _read_documents_normal(
             date_max=local_res.date_max,
             cited_pages=pages,
             quote_found=local_res.quote_found,
-            quote_files=[file_] if file_ else [],
+            quote_files=[web_file] if web_file else [],
         )
 
     if status != "answer" or not answer:
@@ -2399,7 +2521,8 @@ async def _read_documents_normal(
         # exactly the lane's honest miss, so the web fallback runs unchanged
         return DocResult("none", sources=sources, calls=calls)
 
-    if not _file_known(file_, file_names):
+    citation_file, is_trusted_insights = _resolve_single_file(file_, file_names, sources)
+    if citation_file is None:
         # the answer is attributed to a file the corpus does not have
         return DocResult("none", sources=sources, calls=calls)
 
@@ -2412,7 +2535,14 @@ async def _read_documents_normal(
         await _emit_progress(progress, "compute", {})
     is_truncated = any(bool(p.get("truncated")) for p in passages)
     veto, answer = l1b_guard(
-        question, answer, quote, calc_expr, document, now=now, truncated=is_truncated
+        question,
+        answer,
+        quote,
+        calc_expr,
+        document,
+        now=now,
+        truncated=is_truncated,
+        trust_insights=is_trusted_insights,
     )
     if veto is not None:
         return DocResult(
@@ -2422,13 +2552,13 @@ async def _read_documents_normal(
             rejected={"check": veto},
             quotes=[quote] if quote else [],
             quote_found=_quote_found(quote, document),
-            quote_files=[file_],
+            quote_files=[citation_file],
         )
 
     local_res = _build_accepted_local_result(
         question=question,
         answer=answer,
-        file_=file_,
+        file_=citation_file,
         quote=quote,
         pages=pages,
         calc_expr=calc_expr,
@@ -2437,6 +2567,7 @@ async def _read_documents_normal(
         card=card,
         sources=sources,
         calls=calls,
+        trust_insights=is_trusted_insights,
     )
     if docweb_on and needs_web and web is not None:
         return await _attach_web_half(
@@ -2474,6 +2605,7 @@ def _build_accepted_local_result(
     card: Callable[[str], Mapping[str, Any] | None] | None,
     sources: list[str],
     calls: int,
+    trust_insights: bool = False,
 ) -> DocResult:
     """Build the single-pass accepted ``DocResult`` with spoken citation and card metadata."""
     card_ = card(file_) if card is not None else None
@@ -2509,7 +2641,7 @@ def _build_accepted_local_result(
         date_min=date_min,
         date_max=date_max,
         cited_pages=pages,
-        quote_found=_quote_found(quote, document),
+        quote_found=True if trust_insights else _quote_found(quote, document),
         quote_files=[file_] if file_ else [],
     )
 
