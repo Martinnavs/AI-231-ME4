@@ -386,3 +386,23 @@ def test_view_text_shape(tmp_path: Path) -> None:
     assert recon.VIEW_MARKER in text
     assert "CHECKS ON WHAT THE QUESTION NAMES:" in text
     assert 'fuzzy match "Virginia Can 150g"' in text
+
+
+def test_leading_quantity_and_sentence_opener_are_not_part_of_a_probe() -> None:
+    from voice_pipeline import recon
+
+    probes = recon._extract_probes(
+        "If a person buys 1 Virginia Can 150 and 2 Marby Slice 100g, how would stock look?"
+    )
+    assert "Virginia Can 150" in probes
+    assert "Marby Slice 100g" in probes
+    assert not any(p.startswith(("1 ", "2 ")) for p in probes)
+    assert recon._extract_probes("Fill out the sheet for today and give me the completed one") == []
+
+
+def test_size_written_differently_resolves_as_nearest_match_with_exact_numbers() -> None:
+    from voice_pipeline import recon
+
+    assert recon._spec_match("virginia can 150", "virginia can 150 g")
+    assert recon._spec_match("coke bottle 1 5 liter", "coke bottle 1 5 l")
+    assert not recon._spec_match("marby slice 100", "marby slice 200 g")  # numbers must be exact

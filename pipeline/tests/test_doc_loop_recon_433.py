@@ -254,6 +254,7 @@ def test_never_calling_recap_marks_fallback(tmp_path: Path) -> None:
     sdb = _build_db(tmp_path / "c.db.sheets.db")
     model = _ScriptedModel(
         [
+            _sql_reply(f"SELECT SUM(qty) AS total FROM {TABLE_INV}"),  # discarded: recap first
             _sql_reply(f"SELECT SUM(qty) AS total FROM {TABLE_INV}"),
             _answer("There are 5 Widget [1]."),
         ]
@@ -261,7 +262,7 @@ def test_never_calling_recap_marks_fallback(tmp_path: Path) -> None:
     res, trace = _run(model, sdb, "How many Widgets are in stock?")
     assert res.status == "accepted", res.rejected
     assert trace["recon"]["fallback_recap"] is True
-    assert trace["recon"]["forced_recap"] is False
+    assert trace["recon"]["forced_recap"] is True
 
 
 # --- (c) auto-assumptions appear in the RECAP and the trace -----------------------
@@ -271,6 +272,7 @@ def test_auto_assumptions_from_probes(tmp_path: Path) -> None:
     sdb = _build_db(tmp_path / "c.db.sheets.db")
     model = _ScriptedModel(
         [
+            _sql_reply(f"SELECT SUM(qty) AS total FROM {TABLE_INV}"),  # discarded: recap first
             _sql_reply(f"SELECT SUM(qty) AS total FROM {TABLE_INV}"),
             _answer("There are 5 Widget [1]."),
         ]

@@ -1479,6 +1479,23 @@ async def _run_loop(
             # new file or segment
             return _stop("no_new_segment", call_no)
         tool = parse_loop_reply(reply, sheet_sql=sheet_sql, export=export_active, recap=recap_on)
+        # ticket 433 (fix request 1): in RECAP mode the FIRST step must be the recap call. A first
+        # reply that is a tool call or an answer is discarded once and the model is re-prompted with
+        # the preliminary view; only a second miss falls back to the one-contract RECAP.
+        if (
+            recap_on
+            and recap is not None
+            and not model_wrote_recap
+            and recon_trace is not None
+            and not recon_trace.get("forced_recap")
+            and call_no == 1
+            and not (tool is not None and tool.get("name") == "recap")
+        ):
+            recon_trace["forced_recap"] = True
+            transcript += _RECAP_FORCE_PROMPT
+            if recon_text:
+                transcript += "\n" + recon_text + "\n"
+            continue
         if tool is None:
             # the final answer (a stray unrecognised "tool" field reads as a
             # final answer where the required fields are missing: a miss)

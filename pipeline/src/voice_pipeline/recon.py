@@ -539,6 +539,14 @@ def _extract_probes(question: str) -> list[str]:
                 j += 1
             run = toks[i:j]
             run_cls = classes[i:j]
+            # a leading plain number is a QUANTITY ("buys 1 Virginia Can 150"), not part of the name
+            while len(run) > 1 and run_cls[0] == "number":
+                run, run_cls = run[1:], run_cls[1:]
+            # a single capitalised word that opens the question ("Fill out the sheet") is grammar,
+            # not a named thing
+            if i == 0 and len(run) == 1 and run_cls[0] == "proper":
+                i = j
+                continue
             if any(c in ("proper", "code") for c in run_cls):
                 _add(" ".join(run))
             elif len(run) == 1 and run_cls[0] == "numunit":
@@ -611,6 +619,18 @@ def _where(files: Sequence[str]) -> str:
     return "present in " + ", ".join(files)
 
 
+def _spec_match(query_norm: str, value_norm: str) -> bool:
+    """Nearest match for a name with a size ("virginia can 150" ~ "virginia can 150 g").
+
+    Exact numbers, fuzzy words, prefix units (no unit list). Imported lazily from the V2 module;
+    False when it is absent."""
+    try:
+        from voice_pipeline.doc_analyze_v2 import spec_phrase_match
+    except Exception:  # noqa: BLE001 - the matcher is an optional refinement
+        return False
+    return bool(spec_phrase_match(query_norm, value_norm))
+
+
 def _check_probe(conn: sqlite3.Connection, surface: str, index: list[tuple[Any, ...]]) -> Probe:
     np = _norm_name(surface)
     np_tok = set(np.split())
@@ -624,11 +644,13 @@ def _check_probe(conn: sqlite3.Connection, surface: str, index: list[tuple[Any, 
                 exact.setdefault(value, []).append((file, table, sheet, column, allcols))
                 continue
             sc = _similarity(np, nv)
-            if (
+            subset = bool(
                 sc >= 0.6
                 and np_tok
                 and (np_tok <= set(nv.split()) or nv.startswith(np) or np.startswith(nv))
-            ):
+            )
+            if subset or _spec_match(np, nv):
+                sc = max(sc, 0.7)
                 prev = fuzzy.get(value)
                 if prev is None or sc > prev[0]:
                     fuzzy[value] = (sc, (file, table, sheet, column, allcols))

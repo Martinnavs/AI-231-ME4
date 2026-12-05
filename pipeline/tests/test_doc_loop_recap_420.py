@@ -372,6 +372,8 @@ def test_no_recap_call_builds_one_contract_from_question(tmp_path: Path) -> None
     _build_sheets_db(sdb)
     model = _ScriptedModel(
         [
+            # the first reply is discarded: in RECAP mode the model must write the recap first
+            {"status": "tool", "tool": {"name": "sql", "args": {"query": SQL_QTY}}},
             {"status": "tool", "tool": {"name": "sql", "args": {"query": SQL_QTY}}},
             {
                 "status": "answer",
@@ -397,6 +399,8 @@ def test_auto_recap_rejected_answer_then_grounded_keeps_int_calls(tmp_path: Path
     _build_sheets_db(sdb)
     model = _ScriptedModel(
         [
+            # the first reply is discarded: in RECAP mode the model must write the recap first
+            {"status": "tool", "tool": {"name": "sql", "args": {"query": SQL_QTY}}},
             {"status": "tool", "tool": {"name": "sql", "args": {"query": SQL_QTY}}},
             {
                 "status": "answer",
