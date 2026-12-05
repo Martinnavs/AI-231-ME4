@@ -27,7 +27,7 @@
 source "$(dirname "$0")/lib.sh"
 load_env
 SYNC_DIRS=(src pipeline/src pipeline/config config corpus scripts)
-KEEP=(--exclude=pi.env --exclude=profile.md --exclude=publish.toml --exclude=pi_known_hosts --exclude=__pycache__ '--exclude=*.pyc')
+KEEP=(--exclude=pi.env --exclude=pi.env.bak --exclude=profile.md --exclude=publish.toml --exclude=pi_known_hosts --exclude=__pycache__ '--exclude=*.pyc')
 PI_REF=${PI_REF:-HEAD}
 PI_RESTART=${PI_RESTART:-all}
 PI_DOC_FLAGS=${PI_DOC_FLAGS:-freeze}
