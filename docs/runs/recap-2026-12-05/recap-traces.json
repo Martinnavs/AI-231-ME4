@@ -1,0 +1,751 @@
+{
+ "note": "Per-row RECAP trace extract. recap_contracts[].calls==[] means the model never cited a call number, so code-confirmation could not fire -> contract stayed open -> rejected_answers -> step_budget -> partial answer spoke row_count:N.",
+ "runs": {
+  "sf-a": "DeepSeek v4.1 flash (me4zip_hard, all flags + CI_GATE_HARD_MODE=1)",
+  "sf-b": "DeepSeek v4.1 flash (me4zip_sealed_hard, same)",
+  "glm-a": "GLM 5.3 flash / Cohere (me4zip_hard, same)",
+  "glm-b": "GLM 5.3 flash / Cohere (me4zip_sealed_hard, same)"
+ },
+ "traces": {
+  "sf-a": [
+   {
+    "id": "hrd-001",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "7-Eleven Store lists 1555 items, Mighty Mart 1395. Mighty Mart is cheaper on 581 of the 1116 products both carry, 7-Eleven Store on 535; the typical price gap is about 3.49%. 7-Eleven Store holds about 2,727,742.23 in stock value against Mighty Mart's 3,681,388.25."
+   },
+   {
+    "id": "hrd-002",
+    "verdict": "wrong",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "Your files do not cover that. On the web, I cannot verify **AI 301**\u2019s exact content/prerequisites because it is not in the provided results. Analogous courses: Memphis **COMP 4480/6480** (Fall 2026) covers statistical NLP through LLMs, BERT/GPT, RLHF; prereqs COMP 2150/4001, Python/Unix [memphis.edu](https://www.memphis.edu/cs/courses/syllabi/4480.pdf). Cornell **CS 4740** (Spring 2026) covers N-"
+   },
+   {
+    "id": "hrd-003",
+    "verdict": "error",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": ""
+   },
+   {
+    "id": "hrd-004",
+    "verdict": "abstain",
+    "stop_reason": "not_eligible",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": ""
+   },
+   {
+    "id": "hrd-005",
+    "verdict": "wrong",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "As per the UAI Org Chart report: The document provides the academic organizational structure (Chancellor, Vice Chancellors, Deans, and Department Chairs), but it names only fictional University of Applied Intelligence officials, not UP Diliman officials.. As of 10 Oct 2026 [upd.edu.ph](https://upd.edu.ph/up-diliman-officials/): Chancellor Edgardo Carlo L. Vistan II; VCs Maria Vanessa Lusung-Oyzon "
+   },
+   {
+    "id": "hrd-006",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT category, sku_count FROM t_7_11_store_inventory_v2_no_circular_refs__categories WHERE category = 'Beverages'"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "How many SKUs does the 7-Eleven Categories sheet show for Beverages?",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 2,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what your files show: row_count: 1. I could not confirm: C1 (How many SKUs does the -Eleven Categories sheet show for Beverages?): no result confirms it yet. I am not guessing at the rest."
+   },
+   {
+    "id": "hrd-007",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, in Mighty Mart, Categories: Top Category: Bakery (1, 8,698 Total Units), Beverages (1, 16,774 Total Units), Fresh Produce (1, 3,508 Total Units), Frozen (1, 4,288 Total Units), Groceries (1, 11,390 Total Units); 0 items with Total Units at or below Reorder SKUs."
+   },
+   {
+    "id": "hrd-008",
+    "verdict": "right",
+    "stop_reason": "verified",
+    "sql_queries": [
+     "SELECT category, total_stock_value_php FROM t_7_11_store_inventory_v2_no_circular_refs__categories ORDER BY total_stock_value_php DESC LIMIT 3"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "met",
+      "ask": "Which category holds the most stock value at 7-Eleven, and how much is it?",
+      "calls": [
+       1
+      ],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 0,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": true,
+    "spoken": "As per the 7 11 Store Inventory v2 no circular refs spreadsheet: Beverages holds the most stock value at 7-Eleven, at PHP 424,543.07."
+   },
+   {
+    "id": "hrd-009",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT category, reorder_skus FROM t_7_11_store_inventory_v2_no_circular_refs__categories ORDER BY reorder_skus DESC"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "Which 7-Eleven category has the most SKUs that need reordering?",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 2,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what your files show: row_count: 14. I could not confirm: C1 (Which -Eleven category has the most SKUs that need reordering?): no result confirms it yet. I am not guessing at the rest."
+   },
+   {
+    "id": "hrd-010",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT COUNT(*) AS total, COUNT(counted_qty) AS non_null_counted, COUNT(variance) AS non_null_var, COUNT(variance_value_php) AS non_null_vv, COUNT(notes) AS non_null_notes FROM t_7_11_store_inventory_v2_no_circular_refs__cycle_count"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "Are there any sheets in the 7-Eleven workbook that are still blank or waiting to be filled in?",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 2,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what your files show: row_count: 1. I could not confirm: C1 (Are there any sheets in the -Eleven workbook that are still blank or waiting...): no result confirms it yet. I am not guessing at the rest."
+   },
+   {
+    "id": "hrd-011",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT (SELECT COUNT(*) FROM t_7_11_store_inventory_v2_no_circular_refs__cycle_count) AS total_items, (SELECT COUNT(*) FROM t_7_11_store_inventory_v2_no_circular_refs__cycle_count WHERE counted_qty IS NOT NULL AND TRIM(counted_qty) <> '') AS counted_items"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "How many items are on the 7-Eleven daily cycle count sheet?",
+      "calls": [],
+      "evidence_kind": ""
+     },
+     {
+      "id": "C2",
+      "status": "open",
+      "ask": "How many cycle-count items have a counted quantity recorded?",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 2,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what your files show: row_count: 1. I could not confirm: C1 (How many items are on the -Eleven daily cycle count sheet?): no result confirms it yet; C2 (How many cycle-count items have a counted quantity recorded?): no result confirms it yet. I am not guessing at the rest."
+   },
+   {
+    "id": "hrd-012",
+    "verdict": "wrong",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "Your files do not cover that. On the web, I can\u2019t verify this. None of the search results contain a \u201cCategories sheet\u201d or a 30-day revenue breakdown by category for 7-Eleven. The closest data is Seven & i Holdings\u2019 annual merchandise-category table for Seven-Eleven Japan (FY2025), where Nonfood was the largest category at \u00a51,756,907 million, ahead of Fast food (\u00a51,564,745 million) and Processed fo"
+   },
+   {
+    "id": "hrd-013",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT sku, product_name, location, bin, system_qty FROM t_7_11_store_inventory_v2_no_circular_refs__cycle_count ORDER BY sku"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "Fill out the 7-Eleven daily cycle count sheet for today and provide the completed sheet",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 2,
+    "evidence_calls": [
+     1,
+     2
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what your files show: row_count: 40; Exported 40 rows x 9 columns as \"7-Eleven Daily Cycle Count 2026-12-04\" (csv and html). Empty columns: counted_qty, v.... I could not confirm: C1 (Fill out the -Eleven daily cycle count sheet for today and provide the comple...): no result confirms it yet. I am not guessing at the rest."
+   },
+   {
+    "id": "hrd-014",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT sku, product_name, shelf_qty, stockroom_qty, total_qty, reorder_point, item_status, expiry_date, expiry_status, days_of_cover FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE product_name IN ('Virginia Can 150g','Marby Slice 100g')"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "If a person buys 1 Virginia Can 150 and 1 Marby Slice 100g, how would the inventory look (post-purchase shelf/stockroom/total qty and status) for each item?",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 3,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what your files show: row_count: 2. I could not confirm: C1 (If a person buys Virginia Can and Marby Slice g, how would the inventory look...): no result confirms it yet. I am not guessing at the rest."
+   }
+  ],
+  "sf-b": [
+   {
+    "id": "sh-001",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, in 7-11 Store, Reorder Report: 28 items with Total Qty at or below Reorder Point (1 at zero stock): Alaska 500ml; in Mighty Mart, 3 items with Total Qty at or below Reorder Point: Bounty Ube Single 120g."
+   },
+   {
+    "id": "sh-002",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT COUNT(*) AS n, AVG(mm.unit_price_php) AS mm_avg_price, AVG(s.unit_price_php) AS se_avg_price, AVG(s.unit_price_php - mm.unit_price_php) AS diff FROM t_mighty_mart_inventory__inventory mm JOIN t_7_11_store_inventory_v2_no_circular_refs__inventory s ON mm.product_name = s.product_name WHERE mm.shared_with_7_eleven = 'Yes'",
+     "SELECT report_date, col_2026_12_04 FROM t_mighty_mart_inventory__store_info"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "Whether Mighty Mart should raise its prices relative to 7-Eleven, and by roughly how much before losing its price edge",
+      "calls": [],
+      "evidence_kind": ""
+     },
+     {
+      "id": "C2",
+      "status": "open",
+      "ask": "The average price gap between Mighty Mart and 7-Eleven on shared SKUs",
+      "calls": [],
+      "evidence_kind": ""
+     },
+     {
+      "id": "C3",
+      "status": "open",
+      "ask": "The stated pricing relationship / policy between Mighty Mart and 7-Eleven",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 1,
+    "evidence_calls": [
+     1,
+     2
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what your files show: row_count: 1; row_count: 10. I could not confirm: C1 (Whether Mighty Mart should raise its prices relative to -Eleven, and by rough...): no result confirms it yet; C2 (The average price gap between Mighty Mart and -Eleven on shared SKUs): no result confirms it yet; C3 (The stated pricing relationship / policy between Mighty Mart and -Eleven): no result confirms it yet"
+   },
+   {
+    "id": "sh-003",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, in BS Applied Intelligence Curriculum: Heaviest group is Year 3 Semester 1 with 21 units (7 courses); Top prerequisite bottlenecks: MT 111 (20 downstream); Longest prerequisite chain is 8 courses, MT 111 to AI 406."
+   },
+   {
+    "id": "sh-004",
+    "verdict": "abstain",
+    "stop_reason": "error",
+    "sql_queries": [
+     "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%org%'"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "How many layers are in the university's leadership structure?",
+      "calls": [],
+      "evidence_kind": ""
+     },
+     {
+      "id": "C2",
+      "status": "open",
+      "ask": "Which unit looks most overloaded?",
+      "calls": [],
+      "evidence_kind": ""
+     },
+     {
+      "id": "C3",
+      "status": "open",
+      "ask": "How does that compare with typical management span norms?",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 1,
+    "evidence_calls": [
+     1,
+     2
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": ""
+   },
+   {
+    "id": "sh-005",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, Mighty Mart has 0 past-due items vs 7-11 Store with 66 past-due lines (2,981 units, PHP 106,617.58 at cost); Cross-file conflict on manager for San Juan Corner: 7-11 Branch Directory says Glenn Borja, 7-11 Store says Maria Santos."
+   },
+   {
+    "id": "sh-006",
+    "verdict": "wrong",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "Your files do not cover that. On the web, I can\u2019t verify \u201cbiggest Luzon 7\u2011Eleven\u201d in these files. For Mon 7 Dec 2026\u2013Sun 13 Dec: **Mon:** get POS/scheduling/inventory access; learn alarm, key control, safe, exits; read last visit/audit; check four-week schedule; intro huddle ([roadmap-creator.com](https://www.roadmap-creator.com/blog/30-60-90-day-plan-for-retail-store-managers)). **Tue:** work ope"
+   }
+  ],
+  "glm-a": [
+   {
+    "id": "hrd-001",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "7-Eleven Store lists 1555 items, Mighty Mart 1395. Mighty Mart is cheaper on 581 of the 1116 products both carry, 7-Eleven Store on 535; the typical price gap is about 3.49%. 7-Eleven Store holds about 2,727,742.23 in stock value against Mighty Mart's 3,681,388.25."
+   },
+   {
+    "id": "hrd-002",
+    "verdict": "wrong",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "Your files do not cover that. On the web, I don't have the AI 301 syllabus in front of me, so I can't verify its exact content or prerequisites\u2014but based on the search results, comparable university NLP courses include:\n\n- **University of Memphis COMP 4480/6480** (Fall 2026, Xiaofei Zhang): traces statistical NLP to LLMs\u2014n-grams, embeddings, Transformers, RLHF, RAG; no exams; grad students do extr"
+   },
+   {
+    "id": "hrd-003",
+    "verdict": "abstain",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, as per the Mighty Mart Inventory spreadsheet: The files do not contain any suggested retail price (SRP) for these products, so a comparison against the SRP needs the web. Local data: Mighty Mart sells Lucky Me Supreme Bowl 80g at PHP 67.93, Milo 3in1 220g Box at PHP 22.63, Safeguard Sour Cream Bottle 200ml at PHP 58.93 and Tide Mango Sachet 30ml at PHP 58.43. Of these four, only L"
+   },
+   {
+    "id": "hrd-004",
+    "verdict": "abstain",
+    "stop_reason": "not_eligible",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": ""
+   },
+   {
+    "id": "hrd-005",
+    "verdict": "abstain",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "As per the UAI Org Chart report: The document contains the org structure template for University of Applied Intelligence (Chancellor, 4 Vice Chancellors, 4 Deans, 14 Department Chairs), but it contains no information about UP Diliman officials, so filling the structure with UP Diliman officials requires outside information.. Based on the official UP Diliman sources, here is what can be verified (a"
+   },
+   {
+    "id": "hrd-006",
+    "verdict": "right",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT sku_count FROM t_7_11_store_inventory_v2_no_circular_refs__categories WHERE category = 'Beverages'"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "met",
+      "ask": "How many SKUs does the 7-Eleven Categories sheet show for Beverages?",
+      "calls": [
+       1
+      ],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 3,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": true,
+    "spoken": "Here is what I found: C1 (How many SKUs does the -Eleven Categories sheet show for Beverages?): 1 2 7 11 295. I am not guessing at the rest."
+   },
+   {
+    "id": "hrd-007",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, in Mighty Mart, Categories: Top Category: Bakery (1, 8,698 Total Units), Beverages (1, 16,774 Total Units), Fresh Produce (1, 3,508 Total Units), Frozen (1, 4,288 Total Units), Groceries (1, 11,390 Total Units); 0 items with Total Units at or below Reorder SKUs."
+   },
+   {
+    "id": "hrd-008",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT 'categories' AS src, category, total_stock_value_php AS val FROM t_7_11_store_inventory_v2_no_circular_refs__categories UNION ALL SELECT 'inventory', category, SUM(stock_value_php) FROM t_7_11_store_inventory_v2_no_circular_refs__inventory GROUP BY category ORDER BY val DESC"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "Which category holds the most stock value at 7-Eleven, and how much is it?",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 2,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what your files show: row_count: 28. I could not confirm: C1 (Which category holds the most stock value at -Eleven, and how much is it?): no result confirms it yet. I am not guessing at the rest."
+   },
+   {
+    "id": "hrd-009",
+    "verdict": "wrong",
+    "stop_reason": "verified",
+    "sql_queries": [
+     "SELECT category, COUNT(*) AS reorder_sku_count FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE item_status IN ('Reorder','Out of Stock') GROUP BY category ORDER BY reorder_sku_count DESC LIMIT 3"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "met",
+      "ask": "Which 7-Eleven category has the most SKUs that need reordering?",
+      "calls": [
+       1
+      ],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 0,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": true,
+    "spoken": "As per the 7 11 Store Inventory v2 no circular refs spreadsheet: Refrigerated \u2014 it has 10 SKUs needing reorder (the most of any category; next are Frozen with 5 and Ready-to-Eat with 4) [1]."
+   },
+   {
+    "id": "hrd-010",
+    "verdict": "wrong",
+    "stop_reason": "verified",
+    "sql_queries": [
+     "SELECT COUNT(*) AS rows_total, SUM(CASE WHEN counted_qty IS NULL OR counted_qty = '' THEN 1 ELSE 0 END) AS counted_empty, SUM(CASE WHEN variance IS NULL OR variance = '' THEN 1 ELSE 0 END) AS variance_empty, SUM(CASE WHEN variance_value_php IS NULL OR variance_value_php = '' THEN 1 ELSE 0 END) AS variance_value_empty, SUM(CASE WHEN notes IS NULL OR notes = '' THEN 1 ELSE 0 END) AS notes_empty FROM t_7_11_store_inventory_v2_no_circular_refs__cycle_count"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "met",
+      "ask": "Are any sheets in the 7-Eleven workbook blank or waiting to be filled in?",
+      "calls": [
+       1
+      ],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 1,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "As per the 7 11 Store Inventory v2 no circular refs spreadsheet: Yes \u2014 the Cycle Count sheet is still blank and waiting to be filled in. All 40 sampled SKU rows have their Counted Qty, Variance, Variance Value (PHP), and Notes columns completely empty; only the system data (SKU, product, location, bin, system qty) is pre-filled. The other sheets (Inventory, Categories, Suppliers, Deliveries, Reord"
+   },
+   {
+    "id": "hrd-011",
+    "verdict": "wrong",
+    "stop_reason": "verified",
+    "sql_queries": [
+     "SELECT COUNT(*) AS items_on_count, SUM(CASE WHEN counted_qty IS NOT NULL AND TRIM(CAST(counted_qty AS TEXT)) <> '' THEN 1 ELSE 0 END) AS items_counted FROM t_7_11_store_inventory_v2_no_circular_refs__cycle_count"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "met",
+      "ask": "How many items are on the 7-Eleven daily cycle count, and how many have been counted?",
+      "calls": [
+       1
+      ],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 0,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": true,
+    "spoken": "As per the 7 11 Store Inventory v2 no circular refs spreadsheet: The 7-Eleven daily cycle count sheet has 40 items, and none of them have been counted yet (0 of 40) \u2014 the Counted Qty column is still blank."
+   },
+   {
+    "id": "hrd-012",
+    "verdict": "wrong",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "Your files do not cover that. On the web, I can't verify this. The search results don't include any 7-Eleven \"Categories sheet\" with revenue data covering the last 30 days (roughly November 4 \u2013 December 4, 2026).\n\nWhat I did find:\n\n- [knowledge.effectmanager.com](https://knowledge.effectmanager.com/academy/7eleven-pos-file-format) describes 7-Eleven POS reports (\"Sales\" and \"Category\") sent daily "
+   },
+   {
+    "id": "hrd-013",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "Fill out the 7-Eleven daily cycle count sheet for 2026-12-04 and deliver the completed sheet",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 2,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what your files show: Exported 40 rows x 9 columns as \"7-Eleven Cycle Count \u2014 2026-12-04\" (csv and html). Empty columns: counted_qty, varia.... I could not confirm: C1 (Fill out the -Eleven daily cycle count sheet for - - and deliver the complete...): no result confirms it yet. I am not guessing at the rest."
+   },
+   {
+    "id": "hrd-014",
+    "verdict": "wrong",
+    "stop_reason": "step_budget",
+    "sql_queries": [
+     "SELECT sku, product_name, shelf_qty, stockroom_qty, total_qty, stock_value_php, reorder_point, item_status, expiry_date, expiry_status FROM t_7_11_store_inventory_v2_no_circular_refs__inventory WHERE product_name IN ('Virginia Can 150g', 'Marby Slice 100g')"
+    ],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "met",
+      "ask": "Describe how the inventory would look after a customer buys 1 Virginia Can 150g and 1 Marby Slice 100g",
+      "calls": [
+       2
+      ],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 2,
+    "evidence_calls": [
+     1,
+     2
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "Here is what I found: C1 (Describe how the inventory would look after a customer buys Virginia Can g an...): 77.75. I am not guessing at the rest."
+   }
+  ],
+  "glm-b": [
+   {
+    "id": "sh-001",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, in 7-11 Store, Reorder Report: 28 items with Total Qty at or below Reorder Point (1 at zero stock): Alaska 500ml; in Mighty Mart, 3 items with Total Qty at or below Reorder Point: Bounty Ube Single 120g."
+   },
+   {
+    "id": "sh-002",
+    "verdict": "wrong",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, as per the Corpus insights (computed) note: The data says there is essentially no room to raise prices before losing the price edge: Mighty Mart's average unit price (PHP 0.52) is already slightly HIGHER than 7-Eleven's (PHP 53.68), a gap of only about PHP 0.52 per unit. On the category-level average price the two stores are also nearly tied, with Mighty Mart marginally cheaper (P"
+   },
+   {
+    "id": "sh-003",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, in BS Applied Intelligence Curriculum: Heaviest group is Year 3 Semester 1 with 21 units (7 courses); Top prerequisite bottlenecks: MT 111 (20 downstream); Longest prerequisite chain is 8 courses, MT 111 to AI 406."
+   },
+   {
+    "id": "sh-004",
+    "verdict": "abstain",
+    "stop_reason": "unverified_answer",
+    "sql_queries": [],
+    "recap_contracts": [
+     {
+      "id": "C1",
+      "status": "open",
+      "ask": "University leadership structure: number of layers, which unit looks most overloaded, and comparison with typical management span norms",
+      "calls": [],
+      "evidence_kind": ""
+     }
+    ],
+    "rejected_answers": 0,
+    "evidence_calls": [
+     1
+    ],
+    "forced_recap": null,
+    "fallback_recap": false,
+    "spoken": "From your files, as per the Corpus insights (computed) note: The UAI leadership hierarchy has 4 layers (22 nodes, 16 leaves). The unit that looks most overloaded is the office of Chancellor Dr. Amara V. Reyes, which has the largest span with 4 direct reports (tied in span by the Vice Chancellor for Academic Affairs and two Deans, but the Chancellor's is noted as the largest). Whether 4 direct repo"
+   },
+   {
+    "id": "sh-005",
+    "verdict": "wrong",
+    "stop_reason": "analysis_verified",
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "From your files, Mighty Mart has 0 past-due items vs 7-11 Store with 66 past-due lines (2,981 units, PHP 106,617.58 at cost); Cross-file conflict on manager for San Juan Corner: 7-11 Branch Directory says Glenn Borja, 7-11 Store says Maria Santos."
+   },
+   {
+    "id": "sh-006",
+    "verdict": "wrong",
+    "stop_reason": null,
+    "sql_queries": null,
+    "recap_contracts": [],
+    "rejected_answers": null,
+    "evidence_calls": null,
+    "forced_recap": null,
+    "fallback_recap": null,
+    "spoken": "Your files do not cover that. On the web, I can't verify which store is \"the biggest Luzon 7-Eleven\" \u2014 nothing on file confirms that, so this is a general week-one plan adapted to 7-Eleven operations.\n\n**Day 1:** Confirm system access (POS manager functions, scheduling, inventory, reporting), learn alarm codes, key control and safe procedures, and read the last store visit report and audit ([roadm"
+   }
+  ]
+ }
+}

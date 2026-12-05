@@ -1,0 +1,8 @@
+timestamp,tag,backend,model,prompt_tokens,output_tokens,est_usd
+2026-12-05T01:22:21+00:00,ci-gate-all-wholedoc,openrouter,z-ai/glm-5.3-flash,16525,859,0.007105
+2026-12-05T01:22:28+00:00,ci-gate-all-wholedoc,openrouter,z-ai/glm-5.3-flash,9386,373,0.003748
+2026-12-05T01:22:36+00:00,ci-gate-all-wholedoc,openrouter,z-ai/glm-5.3-flash,19193,1134,0.008593
+2026-12-05T01:22:38+00:00,ci-gate-all-wholedoc,openrouter,z-ai/glm-5.3-flash,19363,262,0.006464
+2026-12-05T01:22:47+00:00,ci-gate-all-wholedoc,openrouter,z-ai/glm-5.3-flash,21598,2501,0.012732
+2026-12-05T01:22:59+00:00,ci-gate-all-wholedoc,openrouter,z-ai/glm-5.3-flash,21643,3401,0.014995
+2026-12-05T01:23:04+00:00,ci-gate-all-wholedoc,openrouter,z-ai/glm-5.3-flash,22822,56,0.006987

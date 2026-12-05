@@ -30,4 +30,6 @@ flag-off behaviour.
 (`hrd-006/009/011/014`) — do them first, together. 463 is the largest expected hard-set win.
 462 and 464 are independent.
 
-Numbers and the exact failing traces are in the two research docs above.
+Numbers and the exact failing traces are in the two research docs above, and the raw
+evidence pack (run logs, judge logs, per-row RECAP traces, exact commands) is in
+`docs/runs/recap-2026-12-05/` — start with its `WHAT-WAS-EXECUTED.md`.

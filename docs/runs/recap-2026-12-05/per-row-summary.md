@@ -1,0 +1,42 @@
+# Per-row summary
+
+- `sf-a` `hrd-001` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: 7-Eleven Store lists 1555 items, Mighty Mart 1395. Mighty Mart is cheaper on 581 of the 1116 products both car
+- `sf-a` `hrd-002` verdict=wrong stop=None rejected=None contracts=0 :: Your files do not cover that. On the web, I cannot verify **AI 301**’s exact content/prerequisites because it 
+- `sf-a` `hrd-003` verdict=error stop=None rejected=None contracts=0 :: 
+- `sf-a` `hrd-004` verdict=abstain stop=not_eligible rejected=None contracts=0 :: 
+- `sf-a` `hrd-005` verdict=wrong stop=None rejected=None contracts=0 :: As per the UAI Org Chart report: The document provides the academic organizational structure (Chancellor, Vice
+- `sf-a` `hrd-006` verdict=wrong stop=step_budget rejected=2 contracts=1 :: Here is what your files show: row_count: 1. I could not confirm: C1 (How many SKUs does the -Eleven Categories
+- `sf-a` `hrd-007` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: From your files, in Mighty Mart, Categories: Top Category: Bakery (1, 8,698 Total Units), Beverages (1, 16,774
+- `sf-a` `hrd-008` verdict=right stop=verified rejected=0 contracts=1 :: As per the 7 11 Store Inventory v2 no circular refs spreadsheet: Beverages holds the most stock value at 7-Ele
+- `sf-a` `hrd-009` verdict=wrong stop=step_budget rejected=2 contracts=1 :: Here is what your files show: row_count: 14. I could not confirm: C1 (Which -Eleven category has the most SKUs
+- `sf-a` `hrd-010` verdict=wrong stop=step_budget rejected=2 contracts=1 :: Here is what your files show: row_count: 1. I could not confirm: C1 (Are there any sheets in the -Eleven workb
+- `sf-a` `hrd-011` verdict=wrong stop=step_budget rejected=2 contracts=2 :: Here is what your files show: row_count: 1. I could not confirm: C1 (How many items are on the -Eleven daily c
+- `sf-a` `hrd-012` verdict=wrong stop=None rejected=None contracts=0 :: Your files do not cover that. On the web, I can’t verify this. None of the search results contain a “Categorie
+- `sf-a` `hrd-013` verdict=wrong stop=step_budget rejected=2 contracts=1 :: Here is what your files show: row_count: 40; Exported 40 rows x 9 columns as "7-Eleven Daily Cycle Count 2026-
+- `sf-a` `hrd-014` verdict=wrong stop=step_budget rejected=3 contracts=1 :: Here is what your files show: row_count: 2. I could not confirm: C1 (If a person buys Virginia Can and Marby S
+- `sf-b` `sh-001` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: From your files, in 7-11 Store, Reorder Report: 28 items with Total Qty at or below Reorder Point (1 at zero s
+- `sf-b` `sh-002` verdict=wrong stop=step_budget rejected=1 contracts=3 :: Here is what your files show: row_count: 1; row_count: 10. I could not confirm: C1 (Whether Mighty Mart should
+- `sf-b` `sh-003` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: From your files, in BS Applied Intelligence Curriculum: Heaviest group is Year 3 Semester 1 with 21 units (7 c
+- `sf-b` `sh-004` verdict=abstain stop=error rejected=1 contracts=3 :: 
+- `sf-b` `sh-005` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: From your files, Mighty Mart has 0 past-due items vs 7-11 Store with 66 past-due lines (2,981 units, PHP 106,6
+- `sf-b` `sh-006` verdict=wrong stop=None rejected=None contracts=0 :: Your files do not cover that. On the web, I can’t verify “biggest Luzon 7‑Eleven” in these files. For Mon 7 De
+- `glm-a` `hrd-001` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: 7-Eleven Store lists 1555 items, Mighty Mart 1395. Mighty Mart is cheaper on 581 of the 1116 products both car
+- `glm-a` `hrd-002` verdict=wrong stop=None rejected=None contracts=0 :: Your files do not cover that. On the web, I don't have the AI 301 syllabus in front of me, so I can't verify i
+- `glm-a` `hrd-003` verdict=abstain stop=None rejected=None contracts=0 :: From your files, as per the Mighty Mart Inventory spreadsheet: The files do not contain any suggested retail p
+- `glm-a` `hrd-004` verdict=abstain stop=not_eligible rejected=None contracts=0 :: 
+- `glm-a` `hrd-005` verdict=abstain stop=None rejected=None contracts=0 :: As per the UAI Org Chart report: The document contains the org structure template for University of Applied In
+- `glm-a` `hrd-006` verdict=right stop=step_budget rejected=3 contracts=1 :: Here is what I found: C1 (How many SKUs does the -Eleven Categories sheet show for Beverages?): 1 2 7 11 295. 
+- `glm-a` `hrd-007` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: From your files, in Mighty Mart, Categories: Top Category: Bakery (1, 8,698 Total Units), Beverages (1, 16,774
+- `glm-a` `hrd-008` verdict=wrong stop=step_budget rejected=2 contracts=1 :: Here is what your files show: row_count: 28. I could not confirm: C1 (Which category holds the most stock valu
+- `glm-a` `hrd-009` verdict=wrong stop=verified rejected=0 contracts=1 :: As per the 7 11 Store Inventory v2 no circular refs spreadsheet: Refrigerated — it has 10 SKUs needing reorder
+- `glm-a` `hrd-010` verdict=wrong stop=verified rejected=1 contracts=1 :: As per the 7 11 Store Inventory v2 no circular refs spreadsheet: Yes — the Cycle Count sheet is still blank an
+- `glm-a` `hrd-011` verdict=wrong stop=verified rejected=0 contracts=1 :: As per the 7 11 Store Inventory v2 no circular refs spreadsheet: The 7-Eleven daily cycle count sheet has 40 i
+- `glm-a` `hrd-012` verdict=wrong stop=None rejected=None contracts=0 :: Your files do not cover that. On the web, I can't verify this. The search results don't include any 7-Eleven "
+- `glm-a` `hrd-013` verdict=wrong stop=step_budget rejected=2 contracts=1 :: Here is what your files show: Exported 40 rows x 9 columns as "7-Eleven Cycle Count — 2026-12-04" (csv and htm
+- `glm-a` `hrd-014` verdict=wrong stop=step_budget rejected=2 contracts=1 :: Here is what I found: C1 (Describe how the inventory would look after a customer buys Virginia Can g an...): 7
+- `glm-b` `sh-001` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: From your files, in 7-11 Store, Reorder Report: 28 items with Total Qty at or below Reorder Point (1 at zero s
+- `glm-b` `sh-002` verdict=wrong stop=None rejected=None contracts=0 :: From your files, as per the Corpus insights (computed) note: The data says there is essentially no room to rai
+- `glm-b` `sh-003` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: From your files, in BS Applied Intelligence Curriculum: Heaviest group is Year 3 Semester 1 with 21 units (7 c
+- `glm-b` `sh-004` verdict=abstain stop=unverified_answer rejected=0 contracts=1 :: From your files, as per the Corpus insights (computed) note: The UAI leadership hierarchy has 4 layers (22 nod
+- `glm-b` `sh-005` verdict=wrong stop=analysis_verified rejected=None contracts=0 :: From your files, Mighty Mart has 0 past-due items vs 7-11 Store with 66 past-due lines (2,981 units, PHP 106,6
+- `glm-b` `sh-006` verdict=wrong stop=None rejected=None contracts=0 :: Your files do not cover that. On the web, I can't verify which store is "the biggest Luzon 7-Eleven" — nothing
