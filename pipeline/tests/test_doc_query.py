@@ -122,3 +122,26 @@ def test_scope_filler_variants_leave_no_stub_and_sorry_stays_sorry():
     assert q == "How many deans are there in UAI?"
     assert dq.strip_scope("Sorry, I mean how about in mighty mart?").startswith("Sorry")
     assert "organizational chart" in dq.normalize_spoken("Based on the organisational chart, how many deans?")
+
+
+def test_ensure_doc_files_loads_the_catalogue_once_before_a_read():
+    """The wholedoc reader answers 'none' with an empty file list (Pi, 2026-12-05)."""
+    import asyncio
+    import json
+
+    from voice_pipeline import doc_route
+    from voice_pipeline.agent_server import AgentServer
+
+    calls: list[str] = []
+
+    async def call_tool(name, args):
+        calls.append(name)
+        return json.dumps({"files": [{"name": "me4/a.docx"}, {"name": "me4/b.pdf"}]})
+
+    srv = object.__new__(AgentServer)
+    srv.tools = {"docs_status": object()}
+    srv.call_tool = call_tool  # type: ignore[method-assign]
+    assert doc_route.cached_files(srv) == []
+    assert asyncio.run(srv.ensure_doc_files()) == ["me4/a.docx", "me4/b.pdf"]
+    asyncio.run(srv.ensure_doc_files())
+    assert calls == ["docs_status"]  # asked once, then served from the cache

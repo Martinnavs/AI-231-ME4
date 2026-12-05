@@ -481,6 +481,25 @@ class AgentServer:
         return {"status": "ok", "text": text, "first_call_s": 0.0, "first_text_s": elapsed,
                 "end_s": elapsed, "fast_path": True}  # fmt: skip
 
+    async def ensure_doc_files(self) -> list[str]:
+        """The corpus's file names, loaded once per session before the first document read.
+
+        The whole-file reader needs them to resolve the file it reads; without them it answers
+        "none" to a question the same lane answers from the same corpus (2026-12-05 Pi: 'how
+        many 7-Eleven stores are in Cebu City' -> 2 with the names, "the document doesn't cover
+        that" with an empty list). Other turns only filled the cache as a side effect (a question
+        that might name a file, a miss), so a fresh session's first question read with none."""
+        names = doc_route.cached_files(self)
+        if not names and "docs_status" in self.tools:
+            with contextlib.suppress(TimeoutError, Exception):
+                status = await asyncio.wait_for(
+                    self.call_tool("docs_status", {}), doc_route.DOCS_STATUS_TIMEOUT_S
+                )
+                found, _ = doc_route.parse_docs_status(status)
+                if found:
+                    doc_route.set_cached_files(self, found)
+        return doc_route.cached_files(self)
+
     def doc_question(self, said: str) -> str:
         """The question as the documents see it (doc_query): spoken forms normalised, 'in the
         document' filler dropped, a follow-up tied to the last document question."""
@@ -938,6 +957,7 @@ class AgentServer:
                 )
         key = f"hard:{norm(said)}" if use_hard else norm(said)
         self._doc_narration = None
+        await self.ensure_doc_files()
         if key in self._doc_cache:
             return self._doc_cache[key]
 
