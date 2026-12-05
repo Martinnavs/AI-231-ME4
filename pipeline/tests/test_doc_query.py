@@ -67,11 +67,6 @@ def test_standalone_question_after_a_followup_resets_the_subject():
     assert c.get() == "Who chairs Embedded and Edge AI?"
 
 
-def test_count_questions_and_switch():
-    assert dq.is_count_question("How many Seven Eleven stores are there?")
-    assert not dq.is_count_question("Who chairs Embedded and Edge AI?")
-
-
 def test_off_switch(monkeypatch):
     monkeypatch.setenv("DOC_QUERY_REWRITE", "0")
     c = dq.Carry()

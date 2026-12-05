@@ -1020,12 +1020,7 @@ class AgentServer:
             # returning the step-0 honest miss). Flag off: the cascade block in
             # _work is dead code (doc_loop_enabled() False). The legacy closures
             # above stay the lane's.
-            mf = doc_multifile_enabled() and (
-                bool(use_multifile(said, doc_route.cached_files(self)))
-                # 'how many ...' may be answered by a different file than the first one that
-                # names the thing (a one-store inventory against the directory of 88 branches)
-                or (doc_query.count_multifile_enabled() and doc_query.is_count_question(said))
-            )
+            mf = doc_multifile_enabled() and bool(use_multifile(said, doc_route.cached_files(self)))
 
             async def _doc_ctx(q: str) -> list[dict[str, Any]]:
                 # ticket 367 stage 1: the arm-A context is BOUNDED per segment - the

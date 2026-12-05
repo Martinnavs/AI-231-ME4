@@ -91,23 +91,10 @@ _STOP = frozenset(
     "when where why can could would will you your me my i we us about based document documents "
     "tell look please many much sure check double".split()
 )
-_COUNT = re.compile(
-    r"\bhow\s+many\b|\bnumber\s+of\b|\bcount\b|\btotal\b|\bhow\s+much\s+in\s+total\b", re.I
-)
 
 
 def enabled() -> bool:
     return os.environ.get("DOC_QUERY_REWRITE", "1") != "0"
-
-
-def count_multifile_enabled() -> bool:
-    return enabled() and os.environ.get("DOC_COUNT_MULTIFILE", "1") != "0"
-
-
-def is_count_question(text: str) -> bool:
-    """'How many ...' over the corpus: the answer may sit in a different file than the first
-    one that mentions the thing (the inventory of one store versus the directory of 88)."""
-    return _COUNT.search(text or "") is not None
 
 
 def _content_words(text: str) -> list[str]:
