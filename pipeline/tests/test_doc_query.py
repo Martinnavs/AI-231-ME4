@@ -1,5 +1,7 @@
 """doc_query: the question as the documents see it (2026-12-05 Pi session cases)."""
 
+import pytest
+
 from voice_pipeline import doc_query as dq
 
 CODES = frozenset({"MT 211", "MT 112", "AI 305", "AI 301"})
@@ -147,9 +149,14 @@ def test_ensure_doc_files_loads_the_catalogue_once_before_a_read():
     assert calls == ["docs_status"]  # asked once, then served from the cache
 
 
-def test_glm_cue_stays_out_of_the_context_and_an_immediate_followup_stays_in_glm():
+@pytest.mark.parametrize("model", ["GLM", "G L M"])
+def test_glm_cue_stays_out_of_the_context_and_an_immediate_followup_stays_in_glm(model: str):
     c = dq.Carry()
-    first = dq.rewrite("Use GLM, fill out the cycle count sheet in seven eleven and give me the file.", c, CODES)
+    first = dq.rewrite(
+        f"Use {model}, fill out the cycle count sheet in seven eleven and give me the file.",
+        c,
+        CODES,
+    )
     assert dq.has_glm_cue(first)
     follow = dq.rewrite("Yes, could you store it in a file somewhere?", c, CODES)
     assert follow.startswith("use GLM ") and "context: fill out the cycle count" in follow

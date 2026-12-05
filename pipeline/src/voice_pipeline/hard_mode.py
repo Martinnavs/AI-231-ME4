@@ -91,7 +91,7 @@ def hard_mode_web_max_calls() -> int:
     return max(0, HARD_MODE_WEB_MAX_CALLS)
 
 
-_GLM = r"glm"
+_GLM = r"(?:glm|g\s+l\s+m)"
 _SUFFIX = r"(?:[\s-]+(?:v?5(?:\.3)?|flash|mode))"
 _VERB = r"(?:use|using|with|via|ask|try|switch\s+to|go\s+with)"
 _CUE_RE = re.compile(

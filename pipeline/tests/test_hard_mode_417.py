@@ -74,6 +74,10 @@ def _or_client(
     ("utterance", "expected_question"),
     [
         ("Use GLM, what is the Q4 revenue?", "what is the Q4 revenue?"),
+        (
+            "Use G L M. Can you fill out the counts for the daily cycle count?",
+            "Can you fill out the counts for the daily cycle count?",
+        ),
         ("Using GLM, what is the Q4 revenue?", "what is the Q4 revenue?"),
         ("With GLM 5.3, what are the liabilities?", "what are the liabilities?"),
         ("Switch to GLM flash, summarize the contract.", "summarize the contract."),
@@ -108,6 +112,7 @@ def test_detect_hard_mode_cues(utterance: str, expected_question: str) -> None:
         "Tell me about GLM 5.3.",
         "How does GLM compare to Gemini?",
         "Does the report mention GLM?",
+        "Does the report mention G L M?",
         "When was GLM flash released?",
         "What is the per diem in New York?",
         "Compare Q3 and Q4 revenue in my budget file.",

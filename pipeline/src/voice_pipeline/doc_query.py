@@ -207,9 +207,10 @@ class Carry:
 
 # the spoken "use GLM" cue (hard_mode.py owns the real detector; this copy only keeps it out of the
 # carried context, where it would turn the next plain follow-up into a GLM turn by accident)
+_GLM = r"(?:glm|g\s+l\s+m)"
 _GLM_CUE = re.compile(
-    r"(?:\b(?:use|using|with|via|ask|try)\s+glm(?:[\s-]+(?:v?5(?:\.3)?|flash|mode))*\b"
-    r"|\bglm(?:[\s-]+(?:v?5(?:\.3)?|flash))*\s+mode\b)[,;:\s]*",
+    rf"(?:\b(?:use|using|with|via|ask|try)\s+{_GLM}(?:[\s-]+(?:v?5(?:\.3)?|flash|mode))*\b"
+    rf"|\b{_GLM}(?:[\s-]+(?:v?5(?:\.3)?|flash))*\s+mode\b)[,;:\s]*",
     re.I,
 )
 
