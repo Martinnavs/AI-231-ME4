@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import logging
+import re
 import sqlite3
 import sys
 import time
+import types
 from pathlib import Path
 from typing import Any
 
@@ -424,40 +427,104 @@ def _build_hr_domain(folder: Path, ref_date: dt.date) -> Path:
     return folder
 
 
-def _write_curriculum_md(folder: Path) -> Path:
-    text = "\n".join(
-        [
-            "# Engineering Curriculum",
-            "",
-            "Year 1 Semester 1 (9 units)",
-            "CS 101 Intro Programming 3 None",
-            "CS 102 Discrete Math 3 None",
-            "CS 103 Logic Circuits 3 None",
-            "",
-            "Year 1 Semester 2 (9 units)",
-            "CS 201 Data Structures 3 CS 101",
-            "CS 202 Computer Architecture 3 CS 103",
-            "CS 203 Probability Models 3 CS 102",
-            "",
-            "Year 2 Semester 1 (6 units)",
-            "CS 301 Algorithms 3 CS 201, CS 102",
-            "CS 302 Operating Systems 3 CS 201, CS 202",
-            "",
-            "Year 2 Semester 2 (3 units)",
-            "CS 401 Distributed Systems 3 CS 301, CS 302",
-            "",
-            "Diagram connections (page 2)",
-            "Dean Engineering -> Chair Software",
-            "Dean Engineering -> Chair Hardware",
-            "Dean Engineering -> Chair Systems",
-            "Chair Software -> Lead Backend",
-            "Chair Software -> Lead Frontend",
-            "Chair Hardware -> Lead Embedded",
-        ]
+def _write_curriculum_md(folder: Path) -> list[Path]:
+    directory_path = folder / "aaa_branch_directory.md"
+    directory_path.write_text(
+        "\n".join(
+            [
+                "# Branch Directory",
+                "",
+                "North Branch: 101 Main Street, Open 08:00-20:00",
+                "South Branch: 202 Harbor Avenue, Open 09:00-19:00",
+            ]
+        ),
+        encoding="utf-8",
     )
-    path = folder / "curriculum_and_org.md"
-    path.write_text(text, encoding="utf-8")
-    return path
+
+    prereq_path = folder / "curriculum_prereqs.md"
+    prereq_path.write_text(
+        "\n".join(
+            [
+                "# Engineering Curriculum",
+                "",
+                "Year 1 Semester 1 (9 units)",
+                "CS 101 Intro Programming 3 None",
+                "CS 102 Discrete Math 3 None",
+                "CS 103 Logic Circuits 3 None",
+                "",
+                "Year 1 Semester 2 (9 units)",
+                "CS 201 Data Structures 3 CS 101",
+                "CS 202 Computer Architecture 3 CS 103",
+                "CS 203 Probability Models 3 CS 102",
+                "",
+                "Year 2 Semester 1 (6 units)",
+                "CS 301 Algorithms 3 CS 201, CS 102",
+                "CS 302 Operating Systems 3 CS 201, CS 202",
+                "",
+                "Year 2 Semester 2 (3 units)",
+                "CS 401 Distributed Systems 3 CS 301, CS 302",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    flowchart_path = folder / "curriculum_flowchart.md"
+    flowchart_path.write_text(
+        "\n".join(
+            [
+                "# Curriculum Flowchart",
+                "",
+                "Diagram connections (page 1)",
+                "CS 101 -> CS 201",
+                "CS 102 -> CS 203",
+                "CS 201 -> CS 301",
+                "CS 202 -> CS 302",
+                "CS 301 -> CS 401",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    org_path = folder / "org_chart.md"
+    org_path.write_text(
+        "\n".join(
+            [
+                "# Organization Chart",
+                "",
+                "Diagram connections (page 2)",
+                "Dean Engineering -> Chair Software",
+                "Dean Engineering -> Chair Hardware",
+                "Dean Engineering -> Chair Systems",
+                "Chair Software -> Lead Backend",
+                "Chair Software -> Lead Frontend",
+                "Chair Hardware -> Lead Embedded",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return [directory_path, prereq_path, flowchart_path, org_path]
+
+
+_FALLBACK_ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+_FALLBACK_HYPHEN_CODE_RE = re.compile(
+    r"\b(?!(?:early|mid|late|in|by|before|after|around|during|circa)-(?:19|20)\d{2}\b)"
+    r"[A-Za-z][A-Za-z0-9]*(?=(?:-[A-Za-z0-9]+)*-[A-Za-z0-9]*\d)(?:-[A-Za-z0-9]+)+\b"
+)
+_FALLBACK_CODE_ENTITY_RE = re.compile(r"\b[A-Z]{2,6}[-\s]?\d{1,5}\b")
+_FALLBACK_NUMBER_RE = re.compile(
+    r"(?<![A-Za-z0-9_])-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![A-Za-z0-9_])"
+)
+
+
+def _extract_numbers_fallback(text: str) -> list[float]:
+    stripped = _FALLBACK_ISO_DATE_RE.sub(" ", text or "")
+    stripped = _FALLBACK_HYPHEN_CODE_RE.sub(" ", stripped)
+    stripped = _FALLBACK_CODE_ENTITY_RE.sub(" ", stripped)
+    out: list[float] = []
+    for raw in _FALLBACK_NUMBER_RE.findall(stripped):
+        with contextlib.suppress(ValueError):
+            out.append(float(raw.replace(",", "")))
+    return out
 
 
 def _assert_card_numbers_and_files_faithful(
@@ -465,12 +532,14 @@ def _assert_card_numbers_and_files_faithful(
     corpus_files: set[str],
 ) -> None:
     v2_mods = insights_mod._load_v2_modules()
-    assert v2_mods is not None
-    v2 = v2_mods[0]
+    v2 = v2_mods[0] if v2_mods is not None else None
 
     for card in cards:
         assert set(card.files) <= corpus_files, f"unexpected files in {card.topic}: {card.files}"
-        _, text_nums = v2._extract_dates_and_numbers(card.text)
+        if v2 is not None:
+            _, text_nums = v2._extract_dates_and_numbers(card.text)
+        else:
+            text_nums = _extract_numbers_fallback(card.text)
         for num in text_nums:
             assert any(abs(num - ref) <= max(0.01, 0.005 * abs(ref)) for ref in card.numbers), (
                 f"untraced number {num} in {card.topic}: {card.text}"
@@ -600,10 +669,27 @@ def test_flag_on_three_domains_cards_faithfulness_and_report(
         assert needle in conf_text, f"missing {needle!r} in conflicts card: {conf_text}"
 
     if domain_name == "library":
-        graph_text = by_topic["graph"].text
+        graph_card = by_topic["graph"]
+        graph_text = graph_card.text
         assert "4 courses" in graph_text and "CS 101" in graph_text
         assert "bottleneck" in graph_text.lower()
         assert "layers" in graph_text.lower()
+        assert "aaa_branch_directory.md" not in graph_card.files
+        assert "Aaa Branch Directory" not in graph_text
+        assert set(graph_card.files) == {
+            "curriculum_prereqs.md",
+            "curriculum_flowchart.md",
+            "org_chart.md",
+        }
+        allowed_prefixes = {Path(f).stem.replace("_", " ").title() for f in graph_card.files}
+        for line in graph_text.splitlines():
+            if not line.startswith("- "):
+                continue
+            prefix = line[2:].split(": ", 1)[0]
+            parts = [p.strip() for p in prefix.split(",") if p.strip()]
+            assert parts and all(p in allowed_prefixes for p in parts), (
+                f"graph line prefix {prefix!r} not in {allowed_prefixes}: {line}"
+            )
     else:
         assert "graph" not in by_topic
 
@@ -667,6 +753,101 @@ def test_retrieval_top3_for_disagree_and_expiry_queries(
         idx.close()
 
 
+def _make_stub_v2_modules(ref_date: dt.date) -> tuple[Any, Any, Any]:
+    """Minimal in-process V2 stub used only when root venv cannot import voice_pipeline."""
+    ns = types.SimpleNamespace
+
+    def _fact(**kwargs: Any) -> Any:
+        defaults = {
+            "kind": "",
+            "text": "",
+            "numbers": (),
+            "entities": (),
+            "relevance": 1.0,
+            "magnitude": None,
+            "role": "",
+            "source_file": "",
+            "source_label": "",
+            "covered_files": (),
+        }
+        defaults.update(kwargs)
+        return ns(**defaults)
+
+    def _prim(**kwargs: Any) -> Any:
+        defaults = {
+            "primitive": "",
+            "table_name": "",
+            "file": "",
+            "sheet": "",
+            "report_date": "",
+            "row_count": 0,
+            "facts": (),
+            "metrics": {},
+            "matched_tokens": (),
+            "dropped_facts": (),
+            "extra_files": (),
+        }
+        defaults.update(kwargs)
+        return ns(**defaults)
+
+    def _catalog(_corpus: Any, _sheets: Any, file_names: list[str] | None = None) -> Any:
+        fnames = list(file_names or ()) or ["north_mart_stock.xlsx", "branch_directory.xlsx"]
+        tbls = [
+            ns(
+                file=fname,
+                sheet="Inventory",
+                table_name=f"tbl_{idx}",
+                row_count=6,
+                roles=("date", "qty"),
+            )
+            for idx, fname in enumerate(fnames)
+        ]
+        return ns(
+            tables=tbls,
+            file_names=tuple(fnames),
+            report_date=ref_date.isoformat(),
+        )
+
+    def _render(prims: list[Any], **_kw: Any) -> Any:
+        secs = tuple(f"- {f.text}" for r in prims for f in r.facts)
+        return ns(sections=secs)
+
+    def _verify(rendered: Any, _prims: list[Any], **_kw: Any) -> Any:
+        return ns(sections=rendered.sections)
+
+    v2 = types.SimpleNamespace(
+        Fact=_fact,
+        PrimitiveResult=_prim,
+        corpus_catalog=_catalog,
+        display_name=lambda f, _s="": Path(f).stem.replace("_", " ").title(),
+        render=_render,
+        verify=_verify,
+        _compute_render_labels=lambda _prims, question="": ({}, {}),
+        _extract_dates_and_numbers=lambda txt: ([], _extract_numbers_fallback(txt)),
+        _is_rollup_capable=lambda _t: False,
+        table_rollup=lambda *_a, **_kw: _prim(primitive="table_rollup", facts=()),
+    )
+    dp = types.SimpleNamespace(
+        expiry_window_stock=lambda *_a, **_kw: [],
+        anomaly_scan=lambda *_a, **_kw: [],
+        conflict_scan_pack=lambda *_a, **_kw: [
+            _prim(
+                primitive="conflict_scan",
+                file="north_mart_stock.xlsx",
+                facts=(
+                    _fact(
+                        kind="conflict_scan",
+                        text="Conflict on Branch Manager: North Mart vs Branch Directory",
+                        source_file="north_mart_stock.xlsx",
+                        covered_files=("north_mart_stock.xlsx", "branch_directory.xlsx"),
+                    ),
+                ),
+            )
+        ],
+    )
+    return v2, types.SimpleNamespace(), dp
+
+
 def test_primitive_failure_wall_clock_budget_and_missing_pipeline(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -681,7 +862,10 @@ def test_primitive_failure_wall_clock_budget_and_missing_pipeline(
     monkeypatch.setenv("VOICE_AGENT_RAG_INSIGHTS", "1")
 
     mods = insights_mod._load_v2_modules()
-    assert mods is not None
+    in_process_real = mods is not None
+    if mods is None:
+        mods = _make_stub_v2_modules(ref_date)
+        monkeypatch.setattr(insights_mod, "_load_v2_modules", lambda: mods)
     v2, _dc, dp = mods
 
     # 1. Primitive exception is logged and skipped without failing ingest.
@@ -714,6 +898,8 @@ def test_primitive_failure_wall_clock_budget_and_missing_pipeline(
 
     # 2. Wall-clock budget cap stops further cards.
     monkeypatch.undo()
+    if not in_process_real:
+        monkeypatch.setattr(insights_mod, "_load_v2_modules", lambda: mods)
     monkeypatch.setenv("VOICE_AGENT_RAG_SHEET_SQL", "1")
     monkeypatch.setenv("VOICE_AGENT_RAG_INSIGHTS", "1")
     monkeypatch.setenv("VOICE_AGENT_RAG_INSIGHTS_BUDGET_S", "0.05")
@@ -742,12 +928,144 @@ def test_primitive_failure_wall_clock_budget_and_missing_pipeline(
     assert "wall-clock budget" in caplog.text or "wall-clock budget" in capsys.readouterr().err
 
     # 3. Missing voice_pipeline package skips cleanly with a clear log line.
+    monkeypatch.undo()
+    monkeypatch.setenv("VOICE_AGENT_RAG_SHEET_SQL", "1")
+    monkeypatch.setenv("VOICE_AGENT_RAG_INSIGHTS", "1")
     monkeypatch.setitem(sys.modules, "voice_pipeline", None)
     caplog.clear()
     db_nopipe = tmp_path / "nopipe.db"
     rep_nopipe = ingest_mod.ingest(src, db_nopipe, workers=0, ocr_run=False)
     assert rep_nopipe.ok == 3
     assert "not importable" in caplog.text or "not importable" in capsys.readouterr().err
+
+
+def test_subprocess_worker_path_with_faked_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Subprocess fallback builds cards via worker command and cleans up temp JSON."""
+    ref_date = dt.date(2026, 12, 4)
+    src = _build_store_domain(tmp_path / "src_sub", ref_date)
+
+    sample_cmd = insights_mod._worker_command("a.db", "b.sheets.db", "out.json", "2026-12-04", "60")
+    assert sample_cmd[1:3] == ["-I", "-c"]
+    assert sample_cmd[4:] == ["a.db", "b.sheets.db", "out.json", "2026-12-04", "60"]
+
+    seen_calls: list[dict[str, str]] = []
+    fake_worker_script = (
+        "import json, pathlib, sys; "
+        "out = pathlib.Path(sys.argv[3]); "
+        "payload = {'report_date': sys.argv[4] or '2026-12-04', 'cards': ["
+        "{'topic': 'profile', 'title': 'Worker profile', "
+        "'text': '- North Mart Stock: 6 rows', "
+        "'files': ['north_mart_stock.xlsx'], 'numbers': [6.0]}"
+        "]}; "
+        "out.write_text(json.dumps(payload), encoding='utf-8')"
+    )
+
+    def _fake_worker_cmd(
+        corpus_db: str,
+        sheets_db: str,
+        out_json_path: str,
+        report_date: str,
+        budget_s: str,
+    ) -> list[str]:
+        seen_calls.append(
+            {
+                "corpus_db": corpus_db,
+                "sheets_db": sheets_db,
+                "out_json_path": out_json_path,
+                "report_date": report_date,
+                "budget_s": budget_s,
+            }
+        )
+        return [
+            sys.executable,
+            "-c",
+            fake_worker_script,
+            corpus_db,
+            sheets_db,
+            out_json_path,
+            report_date,
+            budget_s,
+        ]
+
+    monkeypatch.setenv("VOICE_AGENT_RAG_SHEET_SQL", "1")
+    monkeypatch.setenv("VOICE_AGENT_RAG_INSIGHTS", "1")
+    monkeypatch.setattr(insights_mod, "_load_v2_modules", lambda: None)
+    monkeypatch.setattr(insights_mod, "_worker_command", _fake_worker_cmd)
+
+    db_path = tmp_path / "sub.db"
+    report = ingest_mod.ingest(src, db_path, workers=0, ocr_run=False)
+    assert report.ok == 3
+    assert report.failed == 0
+    assert len(seen_calls) == 1
+    assert not Path(seen_calls[0]["out_json_path"]).exists()
+
+    report_md = insights_mod.insights_report_path(db_path).read_text(encoding="utf-8")
+    assert "Worker profile" in report_md
+    assert "North Mart Stock: 6 rows" in report_md
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute(
+            "SELECT section, text FROM chunk_data WHERE rel_key = ? ORDER BY ord",
+            (insights_mod.INSIGHTS_REL_KEY,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(rows) == 1
+    assert rows[0][0] == "Corpus insight: Worker profile"
+    assert "North Mart Stock: 6 rows" in rows[0][1]
+
+
+def test_subprocess_worker_timeout_skips_cleanly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Worker timeout logs one warning line, cleans temp file, and never fails ingest."""
+    ref_date = dt.date(2026, 12, 4)
+    src = _build_store_domain(tmp_path / "src_timeout", ref_date)
+
+    seen_out: list[Path] = []
+
+    def _slow_worker_cmd(
+        _corpus_db: str,
+        _sheets_db: str,
+        out_json_path: str,
+        _report_date: str,
+        _budget_s: str,
+    ) -> list[str]:
+        seen_out.append(Path(out_json_path))
+        return [sys.executable, "-c", "import time; time.sleep(5.0)"]
+
+    monkeypatch.setenv("VOICE_AGENT_RAG_SHEET_SQL", "1")
+    monkeypatch.setenv("VOICE_AGENT_RAG_INSIGHTS", "1")
+    monkeypatch.setenv("VOICE_AGENT_RAG_INSIGHTS_BUDGET_S", "0.05")
+    monkeypatch.setattr(insights_mod, "WORKER_TIMEOUT_GRACE_S", 0.05)
+    monkeypatch.setattr(insights_mod, "_load_v2_modules", lambda: None)
+    monkeypatch.setattr(insights_mod, "_worker_command", _slow_worker_cmd)
+    caplog.set_level(logging.WARNING, logger="voice_agent.rag.insights")
+
+    db_path = tmp_path / "timeout.db"
+    report = ingest_mod.ingest(src, db_path, workers=0, ocr_run=False)
+    assert report.ok == 3
+    assert report.failed == 0
+    assert seen_out and not seen_out[0].exists()
+    assert not insights_mod.insights_report_path(db_path).exists()
+    err_out = capsys.readouterr().err
+    assert "timed out" in caplog.text or "timed out" in err_out
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        cnt = conn.execute(
+            "SELECT COUNT(*) FROM chunk_data WHERE rel_key = ?",
+            (insights_mod.INSIGHTS_REL_KEY,),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert cnt == 0
 
 
 def test_insights_and_ingest_contain_no_dataset_names() -> None:

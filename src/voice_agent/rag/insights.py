@@ -12,12 +12,15 @@ import contextlib
 import datetime as dt
 import hashlib
 import importlib
+import json
 import logging
 import math
 import os
 import re
 import sqlite3
+import subprocess
 import sys
+import tempfile
 import time
 import types
 from collections.abc import Mapping, Sequence
@@ -31,9 +34,13 @@ from voice_agent.rag.file_cards import FileCard, card_to_json
 INSIGHTS_ENV = "VOICE_AGENT_RAG_INSIGHTS"
 INSIGHTS_BUDGET_ENV = "VOICE_AGENT_RAG_INSIGHTS_BUDGET_S"
 DEFAULT_INSIGHTS_BUDGET_S = 60.0
+WORKER_TIMEOUT_GRACE_S = 10.0
 INSIGHTS_REL_KEY = "insights/corpus-insights.md"
 INSIGHTS_CARD_TITLE = "Corpus insights (computed)"
 INSIGHTS_CONVERTER = "insight"
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_PIPELINE_PYTHON = _REPO_ROOT / "pipeline" / ".venv" / "bin" / "python"
 
 _FLAG_ON = frozenset({"1", "true", "on", "yes"})
 _TABULAR_FMTS = frozenset({"xlsx", "xlsm", "xls", "csv", "tsv"})
@@ -51,6 +58,7 @@ _COMPARE_FACT_KINDS = frozenset(
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _REPORT_DATE_LABEL_RE = re.compile(r"^(?:report[\s_]?date|as[\s_]?of|snapshot[\s_]?date)$", re.I)
 _MISSING = object()
+_SUPPRESS_IMPORT_WARN = False
 
 _log = logging.getLogger("voice_agent.rag.insights")
 
@@ -138,7 +146,7 @@ def _prefer_repo_pipeline_src() -> None:
 
     A root venv can carry an editable install of another checkout's ``voice_pipeline`` (older, no
     ``doc_analyze_v2``): the insights must use the analysis code that belongs to this tree."""
-    pipe_src = Path(__file__).resolve().parents[3] / "pipeline" / "src"
+    pipe_src = _REPO_ROOT / "pipeline" / "src"
     if not (pipe_src / "voice_pipeline" / "doc_analyze_v2.py").is_file():
         return
     pipe_str = str(pipe_src)
@@ -152,6 +160,20 @@ def _prefer_repo_pipeline_src() -> None:
     if pipe_str in sys.path:
         sys.path.remove(pipe_str)
     sys.path.insert(0, pipe_str)
+
+
+def _is_pipeline_disabled() -> bool:
+    return any(
+        sys.modules.get(name, _MISSING) is None
+        for name in ("voice_pipeline", "voice_pipeline.doc_analyze_v2")
+    )
+
+
+def _log_import_failure(msg: str) -> None:
+    if _SUPPRESS_IMPORT_WARN:
+        _log.debug(msg)
+    else:
+        _log_warn(msg)
 
 
 def _load_v2_modules() -> tuple[Any, Any, Any] | None:
@@ -171,7 +193,7 @@ def _load_v2_modules() -> tuple[Any, Any, Any] | None:
     except ModuleNotFoundError as exc:
         missing = exc.name or ""
         if missing == "voice_pipeline" and "voice_pipeline" not in sys.modules:
-            pipe_src = Path(__file__).resolve().parents[3] / "pipeline" / "src"
+            pipe_src = _REPO_ROOT / "pipeline" / "src"
             if (pipe_src / "voice_pipeline" / "doc_analyze_v2.py").is_file():
                 pipe_str = str(pipe_src)
                 if pipe_str not in sys.path:
@@ -192,7 +214,7 @@ def _load_v2_modules() -> tuple[Any, Any, Any] | None:
                         inserted.append(mod_name)
                 return _import_v2_triple()
             except Exception as stub_exc:
-                _log_warn(
+                _log_import_failure(
                     f"pipeline package not importable ({type(stub_exc).__name__}: {stub_exc}); "
                     "skipping"
                 )
@@ -201,10 +223,14 @@ def _load_v2_modules() -> tuple[Any, Any, Any] | None:
                 for mod_name in inserted:
                     sys.modules.pop(mod_name, None)
 
-        _log_warn(f"pipeline package not importable ({type(exc).__name__}: {exc}); skipping")
+        _log_import_failure(
+            f"pipeline package not importable ({type(exc).__name__}: {exc}); skipping"
+        )
         return None
     except Exception as exc:
-        _log_warn(f"pipeline package not importable ({type(exc).__name__}: {exc}); skipping")
+        _log_import_failure(
+            f"pipeline package not importable ({type(exc).__name__}: {exc}); skipping"
+        )
         return None
 
 
@@ -454,7 +480,8 @@ def _card_from_primitives(
     files = _filter_corpus_files(file_cands, corpus_set)
 
     _, section_labels = v2._compute_render_labels(non_empty, question="")
-    numbers = _collect_card_numbers(v2, non_empty, list(section_labels.values()))
+    fact_labels = [f.source_label for r in non_empty for f in r.facts if f.source_label]
+    numbers = _collect_card_numbers(v2, non_empty, [*section_labels.values(), *fact_labels])
     return InsightCard(
         topic=topic,
         title=title,
@@ -704,6 +731,105 @@ def _build_compare_card(
     )
 
 
+def _classify_graph_sources(
+    v2: Any,
+    passages_by_file: Mapping[str, Sequence[Mapping[str, Any]]],
+    graph_obj: Any,
+) -> tuple[list[str], list[str]]:
+    table_srcs = list(getattr(graph_obj, "table_sources", ()) or ())
+    tree_srcs = list(getattr(graph_obj, "tree_sources", ()) or ())
+    dag_srcs = list(table_srcs)
+    dag_seen = set(dag_srcs)
+    tree_seen = set(tree_srcs)
+
+    for rel_key in sorted(passages_by_file):
+        chunks: list[tuple[int, int, str]] = []
+        for idx, item in enumerate(passages_by_file[rel_key]):
+            if not isinstance(item, Mapping):
+                continue
+            txt = str(item.get("text") or item.get("content") or "")
+            if not txt.strip():
+                continue
+            raw_page = item.get("page")
+            if isinstance(raw_page, (int, float)):
+                page_num = int(raw_page)
+            elif isinstance(raw_page, str) and raw_page.strip().isdigit():
+                page_num = int(raw_page.strip())
+            else:
+                page_num = 0
+            chunks.append((page_num, idx, txt))
+        if not chunks:
+            continue
+        chunks.sort(key=lambda c: (c[0], c[1]))
+        src_text = "\n".join(c[2] for c in chunks)
+        sub_diag = v2.parse_diagram_edges(src_text)
+        if not sub_diag:
+            continue
+        if rel_key not in dag_seen:
+            if graph_obj.has_prereq_table:
+                if any(
+                    de.directed and de.src in graph_obj.nodes and de.dst in graph_obj.nodes
+                    for de in sub_diag
+                ):
+                    dag_srcs.append(rel_key)
+                    dag_seen.add(rel_key)
+            elif not graph_obj.has_tree and any(
+                de.src in graph_obj.nodes or de.dst in graph_obj.nodes for de in sub_diag
+            ):
+                dag_srcs.append(rel_key)
+                dag_seen.add(rel_key)
+        if (
+            rel_key not in tree_seen
+            and graph_obj.has_tree
+            and not tree_srcs
+            and any(
+                de.src in graph_obj.tree_nodes or de.dst in graph_obj.tree_nodes for de in sub_diag
+            )
+        ):
+            tree_srcs.append(rel_key)
+            tree_seen.add(rel_key)
+
+    return dag_srcs, tree_srcs
+
+
+def _label_graph_facts(
+    v2: Any,
+    facts: Sequence[Any],
+    sources: Sequence[str],
+) -> tuple[Any, ...]:
+    if not facts:
+        return ()
+    srcs = tuple(dict.fromkeys(s for s in sources if s))
+
+    def _name(src: str) -> str:
+        return str(v2.display_name(str(Path(src).with_suffix(""))))
+
+    label = ", ".join(_name(s) for s in srcs)
+    primary = srcs[0] if srcs else ""
+    extra_lbl_nums: list[float] = []
+    if len(srcs) > 1:
+        _, sec_nums = v2._extract_dates_and_numbers(", ".join(_name(s) for s in srcs[1:]))
+        extra_lbl_nums.extend(float(n) for n in sec_nums)
+    out: list[Any] = []
+    for fact in facts:
+        nums = tuple(dict.fromkeys([*fact.numbers, *extra_lbl_nums]))
+        out.append(
+            v2.Fact(
+                kind=fact.kind,
+                text=fact.text,
+                numbers=nums,
+                entities=fact.entities,
+                relevance=fact.relevance,
+                magnitude=fact.magnitude,
+                role=fact.role,
+                source_file=primary,
+                source_label=label,
+                covered_files=srcs,
+            )
+        )
+    return tuple(out)
+
+
 def _build_graph_card(
     v2: Any,
     passages_by_file: Mapping[str, Sequence[Mapping[str, Any]]],
@@ -729,14 +855,246 @@ def _build_graph_card(
     g_res = v2.graph_analyze(graph_obj, "", top_k=5)
     if not g_res.facts:
         return None
+
+    dag_srcs, tree_srcs = _classify_graph_sources(v2, passages_by_file, graph_obj)
+    dag_facts = [f for f in g_res.facts if not f.kind.startswith("tree_")]
+    tree_facts = [f for f in g_res.facts if f.kind.startswith("tree_")]
+
+    prims: list[Any] = []
+    if dag_facts:
+        eff_dag = dag_srcs or list(graph_obj.table_sources) or list(graph_obj.source_files)
+        labeled_dag = _label_graph_facts(v2, dag_facts, eff_dag)
+        primary_dag = eff_dag[0] if eff_dag else ""
+        prims.append(
+            v2.PrimitiveResult(
+                primitive="graph_analyze",
+                table_name=g_res.table_name,
+                file=primary_dag,
+                sheet="",
+                report_date="",
+                row_count=len(graph_obj.nodes),
+                facts=labeled_dag,
+                metrics=g_res.metrics,
+                matched_tokens=g_res.matched_tokens,
+                extra_files=tuple(eff_dag) if len(eff_dag) > 1 else (),
+            )
+        )
+    if tree_facts:
+        eff_tree = tree_srcs or list(graph_obj.tree_sources) or list(graph_obj.source_files)
+        labeled_tree = _label_graph_facts(v2, tree_facts, eff_tree)
+        primary_tree = eff_tree[0] if eff_tree else ""
+        tree_stem = Path(primary_tree).stem if primary_tree else "tree"
+        prims.append(
+            v2.PrimitiveResult(
+                primitive="graph_analyze",
+                table_name=f"graph__{v2._norm_name(tree_stem).replace(' ', '_') or 'tree'}",
+                file=primary_tree,
+                sheet="",
+                report_date="",
+                row_count=len(graph_obj.tree_nodes),
+                facts=labeled_tree,
+                metrics=g_res.metrics,
+                matched_tokens=g_res.matched_tokens,
+                extra_files=tuple(eff_tree) if len(eff_tree) > 1 else (),
+            )
+        )
+
     return _card_from_primitives(
         v2,
         topic="graph",
         title="Graph analysis: critical path, bottlenecks, and hierarchy",
-        prims=[g_res],
+        prims=prims or [g_res],
         corpus_set=corpus_set,
         route_class="graph",
     )
+
+
+def _fallback_report_date_iso(
+    report_date: str | dt.date | None,
+    sheets_db: Path | str | None,
+) -> str:
+    if isinstance(report_date, dt.datetime):
+        return report_date.date().isoformat()
+    if isinstance(report_date, dt.date):
+        return report_date.isoformat()
+    if isinstance(report_date, str) and report_date.strip():
+        with contextlib.suppress(ValueError):
+            return dt.date.fromisoformat(report_date.strip()[:10]).isoformat()
+    detected = _detect_sheets_report_date(sheets_db)
+    if detected is not None:
+        return detected.isoformat()
+    return dt.date.today().isoformat()
+
+
+def _worker_python() -> str:
+    if _PIPELINE_PYTHON.is_file():
+        return str(_PIPELINE_PYTHON)
+    return sys.executable
+
+
+def _worker_command(
+    corpus_db: str,
+    sheets_db: str,
+    out_json_path: str,
+    report_date: str,
+    budget_s: str,
+) -> list[str]:
+    src_dir = str(_REPO_ROOT / "src")
+    pipe_src = str(_REPO_ROOT / "pipeline" / "src")
+    bootstrap = (
+        "import sys; "
+        f"sys.path[:0] = [{src_dir!r}, {pipe_src!r}]; "
+        "from voice_agent.rag.insights import _worker_main; "
+        "raise SystemExit(_worker_main(sys.argv[1:]))"
+    )
+    return [
+        _worker_python(),
+        "-I",
+        "-c",
+        bootstrap,
+        corpus_db,
+        sheets_db,
+        out_json_path,
+        report_date,
+        budget_s,
+    ]
+
+
+def _worker_main(argv: Sequence[str]) -> int:
+    """Subprocess entrypoint that builds insight cards in-process and writes JSON."""
+    if len(argv) < 3:
+        _log_warn("worker missing required arguments")
+        return 2
+    corpus_arg = Path(argv[0]) if argv[0] else None
+    sheets_arg = Path(argv[1]) if argv[1] else None
+    out_json_path = Path(argv[2])
+    rep_arg = argv[3] if len(argv) > 3 and argv[3] else None
+    budget_val: float | None = None
+    if len(argv) > 4 and argv[4]:
+        with contextlib.suppress(ValueError):
+            budget_val = float(argv[4])
+
+    cards, rep_iso = _build_insights_with_date(
+        corpus_arg,
+        sheets_arg,
+        None,
+        rep_arg,
+        budget_s=budget_val,
+        allow_subprocess=False,
+    )
+    payload = {
+        "report_date": rep_iso,
+        "cards": [
+            {
+                "topic": c.topic,
+                "title": c.title,
+                "text": c.text,
+                "files": list(c.files),
+                "numbers": list(c.numbers),
+            }
+            for c in cards
+        ],
+    }
+    out_json_path.parent.mkdir(parents=True, exist_ok=True)
+    out_json_path.write_text(json.dumps(payload), encoding="utf-8")
+    return 0
+
+
+def _decode_worker_cards(raw_payload: Any, fallback_rep_iso: str) -> tuple[list[InsightCard], str]:
+    if isinstance(raw_payload, Mapping):
+        raw_cards = raw_payload.get("cards", ())
+        rep_iso = str(raw_payload.get("report_date") or fallback_rep_iso)
+    elif isinstance(raw_payload, list):
+        raw_cards = raw_payload
+        rep_iso = fallback_rep_iso
+    else:
+        return [], fallback_rep_iso
+
+    cards: list[InsightCard] = []
+    for item in raw_cards:
+        if not isinstance(item, Mapping):
+            continue
+        cards.append(
+            InsightCard(
+                topic=str(item.get("topic") or ""),
+                title=str(item.get("title") or ""),
+                text=str(item.get("text") or ""),
+                files=tuple(str(f) for f in item.get("files", ()) if f),
+                numbers=tuple(float(n) for n in item.get("numbers", ())),
+            )
+        )
+    return cards, rep_iso
+
+
+def _build_insights_subprocess(
+    corpus_db: Path | str | None,
+    sheets_db: Path | str | None,
+    report_date: str | dt.date | None,
+    *,
+    budget_s: float,
+) -> tuple[list[InsightCard], str]:
+    fallback_rep = _fallback_report_date_iso(report_date, sheets_db)
+    rep_arg = ""
+    if isinstance(report_date, dt.datetime):
+        rep_arg = report_date.date().isoformat()
+    elif isinstance(report_date, dt.date):
+        rep_arg = report_date.isoformat()
+    elif isinstance(report_date, str) and report_date.strip():
+        rep_arg = report_date.strip()[:10]
+
+    corpus_arg = str(corpus_db) if corpus_db is not None else ""
+    sheets_arg = str(sheets_db) if sheets_db is not None else ""
+    timeout_s = max(0.05, float(budget_s) + float(WORKER_TIMEOUT_GRACE_S))
+
+    fd, tmp_name = tempfile.mkstemp(prefix="insights_", suffix=".json")
+    os.close(fd)
+    out_json_path = Path(tmp_name)
+    try:
+        cmd = _worker_command(
+            corpus_arg,
+            sheets_arg,
+            str(out_json_path),
+            rep_arg,
+            f"{float(budget_s)}",
+        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            _log_warn(f"worker timed out after {timeout_s:.1f}s; skipping")
+            return [], fallback_rep
+        except OSError as exc:
+            _log_warn(f"worker launch failed ({type(exc).__name__}: {exc}); skipping")
+            return [], fallback_rep
+
+        stderr_lines = [ln.strip() for ln in (proc.stderr or "").splitlines() if ln.strip()]
+        if proc.returncode != 0:
+            detail = stderr_lines[-1] if stderr_lines else f"exit code {proc.returncode}"
+            _log_warn(f"worker failed (rc={proc.returncode}): {detail}")
+            return [], fallback_rep
+
+        for line in stderr_lines:
+            if line.startswith("insights: "):
+                _log_warn(line.removeprefix("insights: "))
+
+        if not out_json_path.is_file():
+            _log_warn("worker produced no output file; skipping")
+            return [], fallback_rep
+        raw_text = out_json_path.read_text(encoding="utf-8")
+        if not raw_text.strip():
+            return [], fallback_rep
+        payload = json.loads(raw_text)
+        return _decode_worker_cards(payload, fallback_rep)
+    except (OSError, ValueError, TypeError) as exc:
+        _log_warn(f"worker output invalid ({type(exc).__name__}: {exc}); skipping")
+        return [], fallback_rep
+    finally:
+        out_json_path.unlink(missing_ok=True)
 
 
 def _build_insights_with_date(
@@ -746,14 +1104,34 @@ def _build_insights_with_date(
     report_date: str | dt.date | None = None,
     *,
     budget_s: float | None = None,
+    allow_subprocess: bool = True,
 ) -> tuple[list[InsightCard], str]:
     """Compute verified deterministic insight cards and return ``(cards, report_date_iso)``."""
-    mods = _load_v2_modules()
-    if mods is None:
-        return [], dt.date.today().isoformat()
-    v2, _dc, dp = mods
+    global _SUPPRESS_IMPORT_WARN
 
     eff_budget = insights_budget_s() if budget_s is None else max(0.0, float(budget_s))
+    if _is_pipeline_disabled():
+        _load_v2_modules()
+        return [], _fallback_report_date_iso(report_date, sheets_db)
+
+    prev_suppress = _SUPPRESS_IMPORT_WARN
+    _SUPPRESS_IMPORT_WARN = allow_subprocess
+    try:
+        mods = _load_v2_modules()
+    finally:
+        _SUPPRESS_IMPORT_WARN = prev_suppress
+
+    if mods is None:
+        if allow_subprocess:
+            return _build_insights_subprocess(
+                corpus_db,
+                sheets_db,
+                report_date,
+                budget_s=eff_budget,
+            )
+        return [], _fallback_report_date_iso(report_date, sheets_db)
+    v2, _dc, dp = mods
+
     deadline = time.monotonic() + eff_budget
 
     resolved_sheets = Path(sheets_db) if sheets_db is not None else None
@@ -1051,3 +1429,7 @@ def apply_ingest_insights(
 
     _sync_insights_fts(conn, retriever, chunks)
     return len(chunks)
+
+
+if __name__ == "__main__":
+    raise SystemExit(_worker_main(sys.argv[1:]))
