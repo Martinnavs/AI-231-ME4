@@ -161,7 +161,7 @@ the web seam), registered-insight corpus. Spend **$0.43** total (44 + 7 calls).
 | hrd-011 | 3/3 · 3/3 | 1/3 · 1/3 |
 | hrd-013 | 2/6 · 6/6 | 4/6 · 6/6 |
 | hrd-014 | 0/7 · 0/7 | 0/7 · 0/7 |
-| **total** | **21/52 · 25/52** | **15/52 · 17/52** |
+| **total** | **21/54 · 25/54** | **15/54 · 17/54** |
 
 `me4zip_sealed_hard` (6 rows): GLM spoken 2/52, sections **15/52**; DeepSeek spoken 2/52,
 sections 11/52. Per row — `sh-001` 1/11·5/11 (DS 1/11·0/11), `sh-003` 0/8·2/8 (DS 0/8·3/8),
