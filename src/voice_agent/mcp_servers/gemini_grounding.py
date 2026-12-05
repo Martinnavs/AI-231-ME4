@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from voice_agent import gate
+from voice_agent import gate, trusted_sources
 
 GEMINI_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"
@@ -367,13 +367,21 @@ def publisher(title: str) -> str | None:
     return name or None
 
 
-def source_names(answer: Grounded, limit: int = 2) -> list[str]:
-    """The distinct publishers behind an answer, the page behind its first claim first."""
+def source_names(answer: Grounded, limit: int = 2, query: str | None = None) -> list[str]:
+    """The distinct publishers behind an answer, the page behind its first claim first.
+    Ticket 431: with ``query`` given, an official source of a matched topic names its site
+    first as 'the official <site> site' (replacing the plain name of that site)."""
     if not answer.sources:
         return []
     lead = min(answer.lead, len(answer.sources) - 1)
     order = [answer.sources[lead], *answer.sources[:lead], *answer.sources[lead + 1 :]]
-    return list(dict.fromkeys(n for title, _ in order if (n := publisher(title))))[:limit]
+    names = list(dict.fromkeys(n for title, _ in order if (n := publisher(title))))[:limit]
+    if query is not None:
+        official = trusted_official_name(answer, query)
+        if official:
+            names = list(dict.fromkeys([official, *[n for n in names if n not in official]]))
+            names = names[:limit]
+    return names
 
 
 # words that start a sentence without being a name: lowercased when "As per X," goes in front
@@ -413,12 +421,16 @@ def attribute(text: str, names: list[str], only_one: bool = False) -> str:
     return f"As per {who}, {text}"
 
 
-def source_sentence(answer: Grounded, changeable_fact: bool = False) -> str:
+def source_sentence(
+    answer: Grounded, changeable_fact: bool = False, query: str | None = None
+) -> str:
     """The trailing form: " Source: Nvidia." for the page behind the answer, " Sources: Nvidia
     and Forbes." for two sites, and for a fact that changes with one site " Source: Nvidia. Only
     one source found.". "" with no usable name. Research results carry it as a last line (the
-    server speaks it when the reply names no source); `attribute` is the spoken lead-in."""
-    names = source_names(answer)
+    server speaks it when the reply names no source); `attribute` is the spoken lead-in.
+    Ticket 431: with ``query`` given, the source names respect the matched topic's official
+    site (``source_names``)."""
+    names = source_names(answer, query=query)
     if not names:
         return ""
     if len(names) >= 2:
@@ -592,6 +604,46 @@ GATE_OUTCOMES = Path(
 HEDGE = "I couldn't confirm that with a search, so I won't guess."
 
 
+def trusted_hint(query: str) -> str:
+    """Ticket 431: the trusted-source priority instruction for a matched topic, appended to
+    the web system prompt (``SYSTEM`` and ``SYSTEM_RESEARCH`` alike, since both go through
+    ``request_body``). '' when the flag ``DOC_TRUSTED_SOURCES`` is off or no topic matches
+    the question - the prompts stay byte-identical to before."""
+    if not trusted_sources.flag_on():
+        return ""
+    topics = trusted_sources.match_topics(query)
+    return trusted_sources.search_hint(topics) if topics else ""
+
+
+def trusted_official_name(answer: Grounded, query: str) -> str | None:
+    """Ticket 431: the attribution name for an official source of a matched topic -
+    'the official UP Diliman site' when the answer is backed by such a site, else None
+    (flag off, no matched topic, or no official source)."""
+    if not trusted_sources.flag_on():
+        return None
+    topics = trusted_sources.match_topics(query)
+    if not topics:
+        return None
+    prov = trusted_sources.provenance(answer.sources, topics)
+    if not prov.official:
+        return None
+    name = publisher(prov.official[0]) or prov.official[0]
+    return f"the official {name} site"
+
+
+def trusted_tag(answer: Grounded, query: str) -> str:
+    """Ticket 431: the short spoken provenance suffix for a matched topic (' Official
+    source: ...' when an official site is cited; the unconfirmed sentence when there is
+    no official citation; the would-not-rely sentence when only avoid-list sources are
+    cited). '' when the flag is off or no topic matches - the reply stays unchanged."""
+    if not trusted_sources.flag_on():
+        return ""
+    topics = trusted_sources.match_topics(query)
+    if not topics:
+        return ""
+    return trusted_sources.tag(trusted_sources.provenance(answer.sources, topics))
+
+
 def request_body(
     query: str,
     today: str,
@@ -601,6 +653,8 @@ def request_body(
 ) -> dict[str, Any]:
     """The generateContent request: one place, so the capture script sends what `ask` sends."""
     system = (SYSTEM_RESEARCH if research else SYSTEM).format(today=today, place=place)
+    # ticket 431: the trusted-source hint (topic-gated, '' when the flag is off)
+    system += trusted_hint(query)
     return {
         "systemInstruction": {"parts": [{"text": system + (FORCE_SEARCH if force else "")}]},
         "contents": [{"parts": [{"text": query}]}],

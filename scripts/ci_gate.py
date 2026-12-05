@@ -55,7 +55,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -68,6 +68,8 @@ for _p in (REPO_ROOT / "src", REPO_ROOT / "pipeline" / "src", SCRIPTS_DIR):
     _sp = str(_p)
     if _sp not in sys.path:
         sys.path.insert(0, _sp)
+
+from voice_agent import trusted_sources  # noqa: E402 - needs the sys.path setup above
 
 DEFAULT_BASE_URL = os.environ.get("JUDGE_BASE_URL", "http://127.0.0.1:18080/v1")
 DEFAULT_MODEL = "Qwen/Qwen3.8-27B"
@@ -2436,6 +2438,11 @@ def make_openrouter_web(
     Used with ``CI_GATE_WEB_OR_MODEL`` so web rows can be measured with a cheap model. The call
     count is hard-capped (``max_calls``; each search costs about USD 0.02 of plugin fees), the
     key is read in-process and never printed, any failure returns None (an honest miss).
+
+    Ticket 431 (flag ``DOC_TRUSTED_SOURCES``, default OFF): the same topic-gated behaviour as
+    ``voice_pipeline.hard_mode.make_hard_web`` - the search hint in the system prompt, one
+    retry naming the official domains when no official citation, the provenance tag, and
+    ``avoid`` hosts dropped from the ``Sources:`` list.
     """
     state = {"calls": 0}
 
@@ -2459,15 +2466,16 @@ def make_openrouter_web(
         "Do not guess."
     )
 
-    async def _web(question: str) -> str | None:
+    async def _call_once(prompt: str, system_text: str) -> tuple[str, list[str]] | None:
+        """One ``:online`` call within the turn cap: (text, citation urls) or None."""
         if state["calls"] >= max_calls:
             return None
         state["calls"] += 1
         payload = {
             "model": f"{model}:online",
             "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": question},
+                {"role": "system", "content": system_text},
+                {"role": "user", "content": prompt},
             ],
             "max_tokens": 3000,
             "reasoning": {"effort": "low"},
@@ -2478,14 +2486,38 @@ def make_openrouter_web(
             msg = data["choices"][0]["message"]
             text = str(msg.get("content") or "").strip()
         except Exception as exc:  # noqa: BLE001 - an honest miss, never a guess
-            _trace_web(question, None, time.monotonic() - t0, type(exc).__name__)
+            _trace_web(prompt, None, time.monotonic() - t0, type(exc).__name__)
             return None
-        _trace_web(question, text, time.monotonic() - t0, "")
+        _trace_web(prompt, text, time.monotonic() - t0, "")
         if not text:
             return None
-        hosts: list[str] = []
+        urls: list[str] = []
         for ann in msg.get("annotations") or []:
             url = str((ann.get("url_citation") or {}).get("url") or "")
+            if url and url not in urls:
+                urls.append(url)
+        return text, urls
+
+    async def _web(question: str) -> str | None:
+        topics = trusted_sources.match_topics(question) if trusted_sources.flag_on() else []
+        system_text = system + (trusted_sources.search_hint(topics) if topics else "")
+        result = await _call_once(question, system_text)
+        if result is None:
+            return None
+        text, urls = result
+        if topics:
+            prov = trusted_sources.provenance([("", u) for u in urls], topics)
+            if not prov.official and state["calls"] < max_calls:
+                official = " and ".join(trusted_sources.official_domains(topics))
+                retried = await _call_once(f"Search {official} for: {question}", system_text)
+                if retried is not None:
+                    text, urls = retried
+                    prov = trusted_sources.provenance([("", u) for u in urls], topics)
+            text += trusted_sources.tag(prov)
+        hosts: list[str] = []
+        for url in urls:
+            if topics and trusted_sources.classify(url, topics) == "avoid":
+                continue
             host = url.split("//")[-1].split("/")[0]
             if host and host not in hosts:
                 hosts.append(host)
@@ -2901,6 +2933,31 @@ def _flag_on(flags: Mapping[str, str] | None, name: str) -> bool:
     return str(val or "").strip().lower() in frozenset({"1", "true", "on", "yes"})
 
 
+@contextlib.contextmanager
+def _exported_doc_flags(flags: Mapping[str, str] | None) -> Iterator[None]:
+    """Export ``DOC_*`` entries from ``flags`` into ``os.environ`` for an in-process run.
+
+    Mirrors ``run_questions_child_process`` (which merges ``flags`` into the child
+    environment) so env-only pipeline flags like ``DOC_QUOTE_NORM`` and
+    ``DOC_TRUST_INSIGHTS`` observe ``--flags`` in-process too. When no ``DOC_*`` flag
+    is set, ``os.environ`` is untouched.
+    """
+    doc_items = {str(k): str(v) for k, v in (flags or {}).items() if str(k).startswith("DOC_")}
+    if not doc_items:
+        yield
+        return
+    prev = {k: os.environ.get(k) for k in doc_items}
+    os.environ.update(doc_items)
+    try:
+        yield
+    finally:
+        for k, old in prev.items():
+            if old is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = old
+
+
 def _make_default_ask_fn(
     *,
     db_path: Path,
@@ -2924,6 +2981,8 @@ def _make_default_ask_fn(
     doc_sql_dedup: bool | None = None,
     doc_export: bool = False,
     outbox_dir: Path | None = None,
+    doc_hard_recap: bool = False,
+    doc_zero_evidence: bool = False,
 ) -> tuple[Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]], dict[str, Any]]:
     """Build real-lane or transport-backed ask_fn(row) -> result dict.
 
@@ -3133,6 +3192,10 @@ def _make_default_ask_fn(
                     cascade_kwargs["export"] = loop_export
                     if sheets_db_path is not None:
                         cascade_kwargs["sheets_db"] = sheets_db_path
+                if doc_hard_recap:
+                    cascade_kwargs["hard_recap"] = True
+                if doc_zero_evidence:
+                    cascade_kwargs["zero_evidence"] = True
 
                 res, loop_trace = await _doc_loop.cascade(
                     question,
@@ -3203,6 +3266,11 @@ def _make_default_ask_fn(
         }
         if doc_export:
             row_out["export_files"] = list((loop_trace or {}).get("export_files") or ())
+        if doc_hard_recap:
+            row_out["recap"] = (loop_trace or {}).get("recap")
+            row_out["recon"] = (loop_trace or {}).get("recon")
+        if doc_zero_evidence:
+            row_out["zero_evidence"] = (loop_trace or {}).get("zero_evidence")
         return row_out
 
     guard["_index"] = index
@@ -3342,6 +3410,15 @@ def run_questions_stage(
     doc_conflict = _flag_on(flags, "DOC_CONFLICT")
     doc_sql_dedup = _flag_on(flags, "DOC_LOOP_SQL_DEDUP")
     doc_export = _flag_on(flags, "DOC_EXPORT")
+    # ticket 420: the hard-mode RECAP needs BOTH the flag and the gate's hard-mode
+    # env (large budget); either alone leaves the row keys unchanged.
+    hard_mode_gate = os.environ.get("CI_GATE_HARD_MODE", "").strip().lower() in frozenset(
+        {"1", "true", "on", "yes"}
+    )
+    doc_hard_recap = _flag_on(flags, "DOC_HARD_RECAP") and hard_mode_gate
+    # ticket 435: empty/zero results are evidence (default off; a flag map entry
+    # alone turns it on; the RECAP flag also activates it inside the loop).
+    doc_zero_evidence = _flag_on(flags, "DOC_ZERO_EVIDENCE")
     index_to_close: Any = None
     if ask_fn is None:
         if os.environ.get("CI_GATE_FAKE_ASK", "").strip():
@@ -3384,29 +3461,32 @@ def run_questions_stage(
         elif db_path is None or corpus_dir is None:
             raise GateError("db_path and corpus_dir required when ask_fn is not injected")
         else:
-            ask_fn, guard = _make_default_ask_fn(
-                db_path=db_path,
-                corpus_dir=corpus_dir,
-                lane=lane,
-                answerer=answerer,
-                max_usd=max_usd,
-                ledger=ledger,
-                model=model,
-                base_url=base_url,
-                today=today,
-                budget_s=budget_s,
-                transport=transport,
-                gemini_inner_request=gemini_inner_request,
-                multifile=multifile,
-                doc_loop=doc_loop,
-                doc_bridge=doc_bridge,
-                web=web,
-                doc_analyze_v2=doc_analyze_v2,
-                doc_conflict=doc_conflict,
-                doc_sql_dedup=doc_sql_dedup,
-                doc_export=doc_export,
-                outbox_dir=(out_dir / "outbox") if doc_export else None,
-            )
+            with _exported_doc_flags(flags):
+                ask_fn, guard = _make_default_ask_fn(
+                    db_path=db_path,
+                    corpus_dir=corpus_dir,
+                    lane=lane,
+                    answerer=answerer,
+                    max_usd=max_usd,
+                    ledger=ledger,
+                    model=model,
+                    base_url=base_url,
+                    today=today,
+                    budget_s=budget_s,
+                    transport=transport,
+                    gemini_inner_request=gemini_inner_request,
+                    multifile=multifile,
+                    doc_loop=doc_loop,
+                    doc_bridge=doc_bridge,
+                    web=web,
+                    doc_analyze_v2=doc_analyze_v2,
+                    doc_conflict=doc_conflict,
+                    doc_sql_dedup=doc_sql_dedup,
+                    doc_export=doc_export,
+                    outbox_dir=(out_dir / "outbox") if doc_export else None,
+                    doc_hard_recap=doc_hard_recap,
+                    doc_zero_evidence=doc_zero_evidence,
+                )
             index_to_close = guard.pop("_index", None)
     elif answerer == "gemini" and transport is not None:
         # Wrap injected ask_fn only if caller supplied raw transport rather than pre-guarded ask_fn
@@ -3556,12 +3636,18 @@ def run_questions_stage(
                     rec["export_files"] = [
                         str(f) for f in (res.get("export_files") or ()) if str(f).strip()
                     ]
+                if doc_hard_recap:
+                    rec["recap"] = res.get("recap")
+                    rec["recon"] = res.get("recon")
+                if doc_zero_evidence:
+                    rec["zero_evidence"] = res.get("zero_evidence")
                 scored_rows.append(rec)
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 fh.flush()
 
     try:
-        asyncio.run(_run_all())
+        with _exported_doc_flags(flags):
+            asyncio.run(_run_all())
     finally:
         if index_to_close is not None:
             index_to_close.close()

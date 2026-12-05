@@ -1,104 +1,117 @@
-# ME3: a voice assistant on a laptop CPU and a Raspberry Pi
+# AI-231 ME4: a grounded document-QA voice agent on a laptop CPU and a Raspberry Pi
 
-**BLUF.** You talk to a laptop microphone. Speech recognition, speech synthesis and a 350M tool router run on the laptop CPU; a Raspberry Pi 4 runs the agent and its tools and plays the answer on a USB loudspeaker; Gemini and web search are in the cloud. It does home commands (shown on a panel), music (Spotify), questions with web search, and "big tasks" (builds a page, publishes it to GitHub Pages). End of speech to first sound: **1.69 s mean, 2.48 s p95** on the class benchmark. Weak spots: the first model token is slow (p95 1.92 s), it still answers side talk (5 of 6 clips), and every number below is one run on 12 clips per group.
+A spoken and text document assistant built on top of the ME3 laptop-CPU + Raspberry Pi 4 voice stack. Drop a folder or `.zip` of mixed files (PDF, DOCX, XLSX, PPTX, CSV, HTML, Markdown, scans) and ask questions aloud or from the terminal. Documents are parsed once by a standalone ingest step into a read-only SQLite + FTS5 corpus with spreadsheet formula evaluation, SQL side tables, vector diagram extraction, and local or OpenRouter Gemini vision OCR. Questions run through a grounded document lane with quote verification, a bounded agentic read/SQL loop, conflict detection, and deterministic analysis; short answers are spoken aloud (headline <= 45 words) while long answers and exported CSV/HTML tables land on a mobile-friendly LAN outbox page.
+
+Read first: [`docs/FREEZE-DRAFT-2026-12-05.md`](docs/FREEZE-DRAFT-2026-12-05.md) (what ships, flag table, checklist), [`docs/TOMBSTONES.md`](docs/TOMBSTONES.md) (closed decisions — read before proposing changes), [`docs/QUICKSTART.md`](docs/QUICKSTART.md) (fresh clone to demo and your own zip), [`docs/CI-GATE.md`](docs/CI-GATE.md) (regression gate), [`docs/INGEST.md`](docs/INGEST.md) (standalone ingest and `DbIndex`), [`docs/EVAL-PROTOCOL-2026-12-04.md`](docs/EVAL-PROTOCOL-2026-12-04.md) (eval rules and final holdout), [`docs/HANDOFF-AGENT-PROMPT-2026-12-04-PM.md`](docs/HANDOFF-AGENT-PROMPT-2026-12-04-PM.md) (latest handoff), and [`docs/CLEANUP-PLAN-2026-12-05.md`](docs/CLEANUP-PLAN-2026-12-05.md) (freeze cleanup inventory). Full document list: [`docs/INDEX.md`](docs/INDEX.md).
+
+## How a question flows
 
 ```
-laptop mic -> VAD -> Parakeet ASR -> [router 350M: one tool call, or escalate] -> Pi: agent (Pipecat) -> Gemini + tools (MCP)
-                                                                                    |-> home dashboard   |-> Spotify   |-> web, docs, delegate
-laptop Kitten TTS -> Pi mixer -> USB loudspeaker              (barge-in: speech detected -> stop playback and the model)
+zip / folder -> ingest (text + xlsx formulas + vector diagrams + side SQL tables + OCR) -> corpus.db + .fts + .sheets.db
+question     -> doc lane (wholedoc reader + quote verification) -> bounded loop / SQL / V2 analysis -> spoken headline (<= 45 words)
+                                                                                                   |-> LAN outbox (full MD / HTML / CSV)
 ```
 
-| Where | What |
+1. **Ingest:** `make ingest` (or the LAN upload UI via `make ui`) parses every file once into `corpus.db`, builds the FTS5 index (`corpus.db.fts`) and spreadsheet/DOCX side tables (`corpus.db.sheets.db`), and runs OCR (`local`, `vision`, or `auto`).
+2. **Document lane:** `DbIndex` retrieves file windows and file cards; the reader verifies verbatim quotes and numbers before accepting an answer, and flags cross-file entity conflicts when `DOC_CONFLICT=1`.
+3. **Loop / V2 analysis:** On misses or aggregate/comparison asks, the bounded cascade (`DOC_LOOP`) searches, reads segments, or runs read-only SQL over `.sheets.db` (and exports tables when `DOC_EXPORT=1`); `DOC_ANALYZE_V2` handles structured rollups, joins, and graph queries when enabled.
+4. **Spoken answer + outbox:** Short factual answers are spoken directly; long, structured, or tabular answers speak a concise headline and publish the full Markdown/HTML/CSV entry to the LAN outbox (`DOC_OUTBOX=1`).
+
+## Layout
+
+| Folder | What is in it |
 |---|---|
-| Laptop (CPU only) | Silero VAD, Parakeet speech recognition, Kitten TTS, the router (`llama-server`), the live client `doc_chat` (barge-in, echo guard, loudness and addressee gates) |
-| Raspberry Pi 4 | the agent server and its MCP servers (docs, web, search, delegate, music, time, speech), the home dashboard, the apps server, the loudspeaker mixer |
-| Cloud | Gemini (the agent's model), Tavily and Google search, Claude Haiku (the delegate that builds pages) |
-| Link | one Ethernet cable laptop to Pi (link-local, about 1.5 ms); the Pi also needs internet |
+| `src/voice_agent/rag/` | standalone ingest writer (`ingest.py`), read-only `DbIndex`, direct readers, formula evaluator, SQL side-table builder (`sheet_sql.py`), vector diagrams, local & vision OCR (`ocr.py`, `vision_ocr.py`), zip guards |
+| `src/voice_agent/ui/` | stdlib LAN upload UI (`upload_server.py` + self-contained `static/index.html`) |
+| `src/voice_agent/mcp_servers/` | MCP servers for docs, web search/grounding, home, music, code sandbox, delegate |
+| `src/doc_chat/`, `src/lan_speech/` | live voice client (VAD, barge-in, echo guard, addressee gate) and laptop speech server (Parakeet STT, Kitten TTS) |
+| `pipeline/` | separate `uv` project and venv (`pipecat-ai`): `agent_server.py`, `doc_reader.py`, `doc_loop.py`, `doc_analyze_v2.py`, `doc_conflict.py`, `intent_parser.py`, `hard_mode.py`, `outbox.py`, `outbox_ui.py` |
+| `examples/` | bundled synthetic 2-file sample corpus (`examples/sample-corpus/`) for offline `make demo` |
+| `scripts/` | `ci_gate.py`, `ask_docs.py`, `ocr_status.py`, `qwen_rubric_judge.py`, stack launchers (`scripts/stack/`), retired experiments (`scripts/experiments/`) |
+| `eval/` | dev and burned regression sets (`golden/`, `me4zip_*`, `me3_general/`, `upd_brief/`), plus the sealed `final_holdout/` (never opened; aggregates only after freeze) |
+| `tests/`, `pipeline/tests/` | offline unit and integration tests (root `.venv` and `pipeline/.venv`) |
+| `docs/` | freeze draft, tombstones, eval protocol, quickstart, tickets (`docs/tickets/`), research (`docs/research/`), archived historical notes (`docs/archive/`) |
 
-## Results (final build, Pi, one run, class benchmark `fdbench`, seed 922546)
-
-| Measure | Result | Target |
-|---|---|---|
-| End of speech to first audio, mean / p95 (30 phrases) | **1.69 / 2.48 s** | < 4 s |
-| ASR final / LLM first token / TTS first audio, mean | 0.33 / 1.12 / 0.23 s | < 0.8 / 1.5 / 0.6 s |
-| Barge-in, playback stopped, mean / p95 | 0.65 / 0.89 s | < 0.8 s |
-| Turn-taking (12 clips) / interruption v1 (11) | 12/12 / 11/11 answered | |
-| Interruption v1.5, stopped and answered | 11/12 | |
-| False turn-taking on TV, background, side talk, noise (24 clips), lower is better | **7/24** (TV 0, noise 0, background 2/6, side talk 5/6); 19/24 without the gates | |
-| Pause take-over / backchannel resumed | 17 % and 25 % / 83 % | |
-
-Not measured on the final build: word error rate (the phrase draw broke it), a spoken session with hedging on, a noisy real room. Method and every table: `docs/PROGRESS-2026-11-11.md` sections 21 to 29.
-
-## Prerequisites (set up before the quickstart)
-
-| Need | Why | How |
-|---|---|---|
-| Laptop: Linux x64, 4+ cores, microphone, [`uv`](https://docs.astral.sh/uv/), `git`, `curl`, `rsync`, PipeWire/PulseAudio (`pactl`) | the live stack | tested on Arch, HP EliteBook 840 G8 |
-| Raspberry Pi 4 (4 GB), Raspberry Pi OS 64-bit, USB loudspeaker, Ethernet cable to the laptop, ssh key login | the harness and the speaker | on the Pi: `sudo apt install python3-venv python3-dev build-essential libsndfile1 libportaudio2 rsync` |
-| The Pi has internet (Wi-Fi) | Gemini, search | a Wi-Fi profile with its password stored system-wide (`sudo nmcli device wifi connect ...`), or a keyring-less headless login fails |
-| Gemini API key | the agent's model | <https://aistudio.google.com/apikey> to `~/.secrets/google-ai-studio/api-key.txt` |
-| Tavily key (free, 1,000 credits a month) | web research | <https://tavily.com> to `~/.secrets/tavily/api-key.txt` |
-| OpenRouter key | the delegate (Claude Haiku) and the benchmark judge | `~/.secrets/openrouter/api-key.txt` |
-| **Spotify**: a Premium account, the Spotify desktop app logged in on the laptop, a developer app | music (searched by the Web API, played by the app into a private sink that the Pi speaker replays) | <https://developer.spotify.com/dashboard>: create an app, redirect URI `http://127.0.0.1:8888/callback`, save the client id to `~/.secrets/spotify/client-id.txt` and the secret to `~/.secrets/spotify/api-key.txt`, then `make spotify-login` once |
-| A shared session token | every laptop/Pi connection | `umask 077; python3 -c "import secrets;print(secrets.token_urlsafe(24))" > ~/.config/lan_speech_token`, the same file on the Pi |
-| Keys on the Pi | the agent, search and the delegate run there | `scp` the key files for Gemini, Tavily, OpenRouter (and Google Maps) to the same paths under the Pi's `~/.secrets/` (`chmod 700 ~/.secrets`, `chmod 600` the files); the Spotify files stay on the laptop |
-| Optional: Google Maps key (Places API New) | nearby-places tools | `~/.secrets/google-maps/api-key.txt` |
-| Optional: GitHub token and a public demo repository | "publish it" to GitHub Pages | `config/publish.toml` on the Pi only (`repo = "https://github.com/<you>/<repo>"`), token in `~/.secrets/github/pat` on the Pi (see `docs/PUBLISH-PAGES.md`) |
-| Optional: your profile | "make me a page about me" | `cp config/profile.example.md config/profile.md`, fill it in (git-ignored; `docs/PROFILE.md`) |
-
-Keys are read by the code at run time and never printed; `~/.secrets/` is never committed.
-
-## Quickstart
+## Setup
 
 ```bash
-git clone https://github.com/Martinnavs/AI-231-ME3 && cd AI-231-ME3
-uv sync --group laptop && make pipeline-sync          # the two Python environments
-uv run python scripts/fetch_laptop_models.py          # speech models into models/ (checksummed)
-make setup-router                                     # the router GGUF (Hugging Face) + a prebuilt llama.cpp, ~250 MB
-make setup-kitten                                     # the Kitten TTS voice (not a project dependency)
-ssh <pi> 'mkdir -p ~/Documents/AI-231-ME3'            # where the repo lives on the Pi
-PI_USER=<pi user> PI_KEY=~/.ssh/<key> make pi-detect  # finds the Pi on the cable, writes config/pi.env
-PI_RESTART=none make pi-sync && make pi-env           # this repo's code (a git ref, reproducible) and pi.env to the Pi
-ssh <pi> 'cd ~/Documents/AI-231-ME3 && deploy/install-pi.sh --venvs'   # Pi environments and systemd units
-make pi-firewall && make pi-tune                      # once: open the cable ports (sudo), Pi performance settings
-make calibrate                                        # your room and voice, about 4 minutes; `make talk` reads the result
-make up                                               # router, speech, Pi services; prints the home dashboard address
-make talk                                             # speak
+make setup             # uv sync (.venv) + make pipeline-sync (pipeline/.venv) + checks secret filenames
 ```
 
-Say "turn the lights purple", "set a timer for an hour and a half", "who is the current mayor of Cebu City", "play something by Eraserheads", "make me a one-page site about sourdough", "publish it". Open the dashboard address that `make up` prints in a laptop browser to see the home commands land. `make down` stops everything; `make status` is read-only. Day-to-day: `make pi-sync` after a commit, `make pi-mode MODE=demo|benchmark` for the search budget.
+`make setup` checks for secret files by filename only (`~/.secrets/google-ai-studio/api-key.txt`, `~/.secrets/openrouter/api-key.txt`, `~/.secrets/tavily/api-key.txt`, `~/.config/lan_speech_token`) and never reads or prints their values. No keys are needed for `make demo` or `make freeze-check`.
 
-## Reproduce the numbers
+Do not run `uv run` or `uv sync` from a copied or symlinked tree; use the real repository.
 
-| Step | How |
-|---|---|
-| Unit tests (free, 3 minutes) | `make check-all && make test-all` (one known failure that needs a running speech server) |
-| Latency and conversation benchmark | the class harness `fd-benchmark/` (provided by the course, git-ignored) over two virtual audio cables: `docs/FDBENCH-FIRST-PASS.md` has the method and commands; this build's runs are in `docs/PROGRESS-2026-11-11.md` section 29. Use `make calibrate` first, `make pi-mode MODE=benchmark` (no Tavily credits), `--rounds 12 --seed 922546`. About 90 minutes, about $0.30 for the judge |
-| The loudness gate, offline and free | `scripts/voice_gate_replay.py --gap 10` |
-| The agent benchmark, offline and free (19 of 39 cases; `docs/AGENT-BENCHMARK.md`) | `cd pipeline && uv run python -m voice_pipeline.benchmark` |
-| Document retrieval metrics (Recall@k, MRR on the golden set), offline and free (`docs/RAG.md`) | `uv run python -m voice_agent.rag.metrics` |
-| The live test script (music, talking background) | `scripts/live_test_report.py --print`, speak it, `scripts/live_test_report.py` scores the session |
+## Make recipes
 
-## The router model
+`make help` lists every target. Free means no API spend. "Needs you" means a microphone or live hardware.
 
-A Granite 4.0 H 350M with a LoRA adapter, distilled from a 1B teacher on template-generated data; it writes one tool call per request or `escalate`. `make setup-router` downloads the ready GGUF: <https://huggingface.co/martinnavs/granite-4.0-h-350m-router-kd-web4-s0-GGUF> (the adapter: <https://huggingface.co/martinnavs/granite-4.0-h-350m-router-kd-web4-s0>). To retrain it and follow the methodology (data generator, teacher, distillation, evaluation, model card): <https://github.com/Martinnavs/ME3-LoRA-training>, then `scripts/setup_router_gguf.sh` with `ROUTER_REPO=<your adapter>` turns your adapter into the GGUF `make up` serves.
+| Recipe | What it does | Cost |
+|---|---|---|
+| `make setup` | sync root `.venv` and `pipeline/.venv`, check secret file names (never prints values) | free |
+| `make demo` (`OUT=out/demo`) | ingest `examples/sample-corpus` and ask two questions end to end offline using fakes | free |
+| `make freeze-check` | ruff lint + format check on shipped code + root and pipeline test suites (one-screen PASS/FAIL) | free |
+| `make ingest ZIP=<zip or folder>` (`OUT=out/corpus`, `OCR=auto\|local\|vision`, `VISION_MAX_USD=0.10`) | parse documents, build FTS5 + `.sheets.db`, and run OCR (`OCR=auto` uses vision when OpenRouter key exists, else local) | free (`local`) / spends (`vision`, capped) |
+| `make ocr-status` (`OUT=out/corpus`) | print `read`, `pending`, `skipped`, `unread` OCR image counts from `corpus.db` | free |
+| `make ask Q="..."` (`OUT=out/corpus`, `ANSWERER=qwen\|fake\|gemini\|openrouter`, `MAX_USD=`) | ask one question through the real document lane; prints `Answer:`, `Status:`, `Files:` | free (`qwen`/`fake`) / spends (`gemini`/`openrouter`, cap required) |
+| `make ui` (`PORT=8780`, `UI_WORKSPACE=~/me4-workspace`) | start the stdlib LAN upload UI (drop files/zip, pick OCR mode, poll status, download `corpus.db`) | free |
+| `make outbox` (`PORT=8765`, `OUTBOX_DIR=~/.cache/me4/outbox`) | serve the mobile-friendly LAN outbox folder (search, badges, downloads, 15 s auto-refresh) | free |
+| `make eval-regression` (`GOLDEN=eval/me4zip_sealed`, `CORPUS_DIR=out/sql-corpus`, `OUT=out/eval-regression`) | run the free local Qwen regression battery via `scripts/ci_gate.py` with the freeze flag set | free (local Qwen relay) |
+| `make eval-judge RUN=<out dir> GOLD=<eval dir>` | run the local Qwen rubric judge on open-ended rows in `RUN` against `GOLD` | free (local Qwen relay) |
+| `make check-all` / `make test-all` | full ruff + mypy and full pytest suites for root and `pipeline/` | free |
+| `make pi-detect`, `make up` / `make run`, `make talk`, `make down`, `make status` | voice + document stack (`ME4_UI=1` adds upload UI, `DOC_OUTBOX=1` enables outbox) | live audio, needs you |
+| `make text-up`, `make text`, `make text-down` | text-only local agent server and terminal chat (`NO_ROUTER=1` for Gemini only) | free (local) / spends (cloud LLM) |
+| `make pi-sync`, `make pi-mode MODE=...`, `make pi-env`, `make pi-firewall`, `make pi-tune` | Pi deployment and configuration | touches the Pi, ask first |
 
-## Where everything else is
+## Test it yourself, in this order
 
-| Need | Read |
-|---|---|
-| Every make recipe, test order, layout | [`docs/USAGE.md`](docs/USAGE.md) |
-| How a turn flows, ports, servers | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| The home dashboard (open values, API) | [`docs/HOME-DASHBOARD.md`](docs/HOME-DASHBOARD.md) |
-| Chat with your own documents (drop folder, answers, limits) | [`docs/RAG.md`](docs/RAG.md) |
-| Documents on the Pi (`pi-rag` group, all nine formats, check script) | [`docs/RAG-PI.md`](docs/RAG-PI.md) |
-| The Pi: commands, Wi-Fi, systemd | [`deploy/PI-HARNESS-COMMANDS.md`](deploy/PI-HARNESS-COMMANDS.md), `make pi-sync` |
-| Latest measurements and every decision | [`docs/PROGRESS-2026-11-11.md`](docs/PROGRESS-2026-11-11.md) |
-| Industry comparison, latency work | [`docs/INDUSTRY-COMPARISON.md`](docs/INDUSTRY-COMPARISON.md), [`docs/LATENCY.md`](docs/LATENCY.md) |
-| Publishing pages, the owner profile | [`docs/PUBLISH-PAGES.md`](docs/PUBLISH-PAGES.md), [`docs/PROFILE.md`](docs/PROFILE.md) |
-| Every doc, listed | [`docs/INDEX.md`](docs/INDEX.md) |
-| The map for a new maintainer | [`docs/HANDOFF.md`](docs/HANDOFF.md) |
+1. **Offline end-to-end demo (free, ~15 s).**
+   ```bash
+   make demo
+   ```
+   Expected: ingests the 2 synthetic files in `examples/sample-corpus/` (5 chunks, 0 images), prints `OCR complete: 1`, and answers both sample questions with `Status: accepted` citing `policies.md` (`$65 per day`) and `inventory.csv` (`USB-C Hub 7-Port`, `stock: 0`, `unit_price_usd: 39.00`).
 
-Licence: code is MIT ([`LICENSE`](LICENSE)). The router model is Apache 2.0, as its Granite base model.
+2. **Code quality and test suites (free, ~3 min).**
+   ```bash
+   make freeze-check
+   ```
+   Expected: prints a one-screen summary with `PASS` for `ruff check`, `ruff format --check`, `root pytest`, and `pipeline pytest`, exiting `0`.
 
-`main` holds only what runs the assistant; research, experiments and history are on the `agy/interrupts` branch (`tools/promote/README.md` explains the split).
+3. **Ingest your own zip or folder and inspect OCR (free with `OCR=local`).**
+   ```bash
+   make ingest ZIP=/path/to/docs.zip OUT=out/my-corpus OCR=local
+   make ocr-status OUT=out/my-corpus
+   ```
+   Expected: writes `out/my-corpus/corpus.db`, `.fts`, and `.sheets.db`, prints file/chunk counts and RSS, and `ocr-status` lists `total`, `read`, `pending`, `skipped`, and `unread` image counts. For scanned pages with an OpenRouter key in `~/.secrets/openrouter/api-key.txt`, pass `OCR=auto` or `OCR=vision VISION_MAX_USD=0.10`. Or run `make ui` and drop the zip in a browser at `http://<LAN-IP>:8780/`.
+
+4. **Ask a question through the real document lane (free with local Qwen relay or `ANSWERER=fake`).**
+   ```bash
+   make ask Q="What is the travel meal per-diem?" OUT=out/demo ANSWERER=fake
+   make ask Q="What is the equipment approval threshold?" OUT=out/demo ANSWERER=qwen
+   ```
+   Expected: prints `Answer:`, `Status: accepted`, and `Files: policies.md`. Paid cloud runs (`ANSWERER=gemini` or `openrouter`) refuse to run without `MAX_USD=<cap>`.
+
+5. **Regression battery against local Qwen (free, needs local Qwen relay on `:18080`).**
+   ```bash
+   make eval-regression GOLDEN=eval/me4zip_sealed CORPUS_DIR=out/sql-corpus OUT=out/eval-sealed
+   ```
+   Expected: runs `scripts/ci_gate.py --stage questions --reuse-corpus --answerer qwen` with `FREEZE_FLAGS` and writes `report.json` and `report.md` (accuracy beside right-file rate, decoys refused, latency). For rubric rows, follow with `make eval-judge RUN=out/eval-sealed GOLD=eval/me4zip_sealed_hard`.
+
+6. **Outbox viewer and full voice stack (optional, needs hardware for voice).**
+   ```bash
+   make outbox PORT=8765
+   ME4_UI=1 DOC_OUTBOX=1 make run
+   ```
+   Expected: `make outbox` serves the responsive outbox index on port `8765`; `make run` starts the voice + document stack (and upload UI / outbox when those opt-in flags are set). Stop with `make down`.
+
+## Flags
+
+All answering, ingest, OCR, hard-mode, and outbox feature flags — along with their defaults, evidence, and open risks — are tracked in the flag table of [`docs/FREEZE-DRAFT-2026-12-05.md`](docs/FREEZE-DRAFT-2026-12-05.md) and inventoried in [`docs/CLEANUP-PLAN-2026-12-05.md`](docs/CLEANUP-PLAN-2026-12-05.md). Closed flag decisions (`DOC_INTENT_COUNTS`, `DOC_TRUNC_GUARD`, `DOC_SQL_AUTHOR`, `DOC_ANALYZE`) are recorded in [`docs/TOMBSTONES.md`](docs/TOMBSTONES.md).
+
+## Results
+
+Headline numbers: deferred until the freeze (pending changes to the hard questions); see docs/FREEZE-DRAFT-2026-12-05.md for the current dev numbers.
+
+## Rules for working here
+
+Add files to git by explicit path only, never `git add -A` (`.venv`, `pipeline/.venv`, and `out` are symlinks in worktrees and must never be committed). Do not push without the owner's word, and never move tag `me4-rc-2026-11-27`. Never open `eval/final_holdout/` or tune on it. Never read or print anything under `~/.secrets/`. Never start paid runs without an explicit spend cap. Details: [`docs/TOMBSTONES.md`](docs/TOMBSTONES.md).

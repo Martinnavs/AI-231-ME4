@@ -11,6 +11,24 @@ Goal: replace our laptop estimates with measurements. Nothing here needs sudo ex
     # RapidOCR needs the `rapidocr` package and the model files in assets/ocr/
     # (en_PP-OCRv4_mobile_rec.onnx, en_dict.txt, ch_PP-OCRv4_det_infer.onnx; ~14 MB). Not bundled yet.
 
+## 2b. OCR backend policy (recommended: vision, with a local fallback)
+    # Production: read image pages with the hosted vision model, capped in USD,
+    # and keep a local engine installed as the safety net.
+    export OCR_BACKEND=vision
+    export VISION_OCR_MAX_USD=2.00          # required in vision mode; a USD cap
+    # The OpenRouter key must exist on the Pi: ~/.secrets/openrouter/api-key.txt
+
+With `OCR_BACKEND=vision` the ingest sends each page to the vision model (Gemini
+3.1 flash lite via OpenRouter). If a page's vision call is refused (spend cap),
+fails after its retry, or there is no key, the page is read by the local engine
+(RapidOCR/tesseract) instead of being skipped — its provenance records
+`backend="local"`, `fallback_from="vision"` and the reason (`cap`/`call`/`nokey`),
+and the phase ends with `ocr: vision fallback to local on N page(s) (...)` when
+any page fell back. A genuine `NO_TEXT` reply is a real "no text here" answer and
+does NOT fall back. With `OCR_BACKEND` unset the ingest stays fully local
+(byte-identical to today). Keep `~/.secrets/openrouter/api-key.txt` present on the
+Pi even in local mode if you want vision to be usable when it is switched on.
+
 ## 3. The one command (about 5-10 min for the 44-file zip)
     PYTHONPATH=src uv run python scripts/me4_pi_check.py /path/to/ipo44.zip \
         --work /tmp/pi-check --out ~/pi-check.json
