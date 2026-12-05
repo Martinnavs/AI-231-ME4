@@ -52,3 +52,20 @@ Required runs $0.83; stopped first launch $0.13; diagnostics about $0.70; total 
 Pipeline suite: 2,887 passed, 2 failed before this commit. Both were stale tests (a fake
 `_ask_docs` without the `on_say` argument; a test relying on an untracked `corpus/` dir) and
 are fixed here. The hard-mode tests need `PYTHONPATH=../src`.
+
+## Holdout (`eval/final_holdout/`, 40 DeepSeek-written questions), one run per model, aggregates only
+
+Code `5ab2ecd`, fresh `me4.zip` corpus, shipped flags. Split by difficulty (owner-approved):
+Gemini fh-001..036 (production path), GLM 5.3 flash in hard mode (Cohere pin) fh-037..040.
+The questions were read (not the gold answers) before the run to make the split, so this is
+an honest one-shot number but the set is no longer unseen for any future tuning.
+
+| Model | Rows | Result | Cost | Latency |
+|---|---|---|---|---|
+| Gemini | 36 | 27 right, 6 wrong, 2 abstain, 1 error (75% right) | $0.317 | p50 3.1 s, p95 11.4 s |
+| GLM hard | 4 | conflict rows 2/2 right; the 2 open-ended rows scored by the Qwen judge 0/6 and 1/6 spoken, 1/6 and 1/6 with sections | $0.057 | p50 10.5 s |
+
+Per stratum (Gemini): lookup 6/6, aggregate 6/7, doc 3/4, diagram 3/4, vague 3/4 (+1 error),
+decoy 5/6, comparison 1/5 (2 wrong, 2 abstain). Comparison across the two stores is the
+weak spot. The one error row had no error detail and was NOT re-run (one run per model).
+The gate's own "wrong" on the open rows is a lexical score; use the judge numbers.
