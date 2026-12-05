@@ -8,7 +8,7 @@ load_env
 PIDS=$STACK_DIR/pids
 
 # marker of what each PID must look like before it is signalled (guards against a reused PID)
-marker() { case $1 in router) echo llama-server;; speech) echo lan_speech;; agent) echo agent_server;; apps) echo apps_server;; resolver) echo music_resolver;; ocr) echo lan_ocr;; librespot) echo librespot;; esac; }
+marker() { case $1 in router) echo llama-server;; speech) echo lan_speech;; agent) echo agent_server;; apps) echo apps_server;; resolver) echo music_resolver;; ocr) echo lan_ocr;; librespot) echo librespot;; ui) echo upload_server;; esac; }
 
 stop_one() {
   local name=$1 f=$PIDS/$1 pid pg
@@ -26,7 +26,7 @@ stop_one() {
   rm -f "$f"
 }
 
-stop_laptop() { local n; for n in agent apps resolver ocr speech router librespot; do stop_one "$n"; done; }
+stop_laptop() { local n; for n in ui agent apps resolver ocr speech router librespot; do stop_one "$n"; done; }
 stop_pi() {
   if [ "${PI_START:-ssh}" = systemd ]; then
     pi_ssh 'systemctl --user stop pi-agent pi-speaker pi-device-mcp; echo "Pi services stopped"'
@@ -38,7 +38,7 @@ case "$MODE" in
   all)    stop_laptop; stop_pi ;;
   laptop) stop_laptop ;;
   agent)  stop_one agent ;;
-  text)   stop_one agent; stop_one router ;;
+  text)   stop_one ui; stop_one agent; stop_one router ;;
   pi)     stop_pi ;;
   *) die "usage: down.sh [all|laptop|agent|pi]" ;;
 esac

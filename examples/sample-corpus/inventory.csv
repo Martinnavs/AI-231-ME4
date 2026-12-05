@@ -1,0 +1,7 @@
+sku,item,category,stock,unit_price_usd,reorder_level
+SUP-101,Blue Gel Pens (Box),Stationery,42,8.50,15
+SUP-102,A4 Copy Paper (Ream),Paper,18,6.25,20
+SUP-103,Sticky Notes 3x3 (Pack),Stationery,64,4.75,25
+SUP-104,USB-C Hub 7-Port,Electronics,0,39.00,5
+SUP-105,Wireless Ergonomic Mouse,Electronics,11,29.50,8
+SUP-106,Whiteboard Markers (4-Pack),Stationery,27,7.00,10

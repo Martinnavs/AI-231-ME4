@@ -32,7 +32,7 @@ Start with **`HANDOFF.md`**. Everything else is linked from there; this is the f
 | `RAG-PI.md` | RAG on the Raspberry Pi (2026-11-19): the `pi-rag` group (rank-bm25, pypdf, openpyxl, python-pptx, lxml, defusedxml), all nine formats via direct readers, `scripts/pi_rag_check.py` and how to read it |
 | `RAG-PI-HANDOFF.md` | Raspberry Pi test handoff (2026-11-20): hypotheses, install, caveats, a 10-step test plan with exact commands, x86 reference numbers and a report format |
 | `RAG-EXPERIMENTS.md` | RAG experiment log E1-E12 (2026-11-18..20): protocol, every measurement with numbers and conclusions, open hypotheses; reference per-query results in `rag-reference/` |
-| `TICKET-QUEUE-2026-12-03.md` | The single list of done, queued and parked tickets since the freeze, with the owner decisions needed |
+| `archive/TICKET-QUEUE-2026-12-03.md` | Archived 2026-12-03 ticket list (superseded by `TICKET-QUEUE-2026-12-04.md` and `FREEZE-DRAFT-2026-12-05.md`) |
 | `PROMOTION-POLICY-2026-12-03.md` | How a change reaches v2 and when we spend on Gemini: Qwen for development, merge, then one capped Gemini promotion run per change |
 | `RAG-PRACTICES-VS-ME4-2026-12-03.md` | Common RAG advice (relevance floor, metadata, chunking, hybrid, HyDE, conversion evals) checked against what ME4 has already done, with the five things worth taking |
 | `ME4-SPEC.md` | The ME4 specification as given (verbatim), requirement-by-requirement status (R1-R10), critic-driven latency work and the ranked gaps for the day of checking |
@@ -81,3 +81,9 @@ Start with **`HANDOFF.md`**. Everything else is linked from there; this is the f
 - [ME4 release manifest 2026-11-27](ME4-RELEASE-MANIFEST-2026-11-27.md): the frozen release candidate (commit, deploy, evidence, known limits, rollback).
 - [ME4 voice session findings 2026-11-26](ME4-VOICE-SESSION-FINDINGS-2026-11-26.md): the first spoken Pi test and its three causes.
 - [ME4 post-deployment state 2026-11-27](ME4-POSTDEPLOY-STATE-2026-11-27.md): branches, sufficiency results and review, work order after the freeze.
+- [ME4 tombstones](TOMBSTONES.md): closed decisions (read before proposing anything).
+- [ME4 freeze draft 2026-12-05](FREEZE-DRAFT-2026-12-05.md): what ships, flag table, dev numbers, pre-freeze checklist.
+- [ME4 evaluation protocol 2026-12-04](EVAL-PROTOCOL-2026-12-04.md): burned dev sets vs sealed `eval/final_holdout/`, reporting rules.
+- [ME4 quickstart](QUICKSTART.md): fresh clone to offline demo and custom zip ingest (including OCR options and secret file paths).
+- [ME4 freeze cleanup plan 2026-12-05](CLEANUP-PLAN-2026-12-05.md): flag inventory, SAFE-NOW vs LATER cleanup items, repo layout.
+- [Archived historical docs](archive/README.md): superseded Nov / early-Dec ME4 snapshots moved under `docs/archive/`.

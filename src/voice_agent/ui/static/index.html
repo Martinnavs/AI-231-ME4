@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Corpus Upload &amp; Ingest</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f7fa;
+      --surface: #ffffff;
+      --surface-alt: #f0f3f7;
+      --border: #d8dee6;
+      --text: #17202a;
+      --muted: #566573;
+      --accent: #0969da;
+      --accent-hover: #0550ae;
+      --accent-soft: #e8f1fc;
+      --ok-bg: #dafbe1;
+      --ok-text: #116329;
+      --warn-bg: #fff8c5;
+      --warn-text: #7d4e00;
+      --err-bg: #ffebe9;
+      --err-text: #a40e26;
+      --radius: 10px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-alt: #1f2630;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #58a6ff;
+        --accent-hover: #79c0ff;
+        --accent-soft: #13233a;
+        --ok-bg: #122d1b;
+        --ok-text: #56d364;
+        --warn-bg: #2e230b;
+        --warn-text: #e3b341;
+        --err-bg: #341316;
+        --err-text: #ff7b72;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    main {
+      max-width: 820px;
+      margin: 0 auto;
+      display: grid;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+
+    header.card {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    h1 {
+      font-size: 1.3rem;
+      margin: 0 0 4px;
+    }
+
+    h2 {
+      font-size: 1.05rem;
+      margin: 0 0 12px;
+    }
+
+    .subtitle {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .header-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+    }
+
+    .badge.ok {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      border-color: transparent;
+    }
+
+    .badge.warn {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border-color: transparent;
+    }
+
+    .badge.err {
+      background: var(--err-bg);
+      color: var(--err-text);
+      border-color: transparent;
+    }
+
+    .btn,
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.92rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      background: var(--surface-alt);
+      padding: 24px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .dropzone strong {
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .dropzone span {
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .file-list {
+      list-style: none;
+      margin: 12px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 6px;
+    }
+
+    .file-list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      font-size: 0.88rem;
+      word-break: break-word;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.88rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .field input[type="text"],
+    .field input[type="number"] {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+    }
+
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    fieldset {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin: 16px 0 0;
+    }
+
+    legend {
+      padding: 0 6px;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .radio-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .radio-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+
+    .radio-option input {
+      margin-top: 4px;
+      flex-shrink: 0;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .stat {
+      background: var(--surface-alt);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .stat-label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .stat-value {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-top: 2px;
+      word-break: break-word;
+    }
+
+    .errors-box {
+      background: var(--err-bg);
+      color: var(--err-text);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-top: 12px;
+      font-size: 0.9rem;
+    }
+
+    .errors-box ul {
+      margin: 6px 0 0;
+      padding-left: 18px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 12px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th,
+    td {
+      border-bottom: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--surface-alt);
+      font-weight: 600;
+    }
+
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="card">
+      <div>
+        <h1>Corpus Upload &amp; Ingest</h1>
+        <p class="subtitle" id="workspace-info">Workspace: loading...</p>
+      </div>
+      <div class="header-meta">
+        <span class="badge" id="key-indicator">OpenRouter key: checking...</span>
+        <span class="badge" id="max-mb-indicator">Max upload: -- MB</span>
+        <a class="btn hidden" id="header-outbox-link" href="#">Open Outbox</a>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>1. Select Documents or Archive</h2>
+      <form id="upload-form">
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Select files">
+          <strong>Drop files or a .zip archive here, or click to browse</strong>
+          <span>Loose documents (PDF, DOCX, XLSX, PPTX, TXT, images) or a single .zip corpus</span>
+          <input class="sr-only" id="file-input" type="file" multiple>
+        </div>
+
+        <ul class="file-list hidden" id="file-list"></ul>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="corpus-input">Corpus name</label>
+            <input
+              id="corpus-input"
+              name="corpus"
+              type="text"
+              value="default"
+              required
+              pattern="[a-z0-9][a-z0-9_-]{0,63}"
+            >
+            <div class="hint">Lowercase letters, digits, hyphens, or underscores.</div>
+          </div>
+
+          <div class="field">
+            <label for="vision-max-usd">Vision OCR spend cap (USD)</label>
+            <input
+              id="vision-max-usd"
+              name="vision_max_usd"
+              type="number"
+              min="0.01"
+              step="0.01"
+              value="0.10"
+              required
+            >
+            <div class="hint">Applies to Auto fallback or Vision-only mode.</div>
+          </div>
+        </div>
+
+        <fieldset>
+          <legend>OCR Mode</legend>
+          <div class="radio-list">
+            <label class="radio-option">
+              <input type="radio" name="ocr_mode" value="auto" checked>
+              <span>
+                <strong>Auto (recommended)</strong> — local first; empty or low-confidence pages
+                re-read by Gemini vision through OpenRouter when a key is present
+              </span>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="ocr_mode" value="local">
+              <span>
+                <strong>Local only</strong> — RapidOCR / Tesseract on this machine (free)
+              </span>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="ocr_mode" value="vision">
+              <span>
+                <strong>Gemini vision only</strong> — OpenRouter vision OCR (spends)
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="actions">
+          <button class="btn-primary" id="submit-btn" type="submit">Upload &amp; Ingest</button>
+          <button id="clear-btn" type="button">Clear Files</button>
+        </div>
+        <div class="errors-box hidden" id="form-error"></div>
+      </form>
+    </section>
+
+    <section class="card hidden" id="status-card">
+      <h2>2. Ingest &amp; OCR Progress</h2>
+      <div class="stats-grid">
+        <div class="stat">
+          <div class="stat-label">Status</div>
+          <div class="stat-value" id="st-status">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Requested OCR</div>
+          <div class="stat-value" id="st-req-ocr">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Actual OCR Backend</div>
+          <div class="stat-value" id="st-act-ocr">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Files (Done / Total / Failed)</div>
+          <div class="stat-value" id="st-files">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Chunks</div>
+          <div class="stat-value" id="st-chunks">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">OCR (Read / Pend / Skip / Unread)</div>
+          <div class="stat-value" id="st-ocr-counts">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Vision Fallback</div>
+          <div class="stat-value" id="st-vision-fallback">--</div>
+        </div>
+      </div>
+
+      <div class="errors-box hidden" id="st-errors-box">
+        <strong>Errors</strong>
+        <ul id="st-errors-list"></ul>
+      </div>
+
+      <div class="actions hidden" id="done-actions">
+        <a class="btn btn-primary" id="download-link" href="#" download>Download corpus.db</a>
+        <a class="btn hidden" id="done-outbox-link" href="#">Open Outbox</a>
+      </div>
+
+      <div class="table-wrap hidden" id="docs-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Document</th>
+              <th>Kind</th>
+              <th>Status</th>
+              <th>Chunks</th>
+              <th>OCR Pages</th>
+            </tr>
+          </thead>
+          <tbody id="docs-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var selectedFiles = [];
+      var pollTimer = null;
+      var configState = { outbox_url: "", max_mb: 200 };
+
+      var dropzone = document.getElementById("dropzone");
+      var fileInput = document.getElementById("file-input");
+      var fileList = document.getElementById("file-list");
+      var uploadForm = document.getElementById("upload-form");
+      var corpusInput = document.getElementById("corpus-input");
+      var capInput = document.getElementById("vision-max-usd");
+      var submitBtn = document.getElementById("submit-btn");
+      var clearBtn = document.getElementById("clear-btn");
+      var formError = document.getElementById("form-error");
+
+      var keyIndicator = document.getElementById("key-indicator");
+      var maxMbIndicator = document.getElementById("max-mb-indicator");
+      var workspaceInfo = document.getElementById("workspace-info");
+      var headerOutboxLink = document.getElementById("header-outbox-link");
+
+      var statusCard = document.getElementById("status-card");
+      var stStatus = document.getElementById("st-status");
+      var stReqOcr = document.getElementById("st-req-ocr");
+      var stActOcr = document.getElementById("st-act-ocr");
+      var stFiles = document.getElementById("st-files");
+      var stChunks = document.getElementById("st-chunks");
+      var stOcrCounts = document.getElementById("st-ocr-counts");
+      var stVisionFallback = document.getElementById("st-vision-fallback");
+      var stErrorsBox = document.getElementById("st-errors-box");
+      var stErrorsList = document.getElementById("st-errors-list");
+      var doneActions = document.getElementById("done-actions");
+      var downloadLink = document.getElementById("download-link");
+      var doneOutboxLink = document.getElementById("done-outbox-link");
+      var docsWrap = document.getElementById("docs-wrap");
+      var docsTbody = document.getElementById("docs-tbody");
+
+      function isSafeUrl(url) {
+        if (typeof url !== "string" || !url) {
+          return false;
+        }
+        return /^https?:\/\//i.test(url) || url.charAt(0) === "/";
+      }
+
+      function setSafeHref(el, url) {
+        if (isSafeUrl(url)) {
+          el.href = url;
+          el.classList.remove("hidden");
+        } else {
+          el.removeAttribute("href");
+          el.classList.add("hidden");
+        }
+      }
+
+      function formatBytes(n) {
+        if (n < 1024) {
+          return n + " B";
+        }
+        if (n < 1024 * 1024) {
+          return (n / 1024).toFixed(1) + " KB";
+        }
+        return (n / (1024 * 1024)).toFixed(1) + " MB";
+      }
+
+      function showFormError(msg) {
+        if (!msg) {
+          formError.textContent = "";
+          formError.classList.add("hidden");
+          return;
+        }
+        formError.textContent = msg;
+        formError.classList.remove("hidden");
+      }
+
+      function renderFileList() {
+        while (fileList.firstChild) {
+          fileList.removeChild(fileList.firstChild);
+        }
+        if (selectedFiles.length === 0) {
+          fileList.classList.add("hidden");
+          return;
+        }
+        fileList.classList.remove("hidden");
+        for (var i = 0; i < selectedFiles.length; i++) {
+          var f = selectedFiles[i];
+          var li = document.createElement("li");
+          var nameSpan = document.createElement("span");
+          nameSpan.textContent = f.name;
+          var sizeSpan = document.createElement("span");
+          sizeSpan.textContent = formatBytes(f.size);
+          li.appendChild(nameSpan);
+          li.appendChild(sizeSpan);
+          fileList.appendChild(li);
+        }
+      }
+
+      function setFiles(fileCollection) {
+        selectedFiles = [];
+        for (var i = 0; i < fileCollection.length; i++) {
+          selectedFiles.push(fileCollection[i]);
+        }
+        renderFileList();
+        showFormError("");
+      }
+
+      dropzone.addEventListener("click", function () {
+        fileInput.click();
+      });
+
+      dropzone.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          fileInput.click();
+        }
+      });
+
+      fileInput.addEventListener("change", function () {
+        if (fileInput.files && fileInput.files.length > 0) {
+          setFiles(fileInput.files);
+        }
+      });
+
+      dropzone.addEventListener("dragover", function (ev) {
+        ev.preventDefault();
+        dropzone.classList.add("dragover");
+      });
+
+      dropzone.addEventListener("dragleave", function () {
+        dropzone.classList.remove("dragover");
+      });
+
+      dropzone.addEventListener("drop", function (ev) {
+        ev.preventDefault();
+        dropzone.classList.remove("dragover");
+        if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
+          setFiles(ev.dataTransfer.files);
+        }
+      });
+
+      clearBtn.addEventListener("click", function () {
+        fileInput.value = "";
+        setFiles([]);
+      });
+
+      function loadConfig() {
+        fetch("/api/config")
+          .then(function (resp) {
+            if (!resp.ok) {
+              throw new Error("Failed to load config");
+            }
+            return resp.json();
+          })
+          .then(function (cfg) {
+            configState = cfg;
+            workspaceInfo.textContent = "Workspace: " + (cfg.workspace || "");
+            maxMbIndicator.textContent = "Max upload: " + cfg.max_mb + " MB";
+            if (cfg.openrouter_key_present) {
+              keyIndicator.textContent = "OpenRouter key: present";
+              keyIndicator.className = "badge ok";
+            } else {
+              keyIndicator.textContent = "OpenRouter key: missing";
+              keyIndicator.className = "badge warn";
+            }
+            setSafeHref(headerOutboxLink, cfg.outbox_url);
+          })
+          .catch(function () {
+            keyIndicator.textContent = "OpenRouter key: unknown";
+            keyIndicator.className = "badge err";
+          });
+      }
+
+      function renderStatus(data) {
+        statusCard.classList.remove("hidden");
+        stStatus.textContent = data.status || "unknown";
+        stReqOcr.textContent = data.requested_ocr || "unknown";
+        stActOcr.textContent = data.actual_ocr_backend || "unknown";
+        stFiles.textContent =
+          (data.files_done || 0) + " / " + (data.files_total || 0) + " / " + (data.files_failed || 0);
+        stChunks.textContent = String(data.chunks || 0);
+
+        var ocr = data.ocr || {};
+        stOcrCounts.textContent =
+          (ocr.read || 0) +
+          " / " +
+          (ocr.pending || 0) +
+          " / " +
+          (ocr.skipped || 0) +
+          " / " +
+          (ocr.unread || 0);
+        stVisionFallback.textContent = String(ocr.vision_fallback || 0);
+
+        while (stErrorsList.firstChild) {
+          stErrorsList.removeChild(stErrorsList.firstChild);
+        }
+        var errs = Array.isArray(data.errors) ? data.errors : [];
+        if (errs.length > 0) {
+          stErrorsBox.classList.remove("hidden");
+          for (var i = 0; i < errs.length; i++) {
+            var li = document.createElement("li");
+            li.textContent = String(errs[i]);
+            stErrorsList.appendChild(li);
+          }
+        } else {
+          stErrorsBox.classList.add("hidden");
+        }
+
+        while (docsTbody.firstChild) {
+          docsTbody.removeChild(docsTbody.firstChild);
+        }
+        var docs = Array.isArray(data.documents) ? data.documents : [];
+        if (docs.length > 0) {
+          docsWrap.classList.remove("hidden");
+          for (var j = 0; j < docs.length; j++) {
+            var doc = docs[j];
+            var tr = document.createElement("tr");
+            var cols = [
+              String(doc.name || ""),
+              String(doc.kind || ""),
+              String(doc.status || ""),
+              String(doc.chunks != null ? doc.chunks : 0),
+              String(doc.ocr_pages != null ? doc.ocr_pages : 0)
+            ];
+            for (var k = 0; k < cols.length; k++) {
+              var td = document.createElement("td");
+              td.textContent = cols[k];
+              tr.appendChild(td);
+            }
+            docsTbody.appendChild(tr);
+          }
+        } else {
+          docsWrap.classList.add("hidden");
+        }
+
+        if (data.status === "done") {
+          doneActions.classList.remove("hidden");
+          setSafeHref(downloadLink, data.download_url);
+          if (data.corpus) {
+            downloadLink.setAttribute("download", data.corpus + "-corpus.db");
+          }
+          setSafeHref(doneOutboxLink, data.outbox_url || configState.outbox_url);
+        } else {
+          doneActions.classList.add("hidden");
+        }
+      }
+
+      function pollJob(jobId) {
+        if (pollTimer !== null) {
+          clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+        fetch("/api/status/" + encodeURIComponent(jobId))
+          .then(function (resp) {
+            if (!resp.ok) {
+              throw new Error("Status check failed (" + resp.status + ")");
+            }
+            return resp.json();
+          })
+          .then(function (data) {
+            renderStatus(data);
+            if (data.status === "done" || data.status === "error") {
+              submitBtn.disabled = false;
+              return;
+            }
+            pollTimer = setTimeout(function () {
+              pollJob(jobId);
+            }, 1000);
+          })
+          .catch(function (err) {
+            showFormError(err.message || "Polling failed");
+            submitBtn.disabled = false;
+          });
+      }
+
+      uploadForm.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        showFormError("");
+
+        if (selectedFiles.length === 0) {
+          showFormError("Select at least one file or .zip archive before uploading.");
+          return;
+        }
+
+        var formData = new FormData();
+        formData.append("corpus", corpusInput.value.trim());
+        formData.append("vision_max_usd", capInput.value.trim());
+
+        var checkedRadio = document.querySelector('input[name="ocr_mode"]:checked');
+        formData.append("ocr_mode", checkedRadio ? checkedRadio.value : "auto");
+
+        for (var i = 0; i < selectedFiles.length; i++) {
+          formData.append("files", selectedFiles[i], selectedFiles[i].name);
+        }
+
+        submitBtn.disabled = true;
+        fetch("/api/upload", {
+          method: "POST",
+          body: formData
+        })
+          .then(function (resp) {
+            return resp.json().then(function (payload) {
+              return { ok: resp.ok, status: resp.status, payload: payload };
+            });
+          })
+          .then(function (res) {
+            if (!res.ok) {
+              throw new Error((res.payload && res.payload.error) || "Upload rejected (" + res.status + ")");
+            }
+            renderStatus({
+              status: res.payload.status || "running",
+              requested_ocr: res.payload.requested_ocr || "auto",
+              actual_ocr_backend: "pending",
+              files_done: 0,
+              files_total: selectedFiles.length,
+              files_failed: 0,
+              chunks: 0,
+              ocr: { read: 0, pending: 0, skipped: 0, unread: 0, vision_fallback: 0 },
+              errors: [],
+              documents: []
+            });
+            pollJob(res.payload.job_id);
+          })
+          .catch(function (err) {
+            showFormError(err.message || "Upload failed");
+            submitBtn.disabled = false;
+          });
+      });
+
+      loadConfig();
+    })();
+  </script>
+</body>
+</html>

@@ -139,6 +139,7 @@ start_pi_harness() {
   # HARNESS=pi: the agent server and the apps server run on the Pi (the device tools are a local child), under the same timeout as the speaker
   local env="LAN_SPEECH_TOKEN=\$(cat ~/.config/lan_speech_token) MCP_PYTHON=\$PWD/.venv-mcp/bin/python PYTHONPATH=\$PWD/pipeline/src:\$PWD/src ROUTER_URL=http://$LAPTOP_IP:$PORT_ROUTER MUSIC_RESOLVER_URL=http://$LAPTOP_IP:$PORT_RESOLVER APPS_PUBLIC_HOST=$PI_V4 PORT_APPS=$PORT_APPS"
   [ "${MUSIC_SOURCE:-$(music_source)}" = spotify ] && env="$env MUSIC_SOURCE=spotify"
+  [ "${DOC_OUTBOX:-0}" = 1 ] && env="$env DOC_OUTBOX=1"
   pi_ssh "cd $(printf '%q' "$PI_REPO") && mkdir -p ~/agent_sandbox/workspace/apps && export $env
     nohup timeout $PI_RUN_SECONDS .venv-mcp/bin/python -u -m voice_agent.apps_server --host $PI_V4 --port $PORT_APPS > /tmp/pi_apps.log 2>&1 < /dev/null &
     echo \$! > /tmp/pi_apps.pid
@@ -159,7 +160,20 @@ start_apps() {
   apps_ready() { port_listening "$PORT_APPS"; }
   wait_for "apps server" "$LOGS/apps.log" 30 apps_ready
 }
+start_ui() {
+  [ "${ME4_UI:-0}" = 1 ] || return 0
+  local port_ui=${PORT_UI:-8780}
+  check_free "$port_ui"
+  PYTHONPATH="$STACK_REPO/src${PYTHONPATH:+:$PYTHONPATH}" bg ui "$LOGS/ui.log" \
+    uv run --offline python -m voice_agent.ui.upload_server --port "$port_ui"
+  wait_for "upload UI" "$LOGS/ui.log" 30 port_listening "$port_ui"
+  [ "$DRY" = 1 ] || echo "upload UI: http://$LAPTOP_IP:$port_ui/"
+}
 start_agent() {
+  if [ "${DOC_OUTBOX:-0}" = 1 ]; then
+    export DOC_OUTBOX=1
+    say_dry "agent environment: DOC_OUTBOX=1 (outbox on :${OUTBOX_PORT:-8765})"
+  fi
   if [ "$HARNESS" = pi ]; then start_pi_harness; return 0; fi
   need_token
   # shellcheck disable=SC2086
@@ -174,6 +188,9 @@ start_agent() {
   agent_ready() { grep -q "agent server on" "$LOGS/agent.log"; }
   wait_for "agent server" "$LOGS/agent.log" 120 agent_ready
   [ "$DRY" = 1 ] || { grep "agent server on" "$LOGS/agent.log"
+    if [ "${DOC_OUTBOX:-0}" = 1 ]; then
+      grep "outbox:" "$LOGS/agent.log" || echo "outbox: http://$LAPTOP_IP:${OUTBOX_PORT:-8765}/"
+    fi
     grep "left out" "$LOGS/agent.log" && echo "WARNING: a Pi tool was left out: run make up-pi, then make restart-agent"; true; }
 }
 stop_agent() {
@@ -242,11 +259,11 @@ maybe_calibrate() {
   scripts/calibrate.sh ${HEADSET:+--headset}
 }
 case "$MODE" in
-  all)    tune; start_router; start_speech; [ "$HARNESS" = pi ] && start_resolver; start_ocr; start_librespot; start_pi; start_apps; start_agent; maybe_calibrate ;;
-  laptop) start_router; start_speech; [ "$HARNESS" = pi ] && start_resolver; start_ocr; start_librespot; start_apps; start_agent; maybe_calibrate ;;
+  all)    tune; start_router; start_speech; [ "$HARNESS" = pi ] && start_resolver; start_ocr; start_librespot; start_pi; start_apps; start_agent; start_ui; maybe_calibrate ;;
+  laptop) start_router; start_speech; [ "$HARNESS" = pi ] && start_resolver; start_ocr; start_librespot; start_apps; start_agent; start_ui; maybe_calibrate ;;
   pi)     start_pi ;;
   agent)  stop_agent; start_agent ;;
-  text)   [ "${NO_ROUTER:-0}" = 1 ] || start_router; start_agent; echo "ready: make text" ;;
+  text)   [ "${NO_ROUTER:-0}" = 1 ] || start_router; start_agent; start_ui; echo "ready: make text" ;;
   apps)   start_apps ;;
   *) die "usage: up.sh [all|laptop|pi|agent|apps]" ;;
 esac
