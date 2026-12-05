@@ -182,6 +182,115 @@ def _dummy_tools() -> tuple[Any, Any, Any]:
     return _ctx, _search, _read
 
 
+def _build_sql_completion_db(sheets_db: Path) -> tuple[str, str, str]:
+    """Typed rows for supplier-ID completion and a two-workbook count check."""
+    source = "retail/Coke_Catalog.xlsx"
+    store_a = "retail/7-Eleven.xlsx"
+    store_b = "retail/Mighty_Mart.xlsx"
+    conn = sqlite3.connect(str(sheets_db))
+    try:
+        conn.execute("CREATE TABLE t_coke__products (product_name TEXT, supplier_id TEXT)")
+        conn.execute("INSERT INTO t_coke__products VALUES (?, ?)", ("Coke Can 330 ml", "SUP-005"))
+        conn.execute("CREATE TABLE t_coke__suppliers (supplier_id TEXT, supplier_name TEXT)")
+        conn.execute(
+            "INSERT INTO t_coke__suppliers VALUES (?, ?)", ("SUP-005", "Northline Beverage Co.")
+        )
+        conn.execute("CREATE TABLE t_711__inventory (sku_count INTEGER)")
+        conn.execute("INSERT INTO t_711__inventory VALUES (1555)")
+        conn.execute("CREATE TABLE t_mighty__inventory (sku_count INTEGER)")
+        conn.execute("INSERT INTO t_mighty__inventory VALUES (1395)")
+        conn.execute(
+            "CREATE TABLE sheet_cards (table_name TEXT PRIMARY KEY, rel_key TEXT NOT NULL, "
+            "sheet_name TEXT NOT NULL, row_count INTEGER NOT NULL, card_json TEXT NOT NULL, "
+            "card_text TEXT NOT NULL)"
+        )
+        card_rows = [
+            (
+                "t_coke__products",
+                source,
+                "Products",
+                1,
+                [
+                    {
+                        "column": "product_name",
+                        "original_header": "Product Name",
+                        "sqltype": "TEXT",
+                    },
+                    {"column": "supplier_id", "original_header": "Supplier ID", "sqltype": "TEXT"},
+                ],
+            ),
+            (
+                "t_coke__suppliers",
+                source,
+                "Suppliers",
+                1,
+                [
+                    {"column": "supplier_id", "original_header": "Supplier ID", "sqltype": "TEXT"},
+                    {
+                        "column": "supplier_name",
+                        "original_header": "Supplier Name",
+                        "sqltype": "TEXT",
+                    },
+                ],
+            ),
+            (
+                "t_711__inventory",
+                store_a,
+                "Inventory",
+                1,
+                [{"column": "sku_count", "original_header": "SKU Count", "sqltype": "INTEGER"}],
+            ),
+            (
+                "t_mighty__inventory",
+                store_b,
+                "Inventory",
+                1,
+                [{"column": "sku_count", "original_header": "SKU Count", "sqltype": "INTEGER"}],
+            ),
+        ]
+        for table, file_, sheet, row_count, columns in card_rows:
+            card = {
+                "table_name": table,
+                "file": file_,
+                "sheet": sheet,
+                "row_count": row_count,
+                "columns": columns,
+            }
+            conn.execute(
+                "INSERT INTO sheet_cards VALUES (?, ?, ?, ?, ?, ?)",
+                (table, file_, sheet, row_count, json.dumps(card), f"Table: {table}"),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return source, store_a, store_b
+
+
+def _run_sql_completion(question: str, step0: DocResult, sdb: Path, replies: list[dict[str, Any]]):
+    sql_fn, cards = dl.make_sql_tool(sdb)
+    ctx, search, read = _dummy_tools()
+    model = _ScriptedModel(replies)
+    result, trace = asyncio.run(
+        dl.cascade(
+            question,
+            step0,
+            context=ctx,
+            request=model,
+            search_files=search,
+            read_segments=read,
+            file_names=list(dict.fromkeys(str(c["rel_key"]) for c in cards)),
+            now=NOW,
+            budget_s=30.0,
+            elapsed_s=0.0,
+            sql=sql_fn,
+            sheet_cards=cards,
+            sheets_db=sdb,
+            sheet_sql=True,
+        )
+    )
+    return result, trace, model
+
+
 def test_flag_off_is_byte_identical(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(dl.DOC_SHEET_SQL_ENV, raising=False)
     monkeypatch.delenv(sql_author.SQL_AUTHOR_ENV, raising=False)
@@ -282,6 +391,77 @@ def test_loop_aggregate_calls_sql_and_uses_tool_result(
     assert "Tool result (sql):" in tool_msg
     assert "row_count: 1" in tool_msg
     assert "matched_names: Product 14" in tool_msg
+
+
+def test_supplier_id_only_sql_result_gets_scoped_name_completion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(dl.DOC_SHEET_SQL_ENV, "1")
+    monkeypatch.delenv("DOC_LOOP_FORCE", raising=False)
+    monkeypatch.delenv("DOC_SQL_EVIDENCE", raising=False)
+    sdb = tmp_path / "corpus.db.sheets.db"
+    source, _, _ = _build_sql_completion_db(sdb)
+    step0 = DocResult("none", sources=[source], calls=1)
+    replies = [
+        {
+            "tool": {
+                "name": "sql",
+                "args": {
+                    "query": (
+                        "SELECT supplier_id FROM t_coke__products "
+                        "WHERE product_name = 'Coke Can 330 ml'"
+                    )
+                },
+            }
+        },
+        {
+            "status": "answer",
+            "answer": "Coke Can 330 ml is supplied by SUP-005.",
+            "quotes": [{"file": source, "quote": "| SUP-005 |"}],
+            "calc": None,
+        },
+    ]
+    result, trace, model = _run_sql_completion("Who supplies Coke Can 330 ml?", step0, sdb, replies)
+    assert result.status == "accepted"
+    assert "Northline Beverage Co." in (result.answer or "")
+    assert trace["sql_calls"] == 2
+    assert len(model.calls) == 2
+
+
+def test_two_entity_sql_completion_requires_evidence_for_each_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(dl.DOC_SHEET_SQL_ENV, "1")
+    monkeypatch.setenv(dl.DOC_TWO_ENTITY_ENV, "1")
+    sdb = tmp_path / "corpus.db.sheets.db"
+    _, store_a, store_b = _build_sql_completion_db(sdb)
+    step0 = DocResult("none", sources=[store_a, store_b], calls=1)
+    replies = [
+        {"tool": {"name": "sql", "args": {"query": "SELECT sku_count FROM t_711__inventory"}}},
+        {
+            "status": "answer",
+            "answer": "7-Eleven has 1555 SKUs and Mighty Mart has 1555 SKUs.",
+            "quotes": [{"file": store_a, "quote": "| 1555 |"}],
+            "calc": None,
+        },
+        {"tool": {"name": "sql", "args": {"query": "SELECT sku_count FROM t_mighty__inventory"}}},
+        {
+            "status": "answer",
+            "answer": "7-Eleven has 1555 SKUs and Mighty Mart has 1395 SKUs.",
+            "quotes": [
+                {"file": store_a, "quote": "| 1555 |"},
+                {"file": store_b, "quote": "| 1395 |"},
+            ],
+            "calc": None,
+        },
+    ]
+    result, trace, model = _run_sql_completion(
+        "How many SKUs does each store carry?", step0, sdb, replies
+    )
+    assert result.status == "accepted"
+    assert "Mighty Mart has 1395 SKUs" in (result.answer or "")
+    assert trace["sql_calls"] == 2
+    assert len(model.calls) == 4
 
 
 def test_sql_error_gets_one_repair_turn_and_missing_distinct_abstains(
