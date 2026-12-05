@@ -14,7 +14,10 @@
 #   6. restarts pi-speaker and pi-agent, waits for their ports
 #   7. verifies: every synced file matches the ref by checksum, both services are active, the router is
 #      reachable from the Pi, and prints the search mode the Pi's search server will use
+#   (optional) PI_CORPUS=<ingest dir with corpus.db> PI_CORPUS_RAW=<folder of the raw files>: copies both to
+#      $PI_CORPUS_DEST (default ~/me4-corpus) and points --docs-db/--docs-dir in the Pi's pi.env at them, before the restart
 # Variables: PI_REF (default HEAD)  PI_RESTART=all|agent|none (default all)
+#            PI_CORPUS, PI_CORPUS_RAW, PI_CORPUS_DEST (see above)
 #            PI_SEARCH_MODE=demo|benchmark|auto|keep (default demo)  FORCE=1 (sync a ref with local edits)  DRY=1
 # `mode` only changes the search mode (the search server reads it on every call, no restart).
 source "$(dirname "$0")/lib.sh"
@@ -55,13 +58,16 @@ sync_code() {
     git diff --quiet HEAD -- "${SYNC_DIRS[@]}" ||
       die "tracked files under ${SYNC_DIRS[*]} have uncommitted changes: commit them, or FORCE=1 to sync the commit without them"
   fi
+  # a synced folder the ref does not track (e.g. corpus/ on origin/main) is skipped, not a git archive failure
+  local kept=() d
+  for d in "${SYNC_DIRS[@]}"; do git cat-file -e "$PI_REF:$d" 2>/dev/null && kept+=("$d"); done
+  SYNC_DIRS=("${kept[@]}")
   SHA=$(git rev-parse --short=12 "$PI_REF^{commit}")
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
   git archive "$PI_REF" "${SYNC_DIRS[@]}" | tar -x -C "$TMP"
   echo "syncing $PI_REF ($SHA) to $REMOTE:$PI_REPO"
   local previous
   previous=$(pi_ssh "cat $PI_REPO/.deployed 2>/dev/null" 2>/dev/null | sed -n 's/^deps: //p')
-  local d
   for d in "${SYNC_DIRS[@]}"; do
     run rsync -rlt --delete "${KEEP[@]}" -e "$RSH" "$TMP/$d/" "$REMOTE:$PI_REPO/$d/"
   done
@@ -71,6 +77,30 @@ sync_code() {
   if [ -n "$previous" ] && [ "$previous" != "$DEPS" ]; then
     echo "WARNING: the dependency files (pyproject.toml, uv.lock) changed since the last sync: rebuild the Pi's venvs"
   fi
+}
+
+sync_corpus() {
+  [ -n "${PI_CORPUS:-}" ] || return 0
+  [ -f "$PI_CORPUS/corpus.db" ] || die "PI_CORPUS=$PI_CORPUS has no corpus.db (run make ingest first)"
+  [ -f "$PI_CORPUS/corpus.db.fts" ] || die "PI_CORPUS=$PI_CORPUS has no corpus.db.fts: the docs server refuses to start without it (re-run make ingest)"
+  [ -d "${PI_CORPUS_RAW:-}" ] || die "PI_CORPUS_RAW must be the folder of the raw files the corpus was ingested from"
+  local dest=${PI_CORPUS_DEST:-/home/$PI_USER/me4-corpus} f
+  pi_ssh "mkdir -p $dest/raw"
+  for f in corpus.db corpus.db.fts corpus.db.sheets.db corpus.db.insights.md; do
+    [ -f "$PI_CORPUS/$f" ] && run rsync -t -e "$RSH" "$PI_CORPUS/$f" "$REMOTE:$dest/$f"
+  done
+  run rsync -rlt --delete --exclude=.rag_cache -e "$RSH" "$PI_CORPUS_RAW/" "$REMOTE:$dest/raw/"
+  # AGENT_ARGS in the Pi's pi.env (kept across syncs): replace the two docs flags, keep the rest
+  pi_ssh "cd $PI_REPO/config && cp pi.env pi.env.bak && sed -i -E '/^AGENT_ARGS=/{s# --docs-db [^ \"]+##;s# --docs-dir [^ \"]+##;s#\"\$# --docs-db $dest/corpus.db --docs-dir $dest/raw\"#}' pi.env && grep '^AGENT_ARGS=' pi.env"
+}
+
+check_corpus() {
+  [ "$DRY" = 1 ] && return 0
+  local db
+  db=$(pi_ssh "sed -n 's/^AGENT_ARGS=.*--docs-db \([^ \"]*\).*/\1/p' $PI_REPO/config/pi.env")
+  if [ -z "$db" ]; then echo "WARNING: the Pi's AGENT_ARGS has no --docs-db: the agent reads $HOME's default docs folder, not a corpus (set PI_CORPUS and PI_CORPUS_RAW)"
+  elif pi_ssh "test -f $db"; then echo "verify: docs DB on the Pi: $db"
+  else echo "WARNING: the Pi's docs DB $db does not exist: the documents are unreachable (set PI_CORPUS and PI_CORPUS_RAW)"; fi
 }
 
 restart_services() {
@@ -110,8 +140,10 @@ case "${1:-sync}" in
   sync)
     sync_code
     set_mode "$PI_SEARCH_MODE"
+    sync_corpus
     restart_services
     verify
+    check_corpus
     echo "Pi is at $SHA ($PI_REF)"
     ;;
   mode)

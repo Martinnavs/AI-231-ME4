@@ -64,3 +64,18 @@ make outbox PORT=8765
 - Cloud runs (`ANSWERER=gemini` or `openrouter`) require an explicit cap: `make ask Q="..." OUT=out/my-corpus ANSWERER=gemini MAX_USD=0.05`.
 - `make outbox` serves long Markdown/HTML answers and exported CSV tables at `http://<LAN-IP>:8765/` (newest first, search filter, badges, 15 s auto-refresh).
 - Full voice + document stack: `ME4_UI=1 DOC_OUTBOX=1 make run` (stop with `make down`).
+
+## 9. Put your corpus on the Pi (spoken questions about your documents)
+The agent on the Pi answers document questions from the corpus named by `--docs-db` / `--docs-dir` in `AGENT_ARGS` in the Pi's own `config/pi.env`. That file is never overwritten by `make pi-sync`, so a Pi that was set up earlier keeps pointing at whatever corpus it had then (the ME3 `~/pi-check/work4` one, before this was added), and spoken questions never reach your files.
+
+Ingest on the laptop, then ship code and corpus together:
+```bash
+make ingest ZIP=~/Downloads/me4.zip OUT=out/me4 OCR=local        # makes corpus.db, corpus.db.fts, corpus.db.sheets.db
+PI_REF=origin/main PI_CORPUS=out/me4 PI_CORPUS_RAW=<folder holding the raw files, e.g. the unzipped me4/ parent> make pi-sync
+```
+- `PI_CORPUS` is the ingest output folder. `PI_CORPUS_RAW` is the folder the corpus's `rel_key` paths are relative to (for `me4/foo.pdf` it is the parent of `me4/`).
+- It copies `corpus.db`, `corpus.db.fts`, `corpus.db.sheets.db`, `corpus.db.insights.md` and the raw files to `~/me4-corpus/` on the Pi (change with `PI_CORPUS_DEST`), rewrites only the two docs flags in the Pi's `AGENT_ARGS` (the rest is kept, the previous file is saved as `config/pi.env.bak`), and restarts the agent.
+- `corpus.db.fts` is required: without it the docs server exits at start and `pi-agent` restarts in a loop. `make pi-sync` refuses a corpus folder that lacks it.
+- After every sync it prints `verify: docs DB on the Pi: <path>`, or a `WARNING` when `AGENT_ARGS` has no `--docs-db` or the file is missing. Without `PI_CORPUS` the corpus on the Pi is left as it is.
+- Check by hand: `ssh <pi> 'ps -eo args | grep mcp_servers.docs'` shows the corpus path in use.
+- The laptop speech server loads names from `ENTITIES` (default `config/entities.json`); for your documents' names run `scripts/make_entities.py --db out/me4/corpus.db --merge config/entities.json -o config/entities-docs.json`, then `ENTITIES=config/entities-docs.json make up`.

@@ -89,7 +89,7 @@ test-chain: ## (laptop, free) the tests behind the addressee gate, the delegate 
 pi-check: ## (run ON the Pi) config/pi.env, venv, token mode, audio device, the six clips
 	scripts/stack/pi_check.sh
 
-pi-sync: ## (laptop) make the Pi's code exactly PI_REF (default HEAD), the same way every time: rsync with --delete, scripts executable, search mode PI_SEARCH_MODE=demo|benchmark|auto|keep (default demo), restart pi-speaker and pi-agent (PI_RESTART=all|agent|none), verify by checksum
+pi-sync: ## (laptop) make the Pi's code exactly PI_REF (default HEAD), the same way every time: rsync with --delete, scripts executable, search mode PI_SEARCH_MODE=demo|benchmark|auto|keep (default demo), ship a corpus with PI_CORPUS=<ingest dir> PI_CORPUS_RAW=<raw folder> (copies corpus.db, .fts, .sheets.db and the raw files to the Pi, points --docs-db/--docs-dir at them), restart pi-speaker and pi-agent (PI_RESTART=all|agent|none), verify by checksum
 	scripts/stack/pi_sync.sh sync
 
 pi-mode: ## (laptop) only the Pi's search mode, no restart: make pi-mode MODE=demo|benchmark|auto (demo = unconstrained Tavily; benchmark = Google first)
