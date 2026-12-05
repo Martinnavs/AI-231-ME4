@@ -101,6 +101,9 @@ class TurnFillers:
         shown progress."""
         if not self.progress:
             return self.fillers.giveup_s
+        longer = [c for c in self.tool_caps if c > self.fillers.progress_giveup_s]
+        if longer:  # a tool known to run long ("glm": hard mode, up to 15 min) raises the cap
+            return max(longer)
         return min([self.fillers.progress_giveup_s, *self.tool_caps])
 
     def _phase(self) -> tuple[str, float] | None:

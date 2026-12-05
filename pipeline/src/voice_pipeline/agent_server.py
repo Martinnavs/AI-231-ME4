@@ -999,6 +999,9 @@ class AgentServer:
             if on_say is not None:
                 with contextlib.suppress(Exception):
                     await on_say("Thinking this through with GLM.")
+            # the client drops a turn after progress_giveup_s (20 s); a GLM turn may run for
+            # minutes, so tell it which kind of turn this is (fillers.json progress_giveup_by_tool)
+            await agent_tools.emit_event({"event": "tool", "name": "glm", "said": True})
         else:
             assert self.doc_json_request is not None
             doc_request = self.doc_json_request  # narrowed for the closures below
@@ -1194,6 +1197,7 @@ class AgentServer:
                     "narration_lines": [kind for _, kind in narrator.lines],
                     "t_first_audio_s": narrator.t_first_audio_s,
                     "t_answer_s": narrator.t_answer_s,
+                    "hard_mode": use_hard,  # which model ran: the Pi keeps no journal to tell
                 }
             else:
                 result = await _work()
