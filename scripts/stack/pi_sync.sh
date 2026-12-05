@@ -16,6 +16,9 @@
 #      reachable from the Pi, and prints the search mode the Pi's search server will use
 #   (optional) PI_CORPUS=<ingest dir with corpus.db> PI_CORPUS_RAW=<folder of the raw files>: copies both to
 #      $PI_CORPUS_DEST (default ~/me4-corpus) and points --docs-db/--docs-dir in the Pi's pi.env at them, before the restart
+#   (optional) PI_DOC_FLAGS=freeze|off: writes the shipped document-lane flags (DOC_LANE=wholedoc, DOC_MULTIFILE,
+#      DOC_LOOP, ...) into the Pi's pi.env, or removes them. Without it the Pi runs the legacy lane (top-1 file, checks),
+#      which is NOT the configuration `make ask` and every reported number use (scripts/ask_docs.py DEFAULT_FLAGS)
 # Variables: PI_REF (default HEAD)  PI_RESTART=all|agent|none (default all)
 #            PI_CORPUS, PI_CORPUS_RAW, PI_CORPUS_DEST (see above)
 #            PI_SEARCH_MODE=demo|benchmark|auto|keep (default demo)  FORCE=1 (sync a ref with local edits)  DRY=1
@@ -77,6 +80,26 @@ sync_code() {
   if [ -n "$previous" ] && [ "$previous" != "$DEPS" ]; then
     echo "WARNING: the dependency files (pyproject.toml, uv.lock) changed since the last sync: rebuild the Pi's venvs"
   fi
+}
+
+# keep equal to DEFAULT_FLAGS in scripts/ask_docs.py (the freeze configuration)
+FREEZE_DOC_FLAGS="DOC_LANE=wholedoc DOC_MULTIFILE=1 DOC_LOOP=1 DOC_BRIDGE_HOP=1 DOC_SHEET_SQL=1 DOC_SHEET_DATES=1 DOC_AGG_ROUTE=1 DOC_LOOP_SQL_DEDUP=1 DOC_READER_RETRY=1 DOC_QUOTE_NORM=1 DOC_INTENT_COMPARE=1 DOC_CONFLICT=1"
+
+sync_doc_flags() {
+  case "${PI_DOC_FLAGS:-}" in
+    "") return 0 ;;
+    freeze | off) ;;
+    *) die "PI_DOC_FLAGS must be freeze or off, not $PI_DOC_FLAGS" ;;
+  esac
+  local lines=""
+  [ "$PI_DOC_FLAGS" = freeze ] && lines=$(printf '%s\n' $FREEZE_DOC_FLAGS)
+  # the block between the markers is ours; the rest of pi.env is kept (a copy goes to pi.env.bak)
+  pi_ssh "cd $PI_REPO/config && cp pi.env pi.env.bak && sed -i '/^# --- doc flags (pi_sync) ---\$/,/^# --- end doc flags ---\$/d' pi.env"
+  if [ -n "$lines" ]; then
+    printf '# --- doc flags (pi_sync) ---\n%s\n# --- end doc flags ---\n' "$lines" |
+      pi_ssh "cat >> $PI_REPO/config/pi.env"
+  fi
+  echo "doc flags on the Pi: ${PI_DOC_FLAGS}"
 }
 
 sync_corpus() {
@@ -141,6 +164,7 @@ case "${1:-sync}" in
     sync_code
     set_mode "$PI_SEARCH_MODE"
     sync_corpus
+    sync_doc_flags
     restart_services
     verify
     check_corpus
