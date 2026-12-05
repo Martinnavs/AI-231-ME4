@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import difflib
 import math
 import os
 import re
@@ -7075,10 +7076,56 @@ def _augment_catalog_with_graph(catalog: Catalog, graph: GraphData) -> Catalog:
     )
 
 
-_UNRES_SPEC_RE = re.compile(
-    r"\b([A-Z][A-Za-z-]+(?:\s+[A-Za-z][A-Za-z-]+){0,2}\s+\d+(?:\.\d+)?\s*"
-    r"(?:mg|mcg|g|kg|ml|l|oz|cm|mm|%))(?![A-Za-z])"
+_UNRES_SPEC_FUNCTION_WORDS = (
+    "a an and are as at be been by can could did do does for from had has have how if in is it "
+    "of on or per than that the their there these this those to was were what when where which "
+    "who whom whose why will with would"
 )
+_UNRES_SPEC_RE = re.compile(
+    r"\b([A-Z][A-Za-z-]+(?:\s+[A-Za-z][A-Za-z-]+){0,2}\s+\d+(?:\.\d+)?"
+    r"(?:[A-Za-z%]{1,12}|\s+(?!(?:"
+    + "|".join(_UNRES_SPEC_FUNCTION_WORDS.split())
+    + r")\b)[A-Za-z%]{1,12})?)"
+    r"(?![A-Za-z])"
+)
+_SPEC_WORD_FUZZY = 0.85
+_SPEC_MAX_EXTRA_TOKENS = 4
+_YEAR_TOKEN_RE = re.compile(r"^(?:19|20)\d{2}$")
+
+
+def spec_phrase_match(query_norm: str, phrase_norm: str) -> bool:
+    """Nearest-match test for a product-like phrase with a size ("virginia can 150 g").
+
+    Numbers must be EXACTLY present (a 100 g item is not a 200 g item, however similar the
+    words look); words match fuzzily (typos, plurals) and short unit words match when one is a
+    prefix of the other ("l" ~ "liter", "g" ~ "gram"). No unit list is needed: any
+    alphabetic suffix is just another word. Used so a size written differently from the data
+    still resolves, while a size the data does not hold does not."""
+    q = query_norm.split()
+    c = phrase_norm.split()
+    if not q or not c or len(c) > len(q) + _SPEC_MAX_EXTRA_TOKENS:
+        return False
+    q_nums = {t for t in q if t[0].isdigit()}
+    c_nums = {t for t in c if t[0].isdigit()}
+    if not q_nums or not q_nums <= c_nums:
+        return False
+    c_words = [t for t in c if not t[0].isdigit()]
+    for w in (t for t in q if not t[0].isdigit()):
+        hit = False
+        for cw in c_words:
+            if cw == w:
+                hit = True
+            elif min(len(w), len(cw)) <= 3:
+                hit = cw.startswith(w) or w.startswith(cw)
+            else:
+                hit = difflib.SequenceMatcher(None, w, cw).ratio() >= _SPEC_WORD_FUZZY
+            if hit:
+                break
+        if not hit:
+            return False
+    return True
+
+
 _UNRES_NAME_RE = re.compile(r"\b[A-Z][a-z]+(?:[ ]+[A-Z][a-z]+)*\b")
 _UNRES_CODE_RE = re.compile(r"\b[A-Z]{1,5}-?\d{2,6}\b")
 _UNRES_STOP = frozenset(
@@ -7158,6 +7205,15 @@ def _unresolved_named_entity(question: str, catalog: Catalog) -> bool:
         for x in (*catalog.entity_phrases, *catalog.phrase_values, *catalog.code_values)
     ]
     phrases.extend(_norm_name(Path(f).stem) for f in catalog.file_names)
+    for tbl in catalog.tables:
+        phrases.extend(
+            _norm_name(x)
+            for x in (tbl.sheet, tbl.table_name, Path(tbl.file).stem if tbl.file else "")
+            if x
+        )
+        phrases.extend(
+            _norm_name(x) for x in (*tbl.entity_phrases, *tbl.phrase_values, *tbl.code_values)
+        )
     blob = " " + " | ".join(phrases) + " "
     universe = set(catalog.vocab_tokens) | set(catalog.entity_tokens) | set(catalog.schema_tokens)
     for f in catalog.file_names:
@@ -7169,11 +7225,21 @@ def _unresolved_named_entity(question: str, catalog: Catalog) -> bool:
         return f" {_norm_name(span)} " in blob or f" {_norm_name(span)} " in blob.replace("|", " ")
 
     spec_spans = [m.group(1) for m in _UNRES_SPEC_RE.finditer(q)]
+
+    def spec_resolved(span: str) -> bool:
+        norm = _norm_name(span)
+        if not norm or _YEAR_TOKEN_RE.match(norm.split()[-1]):
+            return True  # not a product spec (a year or nothing)
+        return in_phrases(span) or any(spec_phrase_match(norm, ph) for ph in phrases)
+
     for span in spec_spans:
         words = span.split()
-        if words and words[0].casefold() in _UNRES_STOP:
-            span = " ".join(words[1:])
-        if span and not in_phrases(span):
+        # the span may start with a capitalised sentence opener ("Compare Bakery 7"): the spec
+        # is resolved when the span or any suffix that starts at a capitalised word is known
+        starts = [i for i, w in enumerate(words) if w[:1].isupper() and len(words) - i >= 2]
+        if not starts:
+            continue
+        if not any(spec_resolved(" ".join(words[i:])) for i in starts):
             return True  # a product/spec the data does not hold, whether or not its head word is
     for m in _UNRES_CODE_RE.finditer(q):
         if not in_phrases(m.group(0)):

@@ -71,3 +71,31 @@ def test_aggregate_subject_must_be_covered_by_the_facts() -> None:
 def test_unknown_product_spec_is_unresolved_even_when_its_head_word_is_unknown() -> None:
     cat = _catalog()
     assert v2._unresolved_named_entity("What is the price of the Warfarin 5 mg tablet?", cat)
+
+
+def test_spec_phrase_match_exact_numbers_fuzzy_words_prefix_units() -> None:
+    m = v2.spec_phrase_match
+    assert m("virginia can 150", "virginia can 150 g")
+    assert m("virginia can 150 g", "virginia can 150 g")
+    assert m("coke bottle 1 5 liter", "coke bottle 1 5 l")
+    assert m("virgnia can 150 g", "virginia can 150 g")  # typo
+    assert not m("marby slice 100 g", "marby slice 200 g")  # numbers must be exact
+    assert not m("marby slice 100 g", "marby pack 100 g")
+    assert not m("ibuprofen 600 mg", "ibuprofen 400 mg tablets")
+    assert m("ibuprofen 400 mg", "ibuprofen 400 mg tablets")
+    assert not m("tide mango 30 ml", "tide original sachet 30 ml pack of ten extra")  # far longer
+
+
+def test_unit_written_differently_from_the_data_still_resolves() -> None:
+    cat = v2.Catalog(
+        tables=(),
+        file_names=("corpus/Store_Stock.xlsx",),
+        vocab_tokens=frozenset({"virginia", "can", "150", "g"}),
+        entity_phrases=("Virginia Can 150g",),
+        phrase_values=("Virginia Can 150g",),
+    )
+    assert not v2._unresolved_named_entity("How many Virginia Can 150 are in stock?", cat)
+    assert not v2._unresolved_named_entity("How many Virginia Can 150 g are in stock?", cat)
+    assert v2._unresolved_named_entity("How many Virginia Can 250 g are in stock?", cat)
+    # a year after a capitalised word is not a product spec
+    assert not v2._unresolved_named_entity("What expires in December 2026?", cat)
