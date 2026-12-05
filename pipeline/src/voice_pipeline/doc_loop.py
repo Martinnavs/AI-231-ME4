@@ -338,6 +338,15 @@ def _trace_rejected_enabled() -> bool:
     return os.environ.get("DOC_LOOP_TRACE_REJECTED", "").strip().lower() in _FLAG_ON
 
 
+def _sql_evidence_enabled() -> bool:
+    """Env ``DOC_SQL_EVIDENCE`` (default OFF): after a ``sql`` call, quotes that fail the verbatim
+    check but carry numbers the SQL result states are replaced by the verbatim result rows that
+    carry them (one quote per number, and each comparison operand's quote), so a correct
+    two-value answer (a comparison, a computed difference) is not rejected for quote format.
+    The numbers must exist in the SQL output; the guard and the code-built comparison still run."""
+    return os.environ.get("DOC_SQL_EVIDENCE", "").strip().lower() in _FLAG_ON
+
+
 LOOP_MAX_PROPOSAL_STEPS = 3
 
 #: A new step is refused when less than this much of the caller's budget remains.
@@ -1978,6 +1987,10 @@ async def _run_loop(
                     files_text,
                     f"{question} {last_query}",
                 )
+                if _sql_evidence_enabled() and sql_calls > 0:
+                    verify_reply = _adopt_sql_rows_as_evidence(
+                        verify_reply, last_sql_result, last_sql_file, files_text, file_names
+                    )
             # ticket 435: an empty/zero result is EVIDENCE. A negative/zero answer
             # is accepted only when the LAST successful sql/export result is empty,
             # its query is grounded in the question, its filter literals exist (a
@@ -2204,8 +2217,12 @@ async def _run_loop(
                     'Answer again with verbatim quotes, or reply status "none".\n'
                 )
                 continue
+            _veto = (result.rejected or {}).get("check") if result is not None else None
             return _stop(
-                "unverified_answer", call_no, reason="quote_unverified", answer=reply.get("answer")
+                "unverified_answer",
+                call_no,
+                reason=f"quote_unverified:{_veto}" if _veto else "quote_unverified",
+                answer=reply.get("answer"),
             )
         if call_no >= total_calls:
             # the model wants a tool on the last allowed model call: a stop,
@@ -2710,6 +2727,20 @@ def _numbers_in(text: str) -> set[str]:
     return out
 
 
+def _loose_numbers(text: str) -> set[str]:
+    """Like :func:`_numbers_in` but rounded to 6 decimals, so SQL float noise
+    (``4102995.3700000001``) matches the value as written (``4102995.37``)."""
+    out: set[str] = set()
+    for tok in _NUMBER_RE.findall(text):
+        t = tok.replace(",", "")
+        try:
+            val = round(float(t), 6)
+        except ValueError:
+            continue
+        out.add(f"{val:.6f}".rstrip("0").rstrip(".").lstrip("0") or "0")
+    return out
+
+
 # --- ticket 435: an empty/zero result is evidence --------------------------------
 #
 # A correct "none"/"0" answer must not end as ``unverified_answer``: the SQL
@@ -3127,6 +3158,112 @@ def _adopt_sql_result_quote(
         if hits & _numbers_in(line) and line.strip():
             return {**reply, "quotes": [{"file": result_file, "quote": line.strip()}]}
     return reply
+
+
+def _adopt_sql_rows_as_evidence(
+    reply: Mapping[str, Any],
+    result_text: str,
+    result_file: str,
+    files_text: Mapping[str, str],
+    file_names: Sequence[str],
+) -> Mapping[str, Any]:
+    """DOC_SQL_EVIDENCE: rebuild the quotes of a sql-grounded reply from the SQL result rows.
+
+    Applies only to an ``answer`` reply whose evidence numbers (the comparison operand values,
+    else the numbers of ``calc``, else the numbers of the answer) ALL appear in the result.
+    Every such number gets the verbatim result row that carries it as a quote (one per row), and
+    each comparison operand's quote becomes its own row, so ``comparison_operand_value`` and the
+    verbatim guard see real evidence. A reply that already verifies, or states a number absent
+    from the result, is returned untouched.
+    """
+    if reply.get("status") not in (None, "answer") or not result_text or not result_file:
+        return reply
+    comparison = reply.get("comparison")
+    operands = comparison.get("operands") if isinstance(comparison, Mapping) else None
+    operands = operands if isinstance(operands, list) else []
+    result_numbers = _loose_numbers(result_text)
+    operand_numbers: set[str] = set()
+    for op in operands:
+        if isinstance(op, Mapping):
+            operand_numbers |= _loose_numbers(str(op.get("value") or ""))
+    # evidence numbers, first candidate set that is fully stated by the SQL result: the
+    # comparison operand values, else the answer's numbers (a value the SQL computed itself,
+    # e.g. a difference), else the numbers of ``calc``
+    wanted: set[str] = set()
+    drop_comparison = False
+    sql_computed = False
+    for cand, is_answer in (
+        (operand_numbers, False),
+        (_loose_numbers(str(reply.get("answer") or "")), True),
+        (_loose_numbers(str(reply.get("calc") or "")), False),
+    ):
+        if cand and cand <= result_numbers:
+            wanted = cand
+            drop_comparison = is_answer and bool(operands) and not operand_numbers <= result_numbers
+            sql_computed = is_answer
+            break
+    if not wanted:
+        return reply
+
+    def _norm(t: str) -> str:
+        return " ".join(str(t).split())
+
+    def _verifies(item: Any) -> bool:
+        if not isinstance(item, Mapping):
+            return False
+        quote = _norm(item.get("quote") or "")
+        return bool(quote) and quote in _norm(files_text.get(str(item.get("file") or ""), ""))
+
+    raw_quotes = reply.get("quotes")
+    if (
+        isinstance(raw_quotes, list)
+        and raw_quotes
+        and all(_verifies(q) for q in raw_quotes)
+        and all(_verifies(o) for o in operands)
+    ):
+        return reply
+
+    rows: dict[str, str] = {}
+    for num in sorted(wanted):
+        for line in result_text.splitlines():
+            if line.strip().startswith("|") and num in _loose_numbers(line):
+                rows[num] = line.strip()
+                break
+    if len(rows) != len(wanted):
+        return reply
+
+    def _file_for(op: Mapping[str, Any]) -> str:
+        resolved = resolve_file_name(str(op.get("file") or ""), file_names)
+        return resolved if resolved is not None else result_file
+
+    new_quotes: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    new_ops: list[Any] = []
+    for op in operands:
+        if not isinstance(op, Mapping):
+            new_ops.append(op)
+            continue
+        nums = _loose_numbers(str(op.get("value") or ""))
+        row = rows.get(next(iter(nums))) if nums else None
+        if row is None:
+            new_ops.append(op)
+            continue
+        f = _file_for(op)
+        new_ops.append({**op, "file": f, "quote": row})
+        if (f, row) not in seen:
+            seen.add((f, row))
+            new_quotes.append({"file": f, "quote": row})
+    for row in rows.values():
+        if not any(q["quote"] == row for q in new_quotes):
+            new_quotes.append({"file": result_file, "quote": row})
+    out: dict[str, Any] = {**reply, "quotes": new_quotes}
+    if sql_computed:
+        out.pop("calc", None)  # the SQL computed the values itself; the rows are the evidence
+    if drop_comparison:
+        out.pop("comparison", None)  # operand expressions are not SQL values: no code comparison
+    elif isinstance(comparison, Mapping) and operands:
+        out["comparison"] = {**comparison, "operands": new_ops}
+    return out
 
 
 def _normalize_sql_quote_files(

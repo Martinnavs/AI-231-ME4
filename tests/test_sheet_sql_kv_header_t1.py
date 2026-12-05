@@ -72,3 +72,14 @@ def test_year_header_row_stays_a_header(tmp_path: Path) -> None:
     years = tables["years"]
     assert [c.original_header for c in years.columns] == ["Category", "2024", "2025"]
     assert years.row_count == 5
+
+
+def test_sql_text_float_noise_is_shown_rounded() -> None:
+    from voice_agent.rag.sheet_sql import _format_cell_text
+
+    assert _format_cell_text("4102995.3700000001") == "4102995.37"
+    assert _format_cell_text("5514652.7999999998") == "5514652.8"
+    assert _format_cell_text("-0.1000000000000001") == "-0.1"
+    assert _format_cell_text("12.5") == "12.5"  # ordinary decimals untouched
+    assert _format_cell_text("3.14159265") == "3.14159265"  # 8 decimals: untouched
+    assert _format_cell_text("SKU-0001") == "SKU-0001"

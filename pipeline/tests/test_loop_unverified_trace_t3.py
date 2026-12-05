@@ -98,7 +98,7 @@ def test_unverified_quote_records_quote_unverified(tmp_path: Path) -> None:
     res, trace = _run(model, sdb, question="How much Widget stock is there?")
     assert res.status != "accepted"
     assert trace["stop_reason"] == "unverified_answer"
-    assert trace["rejected_reason"] == "quote_unverified"
+    assert trace["rejected_reason"].startswith("quote_unverified")
     assert trace["rejected_answer"] == "Widget stock is 5."
 
 

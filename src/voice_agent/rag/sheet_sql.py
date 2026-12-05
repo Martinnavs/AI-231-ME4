@@ -506,6 +506,9 @@ def _is_blank(val: Any) -> bool:
     return False
 
 
+_FLOAT_NOISE_RE = re.compile(r"^-?\d+\.\d{9,}$")
+
+
 def _format_cell_text(val: Any) -> str:
     if val is None:
         return ""
@@ -527,7 +530,13 @@ def _format_cell_text(val: Any) -> str:
         return val.isoformat()
     if isinstance(val, dt.time):
         return val.isoformat()
-    return " ".join(str(val).split())
+    text = " ".join(str(val).split())
+    # a REAL that a UNION/CAST turned into text carries float noise (4102995.3700000001):
+    # 9+ decimals is never data, so show the shortest 6-decimal form
+    if _FLOAT_NOISE_RE.match(text):
+        rounded = f"{round(float(text), 6):.6f}".rstrip("0").rstrip(".")
+        return rounded or "0"
+    return text
 
 
 def _format_number(val: float) -> str:
