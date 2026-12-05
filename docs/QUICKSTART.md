@@ -90,9 +90,6 @@ PI_REF=origin/main PI_CORPUS=out/me4 PI_CORPUS_RAW=<folder holding the raw files
 ### Why a spoken question can differ from `make ask` (document lane on the Pi)
 `make ask` and every reported number run the **freeze configuration** (`DOC_LANE=wholedoc` plus `DOC_MULTIFILE`, `DOC_LOOP`, `DOC_SHEET_SQL`, ... : `DEFAULT_FLAGS` in `scripts/ask_docs.py`). The agent on the Pi reads those flags from its environment, and a Pi that was set up before they were written has none, so it runs the **legacy lane** (top-ranked file only, `file_context`, plus the `calc`/`key_absent` checks). The same question then answers differently, with no model randomness involved. Check which lane ran: the Pi's per-turn log (`pipeline/out/agent_server/*.jsonl`) shows `file_context` calls for legacy and `doc_context` for wholedoc.
 
-```bash
-PI_DOC_FLAGS=freeze FORCE=1 PI_REF=HEAD make pi-sync   # writes the flags into the Pi's config/pi.env, restarts the agent
-PI_DOC_FLAGS=off    FORCE=1 PI_REF=HEAD make pi-sync   # removes them (back to legacy); the previous file is config/pi.env.bak
-```
+`make pi-sync` now writes the freeze flags into the Pi's `config/pi.env` on every sync (`PI_DOC_FLAGS=freeze`, the default) and prints `verify: the Pi runs the wholedoc lane` or a `WARNING` when it does not. `PI_DOC_FLAGS=off` removes them (back to legacy; the previous file is `config/pi.env.bak`), `PI_DOC_FLAGS=keep` leaves `pi.env` alone.
 The wholedoc lane reads whole files with one model call per question, so it is slower and costs more per turn than legacy; `DOC_COUNT_MULTIFILE` and the multifile context only exist in this lane.
 
