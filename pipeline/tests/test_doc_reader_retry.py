@@ -136,3 +136,27 @@ def test_slide_and_page_titles_fall_back_to_the_file_stem() -> None:
         spoken_source_label(stem, title="Tablet Safety Report", kind="pdf")
         == "the Tablet Safety Report report"
     )
+
+
+def test_quote_with_ellipsis_is_grounded_when_each_segment_is_verbatim_and_in_order() -> None:
+    from voice_pipeline.doc_reader import _ellipsis_segments_in_order, _normalize_quote
+
+    text = _normalize_quote(
+        "Cross-file conflict on manager for San Juan Corner (2 differing fields; record "
+        "mismatch): 7-11 Branch Directory says Glenn Borja, 7-11 Store says Maria Santos"
+    )
+    ok = _normalize_quote(
+        "Cross-file conflict on manager for San Juan Corner... "
+        "7-11 Branch Directory says Glenn Borja, 7-11 Store says Maria Santos"
+    )
+    assert _ellipsis_segments_in_order(ok, text)
+    # segments out of order, missing, too short, or no ellipsis at all: not grounded
+    swapped = _normalize_quote("7-11 Store says Maria Santos ... Cross-file conflict on manager")
+    assert not _ellipsis_segments_in_order(swapped, text)
+    invented = _normalize_quote(
+        "Cross-file conflict on manager for San Juan Corner... says Bob Jones"
+    )
+    assert not _ellipsis_segments_in_order(invented, text)
+    short = _normalize_quote("Cross-file conflict on manager for San Juan Corner ... says")
+    assert not _ellipsis_segments_in_order(short, text)
+    assert not _ellipsis_segments_in_order(text, text)

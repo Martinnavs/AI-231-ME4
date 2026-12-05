@@ -1269,6 +1269,28 @@ def _normalize_quote(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+_QUOTE_ELLIPSIS_RE = re.compile(r"\s*(?:\.{3,}|\u2026)\s*")
+_QUOTE_SEGMENT_MIN_CHARS = 12
+
+
+def _ellipsis_segments_in_order(norm_quote: str, norm_text: str) -> bool:
+    """True when a quote that skips text with an ellipsis ("A ... B") is grounded: it has at
+    least two segments, every segment is substantial and appears in the file text, in order.
+    Models elide long clauses; the words they DO quote must still be verbatim."""
+    parts = [p.strip() for p in _QUOTE_ELLIPSIS_RE.split(norm_quote) if p.strip()]
+    if len(parts) < 2 or _QUOTE_ELLIPSIS_RE.search(norm_quote) is None:
+        return False
+    pos = 0
+    for part in parts:
+        if len(part) < _QUOTE_SEGMENT_MIN_CHARS:
+            return False
+        idx = norm_text.find(part, pos)
+        if idx < 0:
+            return False
+        pos = idx + len(part)
+    return True
+
+
 def multifile_guard(
     question: str,
     answer: str,
@@ -1313,7 +1335,11 @@ def multifile_guard(
             if not norm_on:
                 return "quote_not_verbatim", answer
             norm_quote = _normalize_quote(quote)
-            if not norm_quote or norm_quote not in _normalize_quote(text):
+            norm_text = _normalize_quote(text)
+            if not norm_quote or (
+                norm_quote not in norm_text
+                and not _ellipsis_segments_in_order(norm_quote, norm_text)
+            ):
                 return "quote_not_verbatim", answer
             norm_used = True
     if norm_on and trace is not None:
