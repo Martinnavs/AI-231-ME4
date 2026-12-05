@@ -39,19 +39,23 @@ _SPOKEN_CODE = re.compile(
 )
 _GLUED_CODE = re.compile(r"\b([A-Za-z]{2,4})[\s-]?(\d{3})([A-Za-z]?)\b")
 # brands and numbers people say and the files write as digits
-_SPOKEN_ALIASES = ((re.compile(r"\bseven[\s-]+eleven\b", re.I), "7-Eleven 7-11"),)
+_SPOKEN_ALIASES = (
+    (re.compile(r"\bseven[\s-]+eleven\b", re.I), "7-Eleven 7-11"),
+    (re.compile(r"\borgani[sz]ational\s+chart\b", re.I), "org chart organizational chart"),
+)
 
 # "in the document", "based on the documents", "look at the files and tell me": the question
 # is about the documents, the retrieval query is not
 _SCOPE = re.compile(
-    r"(?:\b(?:based\s+on|according\s+to|from|in|within|using|per|look(?:ing)?\s+(?:at|in|through)|"
+    r"(?:\b(?:(?:as\s+)?(?:stated|described|shown|written|listed|given|mentioned)\s+in|as\s+per|"
+    r"based\s+on|according\s+to|from|in|within|using|per|look(?:ing)?\s+(?:at|in|through)|"
     r"check(?:ing)?|search(?:ing)?)\s+(?:the|my|our|these|those|this)\s+"
-    r"(?:uploaded\s+|attached\s+)?(?:documents?|docs?|files?|pdfs?|corpus|notes|folder)\b"
+    r"(?:uploaded\s+|attached\s+)?(?:documents?|docs?|files?|pdfs?|corpus|notes|folder|spreadsheets?)\b"
     r"(?:\s+and\s+(?:tell|show|give)\s+me)?)",
     re.I,
 )
 _SCOPE_TAIL = re.compile(r"[\s,;:.-]+$")
-_SCOPE_HEAD = re.compile(r"^[\s,;:.-]*(?:no|yes|okay|ok|so|and|well)?[\s,;:.-]*", re.I)
+_SCOPE_HEAD = re.compile(r"^[\s,;:.-]*(?:(?:no|yes|okay|ok|so|and|well)\b)?[\s,;:.-]*", re.I)
 
 # a store is also a branch/outlet in the files: add the other word, the originals stay
 _SYNONYMS = (
@@ -59,13 +63,16 @@ _SYNONYMS = (
     (re.compile(r"\bbranch(?:es)?\b", re.I), "stores"),
 )
 
+# words that point back at an earlier answer; "there" and "this/that" alone do not ("how many
+# deans are there", "a student that ...") and a short question is not a follow-up by length
 _PRONOUN = re.compile(
-    r"\b(?:it|its|that|those|them|these|this|he|his|him|she|her|hers|they|their|there|same|"
-    r"former|latter|first\s+one|last\s+one)\b",
+    r"\b(?:it|its|those|them|these|he|his|him|she|her|hers|they|their|same|former|latter|"
+    r"(?:that|this)\s+(?:one|course|student|person|store|branch|item|file|document|semester|year)|"
+    r"first\s+one|last\s+one|of\s+those|from\s+those)\b",
     re.I,
 )
 _OPENER = re.compile(
-    r"^\s*(?:and|also|then|so|but|how\s+about|what\s+about|which|what\s+else|"
+    r"^\s*(?:and|also|then|but|how\s+about|what\s+about|what\s+else|"
     r"how\s+many\s+of|yes|no|yeah|okay)\b",
     re.I,
 )
@@ -75,9 +82,10 @@ _CONFIRM = re.compile(
     r"really|verify\s+that|check\s+again)\b",
     re.I,
 )
-_ANCHOR = re.compile(
+_ANCHOR_CODE = re.compile(
     r"\b[A-Za-z]{2,4}\s?\d{3}[A-Za-z]?\b|\b\d{1,2}-\d{1,2}\b|\.(?:pdf|xlsx|docx)\b", re.I
 )
+_ANCHOR_CAPS = re.compile(r"\b[A-Z]{3,6}\b")  # UAI, CMU, BSAI: the question names its own subject
 _STOP = frozenset(
     "a an the of to in on for and or is are was were be been do does did how what which who "
     "when where why can could would will you your me my i we us about based document documents "
@@ -120,11 +128,11 @@ def is_followup(text: str) -> bool:
     """True when the question depends on an earlier one: it opens with a connective, points
     back with a pronoun, or is too short to name a subject, and carries no anchor of its own
     (a course code, a file name, a number pair)."""
-    if _ANCHOR.search(text):
-        return False
-    if is_confirmation(text) or _OPENER.search(text):
+    if is_confirmation(text):
         return True
-    return bool(_PRONOUN.search(text)) or len(_content_words(text)) <= 2
+    if _ANCHOR_CODE.search(text) or _ANCHOR_CAPS.search(text):
+        return False
+    return _OPENER.search(text) is not None or _PRONOUN.search(text) is not None
 
 
 def normalize_spoken(text: str, codes: Collection[str] = ()) -> str:
@@ -144,8 +152,12 @@ def normalize_spoken(text: str, codes: Collection[str] = ()) -> str:
 
     def glued(m: re.Match[str]) -> str:
         code = f"{m.group(1).upper()} {m.group(2)}{m.group(3).upper()}"
-        if code in known or not known:
+        # "MT211" and "MT 211" are codes; "Cola 330" (a word and a size) is not
+        looks_like_code = m.group(1).isupper() or not re.search(r"[\s-]", m.group(0)[:-3])
+        if code in known:
             return code
+        if not known:
+            return code if looks_like_code else m.group(0)
         # one letter off, same digits, exactly one candidate: the recognizer's slip
         letters, digits = code.split(" ")
         near = [
@@ -155,7 +167,9 @@ def normalize_spoken(text: str, codes: Collection[str] = ()) -> str:
             and len(k.split(" ")[0]) == len(letters)
             and sum(a != b for a, b in zip(k.split(" ")[0], letters, strict=False)) == 1
         ]
-        return near[0] if len(near) == 1 else code
+        if len(near) == 1 and looks_like_code:
+            return near[0]
+        return code if looks_like_code else m.group(0)
 
     return _GLUED_CODE.sub(glued, out)
 
@@ -201,6 +215,13 @@ class Carry:
         self.at = now or time.monotonic()
 
 
+def _quiet(text: str) -> str:
+    """Title-case words of 4+ letters in lowercase: what the rewrite adds must not look like a
+    name the user said (the answer check wants every capitalised question word in the cited
+    passage); codes like 'MT 211' and acronyms are left alone."""
+    return re.sub(r"\b[A-Z][a-z]{3,}\b", lambda m: m.group(0).lower(), text)
+
+
 def _tidy(text: str) -> str:
     return re.sub(r"\s+([?.,!])", r"\1", re.sub(r"\s{2,}", " ", text)).strip()
 
@@ -218,13 +239,13 @@ def rewrite(
     if prev and is_confirmation(said):
         # the same question again, subject included; the carry stays as it was
         base, _, last = prev.partition(" | ")
-        return f"{last} (context: {base})" if last else base
+        return f"{last} (context: {_quiet(base)})" if last else base
     normal = normalize_spoken(said, codes)
     core = _tidy(expand_acronyms(strip_scope(normal), acronyms))
     query = add_synonyms(core)
     followup = bool(prev) and is_followup(normal)
     if followup:
-        query = f"{query} (context: {prev})"
+        query = f"{query} (context: {_quiet(prev)})"
     if carry is not None:
         carry.put(core, followup=followup)
     return query
@@ -373,7 +394,7 @@ def expand_acronyms(text: str, lex: Lexicon | None) -> str:
     low = text.lower()
 
     def spell(abbr: str, phrase: str, whole: str) -> str:
-        return whole if phrase.lower() in low else f"{whole} ({phrase})"
+        return whole if phrase.lower() in low else f"{whole} ({_quiet(phrase)})"
 
     def prefix(m: re.Match[str]) -> str:
         phrase = lex.prefixes.get(m.group(1))

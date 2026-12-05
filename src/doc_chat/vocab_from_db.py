@@ -43,6 +43,21 @@ def _boosted(cand: str, where: str) -> bool:
     return re.search(pat, where.casefold()) is not None
 
 
+def _file_phrases(rel_keys: list[str]) -> list[str]:
+    """What the file names call things: 'Mighty_Mart_Inventory.xlsx' -> 'Mighty Mart Inventory',
+    'Mighty Mart', 'Mart Inventory'. People say these aloud ('the Mighty Mart inventory')."""
+    out: list[str] = []
+    for rk in rel_keys:
+        stem = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", rk.rsplit("/", 1)[-1])
+        words = [w for w in re.split(r"[_\s-]+", stem) if w and not w.isdigit()]
+        words = [re.sub(r"^v\d+$", "", w) for w in words]
+        words = [w for w in words if w and w.lower() not in {"no", "circular", "refs", "v2"}]
+        for i in range(len(words)):
+            for j in range(i + 2, min(len(words), i + 4) + 1):
+                out.append(" ".join(words[i:j]))
+    return list(dict.fromkeys(out))
+
+
 def vocab_from_db(db_path: Path | str, *, limit: int = 400) -> dict[str, str]:
     """The top `limit` vocabulary items of the corpus in db_path as
     name -> category, ranked by corpus count plus a file-name/card-title boost
@@ -59,7 +74,10 @@ def vocab_from_db(db_path: Path | str, *, limit: int = 400) -> dict[str, str]:
             cards = " ".join(r[0] for r in conn.execute("SELECT card_text FROM file_cards"))
     finally:
         conn.close()
-    return _rank(text, file_names + " " + cards, limit)
+    ranked = _rank(text, file_names + " " + cards, limit)
+    for phrase in _file_phrases(file_names.split()):
+        ranked.setdefault(phrase, "name")
+    return ranked
 
 
 def _rank(text: str, where: str, limit: int) -> dict[str, str]:

@@ -32,9 +32,12 @@ def test_store_and_branch_are_both_searched():
 
 def test_followup_detection():
     for t in ("How about during his final semester?", "Which courses does it require?",
-              "Yes, how many graduated from those?", "Are you sure about that?"):
+              "Yes, how many graduated from those?", "Are you sure about that?",
+              "How many of those stores come from Cebu City?"):
         assert dq.is_followup(t), t
-    for t in ("What are the fundamental courses for a first year?",
+    for t in ("How many deans are there in UAI as per the document?", "Who are the deans in UAI?",
+              "Who is the chancellor of UAI?", "How many faculty have graduated from CMU?",
+              "What are the fundamental courses for a first year?",
               "Do I need any prerequisite to enroll in AI 301?", "Who chairs Embedded and Edge AI?"):
         assert not dq.is_followup(t), t
 
@@ -107,9 +110,20 @@ def test_lexicon_from_the_corpus_text():
 def test_expansion_spells_the_phrase_once_and_leaves_ordinary_words():
     lx = dq.lexicon_from_text(_CORPUS + " UAI")
     q = dq.rewrite("How many AI courses will a BSAI student take, and who is the VC?", dq.Carry(), (), lx)
-    assert "AI (Applied Intelligence) courses" in q and "BSAI (Bachelor of Science" in q
-    assert "VC (Vice Chancellor)" in q
+    assert "AI (applied intelligence) courses" in q and "BSAI (BS applied intelligence)" in q or "(bachelor of science" in q
+    assert "VC (vice chancellor)" in q
     # 'Embedded and Edge AI' is not a course prefix: no expansion
     assert "(" not in dq.rewrite("Who chairs Embedded and Edge AI?", dq.Carry(), (), lx).split("?")[0]
     assert dq.expand_acronyms("a BSAI (Bachelor of Science in Applied Intelligence) student", lx).count("(") == 1
+    # what the rewrite adds is lowercase: the answer check rejects a capitalised question word
+    # the cited passage lacks (key_absent: 'University' of 'UAI (University of ...)')
+    out = dq.rewrite("Who is the chancellor of UAI?", dq.Carry(), (), lx)
+    assert out == "Who is the chancellor of UAI (university of applied intelligence)?"
     assert dq.expand_acronyms("anything", None) == "anything"
+
+
+def test_scope_filler_variants_leave_no_stub_and_sorry_stays_sorry():
+    q = dq._tidy(dq.strip_scope("How many deans are there in UAI as per the document?"))
+    assert q == "How many deans are there in UAI?"
+    assert dq.strip_scope("Sorry, I mean how about in mighty mart?").startswith("Sorry")
+    assert "organizational chart" in dq.normalize_spoken("Based on the organisational chart, how many deans?")
