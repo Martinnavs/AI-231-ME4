@@ -57,10 +57,7 @@ are fixed here. The hard-mode tests need `PYTHONPATH=../src`.
 
 Code `5ab2ecd`, fresh `me4.zip` corpus, shipped flags. Split by difficulty (owner-approved):
 Gemini fh-001..036 (production path), GLM 5.3 flash in hard mode (Cohere pin) fh-037..040.
-The questions (not the gold answers) were read once to route each row to a model. That is a
-routing decision, not tuning: the set stays a valid holdout provided no code, prompt, flag or
-threshold is changed in response to these rows. One caveat: which rows went to GLM was chosen
-by reading them, so the split slightly favours each model on its own rows.
+What was seen (corrected 2026-12-07; an earlier version of this paragraph said only the questions were read, which was wrong): all 40 questions and their metadata (stratum, difficulty, files) were read once to route each row to a model; the GOLD ANSWERS of the five store-comparison rows fh-014 to fh-018 were also read, because the failures were diagnosed on them (plus the full row of fh-018 while checking the file format). No other gold was read. Routing rows to models is not tuning and the set stays a valid holdout for the models' rows, but the comparison stratum is no longer blind. The fixes that followed were made generic and were tested on a NEW set of 8 fresh two-store questions (`eval/me4zip_compare/`), never on the holdout rows. Which rows went to GLM was chosen by reading them, so the split slightly favours each model on its own rows.
 
 | Model | Rows | Result | Cost | Latency |
 |---|---|---|---|---|
