@@ -16,6 +16,13 @@
 #      reachable from the Pi, and prints the search mode the Pi's search server will use
 #   (optional) PI_CORPUS=<ingest dir with corpus.db> PI_CORPUS_RAW=<folder of the raw files>: copies both to
 #      $PI_CORPUS_DEST (default ~/me4-corpus) and points --docs-db/--docs-dir in the Pi's pi.env at them, before the restart
+#   PI_GLM=on (default) | off: with the freeze flags, also DOC_HARD_MODE (spoken "use GLM"), DOC_EXPORT and DOC_OUTBOX
+#      ("give me the file", served on the Pi's port 8765); off leaves them out
+#   PI_DOCWEB=on (default) | off: with the freeze flags, also DOC_DOCWEB and DOC_COMPOUND_BUDGET_S=15 (the web half of doc+web questions)
+#   PI_DOC_FLAGS=freeze (default) | off | keep: writes the shipped document-lane flags (DOC_LANE=wholedoc, DOC_MULTIFILE,
+#      DOC_LOOP, ...) into the Pi's pi.env on every sync (off removes them, keep leaves pi.env as it is). Without them the
+#      Pi runs the legacy lane (top-1 file, checks), which is NOT the configuration `make ask` and every reported number
+#      use (scripts/ask_docs.py DEFAULT_FLAGS)
 # Variables: PI_REF (default HEAD)  PI_RESTART=all|agent|none (default all)
 #            PI_CORPUS, PI_CORPUS_RAW, PI_CORPUS_DEST (see above)
 #            PI_SEARCH_MODE=demo|benchmark|auto|keep (default demo)  FORCE=1 (sync a ref with local edits)  DRY=1
@@ -23,9 +30,12 @@
 source "$(dirname "$0")/lib.sh"
 load_env
 SYNC_DIRS=(src pipeline/src pipeline/config config corpus scripts)
-KEEP=(--exclude=pi.env --exclude=profile.md --exclude=publish.toml --exclude=pi_known_hosts --exclude=__pycache__ '--exclude=*.pyc')
+KEEP=(--exclude=pi.env --exclude=pi.env.bak --exclude=profile.md --exclude=publish.toml --exclude=pi_known_hosts --exclude=__pycache__ '--exclude=*.pyc')
 PI_REF=${PI_REF:-HEAD}
 PI_RESTART=${PI_RESTART:-all}
+PI_DOC_FLAGS=${PI_DOC_FLAGS:-freeze}
+PI_GLM=${PI_GLM:-on}
+PI_DOCWEB=${PI_DOCWEB:-on}
 PI_SEARCH_MODE=${PI_SEARCH_MODE:-demo}
 DEPENDENCY_FILES=(pyproject.toml uv.lock pipeline/pyproject.toml pipeline/uv.lock)
 mapfile -t SSH_ARGS < <(ssh_opts)
@@ -77,6 +87,38 @@ sync_code() {
   if [ -n "$previous" ] && [ "$previous" != "$DEPS" ]; then
     echo "WARNING: the dependency files (pyproject.toml, uv.lock) changed since the last sync: rebuild the Pi's venvs"
   fi
+}
+
+# DEFAULT_FLAGS of scripts/ask_docs.py (the freeze configuration) plus DOC_NARRATION=1: the wholedoc lane answers in
+# one long step with nothing to show the client, which drops a silent turn after 8 s (fillers.json giveup_s); the
+# narration line ("Checking <title>.") is the progress signal that moves that cap to 20 s
+FREEZE_DOC_FLAGS="DOC_NARRATION=1 DOC_LANE=wholedoc DOC_MULTIFILE=1 DOC_LOOP=1 DOC_BRIDGE_HOP=1 DOC_SHEET_SQL=1 DOC_SHEET_DATES=1 DOC_AGG_ROUTE=1 DOC_LOOP_SQL_DEDUP=1 DOC_READER_RETRY=1 DOC_QUOTE_NORM=1 DOC_INTENT_COMPARE=1 DOC_CONFLICT=1"
+
+# "use GLM" hard mode (needs the OpenRouter key file on the Pi) and the file export ("give me the file") with its outbox page
+GLM_FLAGS="DOC_HARD_MODE=1 DOC_EXPORT=1 DOC_OUTBOX=1"
+# the web half of "what the document says, and what is out there" questions: wider detection (DOC_DOCWEB) and a
+# compound budget the wholedoc document half does not eat (default 7 s shared by split, document half and web half)
+WEB_FLAGS="DOC_DOCWEB=1 DOC_COMPOUND_BUDGET_S=15"
+
+sync_doc_flags() {
+  case "$PI_DOC_FLAGS" in
+    keep) return 0 ;;
+    freeze | off) ;;
+    *) die "PI_DOC_FLAGS must be freeze, off or keep, not $PI_DOC_FLAGS" ;;
+  esac
+  local lines=""
+  if [ "$PI_DOC_FLAGS" = freeze ]; then
+    lines=$(printf '%s\n' $FREEZE_DOC_FLAGS)
+    [ "$PI_GLM" = on ] && lines="$lines"$'\n'"$(printf '%s\n' $GLM_FLAGS)"
+    [ "$PI_DOCWEB" = on ] && lines="$lines"$'\n'"$(printf '%s\n' $WEB_FLAGS)"
+  fi
+  # the block between the markers is ours; the rest of pi.env is kept (a copy goes to pi.env.bak)
+  pi_ssh "cd $PI_REPO/config && cp pi.env pi.env.bak && sed -i '/^# --- doc flags (pi_sync) ---\$/,/^# --- end doc flags ---\$/d' pi.env"
+  if [ -n "$lines" ]; then
+    printf '# --- doc flags (pi_sync) ---\n%s\n# --- end doc flags ---\n' "$lines" |
+      pi_ssh "cat >> $PI_REPO/config/pi.env"
+  fi
+  echo "doc flags on the Pi: ${PI_DOC_FLAGS}"
 }
 
 sync_corpus() {
@@ -132,6 +174,14 @@ verify() {
   local router
   router=$(pi_ssh "curl -s -m3 -o /dev/null -w '%{http_code}' http://$LAPTOP_IP:$PORT_ROUTER/health" 2>/dev/null || true)
   if [ "$router" = 200 ]; then echo "verify: the router answers the Pi"; else echo "WARNING: the router does not answer the Pi (http ${router:-none}): make up on the laptop"; fi
+  local lane
+  lane=$(pi_ssh "sed -n 's/^DOC_LANE=//p' $PI_REPO/config/pi.env" 2>/dev/null || true)
+  if [ "${lane:-legacy}" = wholedoc ]; then echo "verify: the Pi runs the wholedoc lane (the freeze configuration)"
+  else echo "WARNING: the Pi runs the legacy lane (no DOC_LANE=wholedoc in pi.env): answers differ from make ask; PI_DOC_FLAGS=freeze"; fi
+  local glm
+  glm=$(pi_ssh "sed -n 's/^DOC_HARD_MODE=//p' $PI_REPO/config/pi.env" 2>/dev/null || true)
+  if [ "${glm:-0}" = 1 ]; then echo "verify: \"use GLM\" hard mode is on (needs the OpenRouter key on the Pi)"
+  else echo "verify: \"use GLM\" hard mode is OFF on the Pi (the spoken cue is ignored); PI_GLM=on"; fi
   echo "verify: the search mode on the Pi is $(show_mode)"
   [ "$bad" = 0 ] || die "verification failed"
 }
@@ -141,6 +191,7 @@ case "${1:-sync}" in
     sync_code
     set_mode "$PI_SEARCH_MODE"
     sync_corpus
+    sync_doc_flags
     restart_services
     verify
     check_corpus

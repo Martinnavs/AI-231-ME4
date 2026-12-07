@@ -148,3 +148,14 @@ def test_a_lookup_ack_that_follows_the_servers_own_sentence_plays_no_filler_line
     turn = TurnFillers(Fillers.load())
     assert turn.tool("web_answer", said=True) is None
     assert turn.say_pending and not turn.filled
+
+
+def test_a_glm_turn_is_not_given_up_at_20_s() -> None:
+    """Hard mode (hard_mode.py) may run for minutes; the agent says so with a 'glm' tool event
+    after its 'Thinking this through with GLM.' line (2026-12-05: the client dropped such a turn)."""
+    turn = _real()
+    assert turn.tool("glm", said=True) is None
+    assert turn.giveup_at() == 300.0
+    other = _real()
+    other.tool("web_answer")
+    assert other.giveup_at() == 20.0  # every other turn keeps the 20 s cap

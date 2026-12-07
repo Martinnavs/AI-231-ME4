@@ -354,6 +354,7 @@ class AgentServer:
         self._doc_scoped = False  # this turn follows an earlier document question (no web guess)
         self._doc_carry = doc_query.Carry()  # the subject of the last document question
         self._doc_codes: frozenset[str] | None = None  # course/part codes in the corpus, lazily
+        self._doc_acronyms: doc_query.Lexicon | None = None  # 'BSAI' -> 'BS Applied Intelligence', from the corpus
         self._cards_con: Any = None  # lazily opened sqlite connection, or None
         # ticket 290: the wholedoc lane's step narrator (per-session: its phrasing
         # counter rotates across turns; it resolves <title> from the file cards)
@@ -480,6 +481,25 @@ class AgentServer:
         return {"status": "ok", "text": text, "first_call_s": 0.0, "first_text_s": elapsed,
                 "end_s": elapsed, "fast_path": True}  # fmt: skip
 
+    async def ensure_doc_files(self) -> list[str]:
+        """The corpus's file names, loaded once per session before the first document read.
+
+        The whole-file reader needs them to resolve the file it reads; without them it answers
+        "none" to a question the same lane answers from the same corpus (2026-12-05 Pi: 'how
+        many 7-Eleven stores are in Cebu City' -> 2 with the names, "the document doesn't cover
+        that" with an empty list). Other turns only filled the cache as a side effect (a question
+        that might name a file, a miss), so a fresh session's first question read with none."""
+        names = doc_route.cached_files(self)
+        if not names and "docs_status" in self.tools:
+            with contextlib.suppress(TimeoutError, Exception):
+                status = await asyncio.wait_for(
+                    self.call_tool("docs_status", {}), doc_route.DOCS_STATUS_TIMEOUT_S
+                )
+                found, _ = doc_route.parse_docs_status(status)
+                if found:
+                    doc_route.set_cached_files(self, found)
+        return doc_route.cached_files(self)
+
     def doc_question(self, said: str) -> str:
         """The question as the documents see it (doc_query): spoken forms normalised, 'in the
         document' filler dropped, a follow-up tied to the last document question."""
@@ -487,8 +507,10 @@ class AgentServer:
             self._doc_codes = (
                 doc_query.codes_from_db(self.docs_db) if self.docs_db is not None else frozenset()
             )
+            if self.docs_db is not None:
+                self._doc_acronyms = doc_query.acronyms_from_db(self.docs_db)
         self._doc_scoped = bool(self._doc_carry.get()) and doc_query.is_followup(said)
-        return doc_query.rewrite(said, self._doc_carry, self._doc_codes)
+        return doc_query.rewrite(said, self._doc_carry, self._doc_codes, self._doc_acronyms)
 
     def history(self, messages: list[dict[str, Any]]) -> list[tuple[str, str]]:
         """The last earlier (user, router lines) pair(s); a reply the router did not write
@@ -935,6 +957,7 @@ class AgentServer:
                 )
         key = f"hard:{norm(said)}" if use_hard else norm(said)
         self._doc_narration = None
+        await self.ensure_doc_files()
         if key in self._doc_cache:
             return self._doc_cache[key]
 
@@ -976,6 +999,9 @@ class AgentServer:
             if on_say is not None:
                 with contextlib.suppress(Exception):
                     await on_say("Thinking this through with GLM.")
+            # the client drops a turn after progress_giveup_s (20 s); a GLM turn may run for
+            # minutes, so tell it which kind of turn this is (fillers.json progress_giveup_by_tool)
+            await agent_tools.emit_event({"event": "tool", "name": "glm", "said": True})
         else:
             assert self.doc_json_request is not None
             doc_request = self.doc_json_request  # narrowed for the closures below
@@ -1017,12 +1043,7 @@ class AgentServer:
             # returning the step-0 honest miss). Flag off: the cascade block in
             # _work is dead code (doc_loop_enabled() False). The legacy closures
             # above stay the lane's.
-            mf = doc_multifile_enabled() and (
-                bool(use_multifile(said, doc_route.cached_files(self)))
-                # 'how many ...' may be answered by a different file than the first one that
-                # names the thing (a one-store inventory against the directory of 88 branches)
-                or (doc_query.count_multifile_enabled() and doc_query.is_count_question(said))
-            )
+            mf = doc_multifile_enabled() and bool(use_multifile(said, doc_route.cached_files(self)))
 
             async def _doc_ctx(q: str) -> list[dict[str, Any]]:
                 # ticket 367 stage 1: the arm-A context is BOUNDED per segment - the
@@ -1176,6 +1197,7 @@ class AgentServer:
                     "narration_lines": [kind for _, kind in narrator.lines],
                     "t_first_audio_s": narrator.t_first_audio_s,
                     "t_answer_s": narrator.t_answer_s,
+                    "hard_mode": use_hard,  # which model ran: the Pi keeps no journal to tell
                 }
             else:
                 result = await _work()
@@ -1216,6 +1238,10 @@ class AgentServer:
                     published = True
             if published:
                 headline = outbox.speakable_headline(spoken_orig)
+                if result.web_text:
+                    web_headline = outbox.speakable_headline(result.web_text)
+                    if web_headline and web_headline not in (headline or ""):
+                        headline = f"{headline} {web_headline}" if headline else web_headline
                 new_spoken = (
                     f"{headline} {outbox.POINTER_LINE}" if headline else outbox.POINTER_LINE
                 )

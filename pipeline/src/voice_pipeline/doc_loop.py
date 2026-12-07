@@ -1079,7 +1079,9 @@ def _two_entity_names(
 
 def _two_entity_missing(answer: str, names: Mapping[str, Sequence[str]]) -> list[str]:
     """T2: the entity files whose name no sentence of the answer states next to a figure."""
-    sentences = [f" {_norm_name(sent)} " for sent in re.split(r"[.;!?\n]+", answer or "")]
+    sentences = [
+        f" {_norm_name(sent)} " for sent in re.split(r"(?<!\d)\.|\.(?!\d)|[!?;\n]+", answer or "")
+    ]
 
     def _stated(phrases: Sequence[str]) -> bool:
         return any(
@@ -1089,6 +1091,332 @@ def _two_entity_missing(answer: str, names: Mapping[str, Sequence[str]]) -> list
         )
 
     return [f for f, phrases in names.items() if not _stated(phrases)]
+
+
+def _two_entity_evidence_missing(
+    reply: Mapping[str, Any],
+    answer: str,
+    names: Mapping[str, Sequence[str]],
+    files_text: Mapping[str, str],
+) -> list[str]:
+    """Require each entity's stated value to have a quote from that same source."""
+    raw_quotes = reply.get("quotes")
+    if not isinstance(raw_quotes, list):
+        raw_quotes = []
+    quotes_by_source: dict[str, list[str]] = {}
+    for item in raw_quotes:
+        if not isinstance(item, Mapping):
+            continue
+        quoted_file = str(item.get("file") or "")
+        quote = " ".join(str(item.get("quote") or "").split())
+        for source, body in files_text.items():
+            if resolve_file_name(quoted_file, list(files_text)) != source:
+                continue
+            if quote and quote in " ".join(str(body).split()):
+                quotes_by_source.setdefault(source, []).append(quote)
+
+    clauses = [
+        part.strip()
+        for part in re.split(r"(?<!\d)\.|\.(?!\d)|[!?;\n]+|\s+and\s+", answer or "", flags=re.I)
+        if part.strip()
+    ]
+    missing: list[str] = []
+    for source, phrases in names.items():
+        has_source_value = False
+        for clause in clauses:
+            norm_clause = f" {_norm_name(clause)} "
+            matching = [p for p in phrases if f" {_norm_name(p)} " in norm_clause]
+            if not matching:
+                continue
+            value_tokens = _norm_name(clause).split()
+            for phrase in matching:
+                phrase_tokens = _norm_name(phrase).split()
+                for start in range(0, len(value_tokens) - len(phrase_tokens) + 1):
+                    if value_tokens[start : start + len(phrase_tokens)] == phrase_tokens:
+                        del value_tokens[start : start + len(phrase_tokens)]
+                        break
+            answer_numbers = _numbers_in(" ".join(value_tokens))
+            if answer_numbers and any(
+                answer_numbers <= _quoted_data_numbers(q) for q in quotes_by_source.get(source, ())
+            ):
+                has_source_value = True
+                break
+        if not has_source_value:
+            missing.append(source)
+    return missing
+
+
+def _quoted_data_numbers(quote: str) -> set[str]:
+    """Return numbers in quoted data rows, excluding SQL and row-count metadata."""
+    lines = str(quote or "").splitlines()
+    pipe_lines = [line for line in lines if _RESULT_PIPE_RE.match(line)]
+    if len(pipe_lines) >= 2:
+        data_lines = []
+        for line in pipe_lines[1:]:
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if cells and all(cell in ("", "---") for cell in cells):
+                continue
+            data_lines.append(line)
+        if data_lines:
+            return set().union(*(_numbers_in(line) for line in data_lines))
+    return _numbers_in(quote)
+
+
+_SUPPLIER_NAME_QUESTION_RE = re.compile(
+    r"\b(?:who\s+(?:supplies?|supplied|is\s+supplying)|who\s+is\s+the\s+supplier\s+of)\b",
+    re.I,
+)
+
+
+def _supplier_name_lookup_eligible(
+    question: str, cards: Sequence[Mapping[str, Any]], sources: Sequence[str]
+) -> bool:
+    """Limit this lane to one selected workbook with typed supplier ID/name fields."""
+    if _SUPPLIER_NAME_QUESTION_RE.search(question or "") is None:
+        return False
+    selected = set(str(s) for s in sources)
+    workbook_cards = [c for c in cards if str(c.get("rel_key") or c.get("file") or "") in selected]
+    files = {str(c.get("rel_key") or c.get("file") or "") for c in workbook_cards}
+    if len(files) != 1:
+        return False
+    has_product_supplier_id = any(
+        any(
+            isinstance(col, Mapping)
+            and str(col.get("column") or "").casefold() == "supplier_id"
+            and str(col.get("sqltype") or "").upper() in {"TEXT", "VARCHAR", "CHAR"}
+            for col in (card.get("columns") or ())
+        )
+        and any(
+            isinstance(col, Mapping)
+            and re.search(r"product|item|sku", str(col.get("column") or ""), re.I)
+            and "TEXT" in str(col.get("sqltype") or "").upper()
+            for col in (card.get("columns") or ())
+        )
+        for card in workbook_cards
+    )
+    has_name = any(
+        isinstance(col, Mapping)
+        and (
+            re.fullmatch(r"(?:supplier|vendor)_name", str(col.get("column") or ""), re.I)
+            or (
+                "supplier" in str(card.get("sheet_name") or "").casefold()
+                and str(col.get("column") or "").casefold() == "name"
+            )
+        )
+        and "TEXT" in str(col.get("sqltype") or "").upper()
+        for card in workbook_cards
+        for col in (card.get("columns") or ())
+    )
+    return has_product_supplier_id and has_name
+
+
+async def _supplier_name_followup(
+    question: str,
+    original_sql: str,
+    original_result_text: str,
+    *,
+    sheets_db: Path | str | None,
+    sheet_cards: Sequence[Mapping[str, Any]],
+    selected_sources: Sequence[str],
+    remaining_s: float,
+) -> dict[str, str] | None:
+    """Prove product -> supplier ID -> supplier name with one scoped typed query."""
+    mod = _import_sheet_sql()
+    if mod is None or sheets_db is None or remaining_s <= 0:
+        return None
+    tables = _sql_tables(original_sql)
+    preds = _sql_predicates(original_sql)
+    if len(tables) != 1 or len(preds) != 1:
+        return None
+    product_col, op, product = preds[0]
+    if op not in ("=", "==") or len(product.split()) < 2:
+        return None
+
+    def tokens(value: str) -> list[str]:
+        separated = re.sub(r"([a-z])(\d)", r"\1 \2", value.casefold())
+        separated = re.sub(r"(\d)([a-z])", r"\1 \2", separated)
+        return re.findall(r"[a-z0-9]+", separated)
+
+    q_entity = re.split(r"\b(?:supplies?|supplier\s+of)\b", question, maxsplit=1, flags=re.I)[-1]
+    q_tokens = tokens(q_entity)
+    p_tokens = tokens(product)
+    exact_scope = bool(p_tokens) and f" {' '.join(p_tokens)} " in f" {' '.join(q_tokens)} "
+
+    # Canonical display names may spell a brand differently. Permit only a
+    # one-token leading-brand variation when the exact package/model suffix is
+    # shared; an extra qualifier such as a flavor makes the alias ambiguous.
+    def package_suffix(tokens_: list[str]) -> list[str]:
+        numeric = [i for i, token in enumerate(tokens_) if any(ch.isdigit() for ch in token)]
+        return tokens_[max(0, numeric[-1] - 1) :] if numeric else []
+
+    q_suffix = package_suffix(q_tokens)
+    p_suffix = package_suffix(p_tokens)
+    q_prefix_n = len(q_tokens) - len(q_suffix)
+    p_prefix_n = len(p_tokens) - len(p_suffix)
+    alias_scope = bool(
+        q_suffix
+        and q_suffix == p_suffix
+        and q_prefix_n >= 1
+        and p_prefix_n >= 1
+        and abs(q_prefix_n - p_prefix_n) <= 1
+    )
+    if not exact_scope and not alias_scope:
+        return None
+    selected = set(str(s) for s in selected_sources)
+    source_cards = [
+        c
+        for c in sheet_cards
+        if str(c.get("rel_key") or c.get("file") or "") in selected
+        and str(c.get("table_name") or "").casefold() == tables[0].casefold()
+    ]
+    if len(source_cards) != 1:
+        return None
+    source_card = source_cards[0]
+    source = str(source_card.get("rel_key") or source_card.get("file") or "")
+    cols = [c for c in (source_card.get("columns") or ()) if isinstance(c, Mapping)]
+    col_map = {str(c.get("column") or "").casefold(): c for c in cols}
+    product_meta = col_map.get(product_col.casefold())
+    sid_meta = col_map.get("supplier_id")
+    if (
+        product_meta is None
+        or sid_meta is None
+        or not re.search(r"product|item|sku", product_col, re.I)
+        or "TEXT" not in str(product_meta.get("sqltype") or "").upper()
+        or str(sid_meta.get("sqltype") or "").upper() not in {"TEXT", "VARCHAR", "CHAR"}
+    ):
+        return None
+    headers = next(
+        (
+            line.strip().strip("|").split("|")
+            for line in original_result_text.splitlines()
+            if _RESULT_PIPE_RE.match(line)
+        ),
+        [],
+    )
+    first_cells = _result_data_cells(original_result_text)
+    result_count = _result_row_count(original_result_text)
+    if (
+        result_count != 1
+        or "showing first" in original_result_text.casefold()
+        or len(headers) != 1
+        or headers[0].strip().casefold() != "supplier_id"
+        or len(first_cells) != 1
+    ):
+        return None
+    supplier_id = first_cells[0].strip()
+    if not supplier_id or supplier_id.upper() == "NULL":
+        return None
+
+    same_workbook = [
+        c for c in sheet_cards if str(c.get("rel_key") or c.get("file") or "") == source
+    ]
+    table_col_candidates: list[tuple[str, str]] = []
+    # A direct name on the product row is unambiguous and needs no inferred join.
+    for c in same_workbook:
+        if str(c.get("table_name") or "").casefold() != tables[0].casefold():
+            continue
+        for col in c.get("columns") or ():
+            if (
+                isinstance(col, Mapping)
+                and re.fullmatch(r"(?:supplier|vendor)_name", str(col.get("column") or ""), re.I)
+                and "TEXT" in str(col.get("sqltype") or "").upper()
+            ):
+                table_col_candidates.append((str(c["table_name"]), str(col["column"])))
+    lookups: list[tuple[str, str, str]] = []
+    for c in same_workbook:
+        tname = str(c.get("table_name") or "")
+        sheet_role = re.sub(r"[^a-z]+", " ", str(c.get("sheet_name") or "").casefold()).strip()
+        is_supplier_directory = sheet_role in {
+            "supplier",
+            "suppliers",
+            "supplier directory",
+            "vendor",
+            "vendors",
+        }
+        if not tname or tname.casefold() == tables[0].casefold() or not is_supplier_directory:
+            continue
+        columns = [x for x in (c.get("columns") or ()) if isinstance(x, Mapping)]
+        sid = [
+            x
+            for x in columns
+            if str(x.get("column") or "").casefold() == "supplier_id"
+            and str(x.get("sqltype") or "").upper() in {"TEXT", "VARCHAR", "CHAR"}
+        ]
+        names = [
+            x
+            for x in columns
+            if (
+                re.fullmatch(r"(?:supplier|vendor)_name", str(x.get("column") or ""), re.I)
+                or str(x.get("column") or "").casefold() == "name"
+            )
+            and "TEXT" in str(x.get("sqltype") or "").upper()
+        ]
+        if len(sid) == len(names) == 1:
+            lookups.append((tname, str(sid[0]["column"]), str(names[0]["column"])))
+    if len(lookups) > 1:
+        return None
+    if lookups:
+        lookup_table, lookup_sid, name_col = lookups[0]
+        # Exact common typed key plus the original product predicate and ID
+        # binds the lookup row to the product row; no free-form join is guessed.
+        source_name_cols = [
+            col for tbl, col in table_col_candidates if tbl.casefold() == tables[0].casefold()
+        ]
+        if len(source_name_cols) > 1:
+            return None
+        name_expr = (
+            f"COALESCE(NULLIF(p.{_quote_ident(source_name_cols[0])}, ''), "
+            f"s.{_quote_ident(name_col)})"
+            if source_name_cols
+            else f"s.{_quote_ident(name_col)}"
+        )
+        query = (
+            f"SELECT p.{_quote_ident(product_col)}, p.{_quote_ident('supplier_id')}, "
+            f"{name_expr} FROM {_quote_ident(tables[0])} AS p "
+            f"JOIN {_quote_ident(lookup_table)} AS s ON p.{_quote_ident('supplier_id')} = "
+            f"s.{_quote_ident(lookup_sid)} WHERE p.{_quote_ident(product_col)} = "
+            f"'{product.replace(chr(39), chr(39) * 2)}' AND p.{_quote_ident('supplier_id')} = "
+            f"'{supplier_id.replace(chr(39), chr(39) * 2)}'"
+        )
+    elif len(table_col_candidates) == 1:
+        lookup_table, name_col = table_col_candidates[0]
+        query = (
+            f"SELECT {_quote_ident(product_col)}, {_quote_ident('supplier_id')}, "
+            f"{_quote_ident(name_col)} FROM {_quote_ident(lookup_table)} "
+            f"WHERE {_quote_ident(product_col)} = '{product.replace(chr(39), chr(39) * 2)}' "
+            f"AND {_quote_ident('supplier_id')} = '{supplier_id.replace(chr(39), chr(39) * 2)}'"
+        )
+    else:
+        return None
+    try:
+        follow = await asyncio.to_thread(
+            mod.run_readonly_sql,
+            sheets_db,
+            query,
+            max_rows=2,
+            timeout_s=min(SQL_DEFAULT_TIMEOUT_S, remaining_s),
+        )
+    except Exception:
+        return None
+    if follow.truncated or follow.row_count != 1 or len(follow.rows) != 1:
+        return None
+    matched_product, matched_id, supplier_name = follow.rows[0]
+    if (
+        matched_product != product
+        or matched_id != supplier_id
+        or not isinstance(supplier_name, str)
+        or not supplier_name.strip()
+    ):
+        return None
+    return {
+        "source": source,
+        "product": product,
+        "supplier_id": supplier_id,
+        "supplier_name": supplier_name.strip(),
+        "query": query,
+        "first_result": original_result_text,
+        "result": str(mod.format_sql_result(follow)),
+    }
 
 
 async def cascade(
@@ -1278,7 +1606,29 @@ async def cascade(
     two_entity = (
         _two_entity_names(question, file_names, step0.sources) if doc_two_entity_enabled() else None
     )
-    if not step0_missed(step0) and not agg_forced and not (handover and derived_selection):
+    supplier_lookup = bool(
+        sheet_sql_on
+        and not needs_web
+        and not recap_on
+        and resolved_sql is not None
+        and db_candidate is not None
+        and _supplier_name_lookup_eligible(question, resolved_cards, step0.sources)
+    )
+    step0_supplier_id_only = bool(
+        supplier_lookup
+        and step0.status == "accepted"
+        and re.fullmatch(
+            r"\s*(?:supplier\s+id\s*[:#-]?\s*)?[A-Z0-9][A-Z0-9_-]{2,}\s*[.!]?\s*",
+            str(step0.answer or step0.spoken or ""),
+            re.I,
+        )
+    )
+    if (
+        not step0_missed(step0)
+        and not agg_forced
+        and not (handover and derived_selection)
+        and not step0_supplier_id_only
+    ):
         return step0, _trace(step0, entered=False, loop_calls=0, stop_reason=None, loop_s=0.0)
     if not (
         loop_eligible(
@@ -1293,6 +1643,7 @@ async def cascade(
         or agg_forced
         or handover is not None
         or two_entity is not None
+        or supplier_lookup
     ):
         return step0, _trace(
             step0, entered=False, loop_calls=0, stop_reason="not_eligible", loop_s=0.0
@@ -1410,6 +1761,7 @@ async def cascade(
             recon_db=db_candidate,
             zero_evidence=zero_on,
             two_entity=two_entity,
+            supplier_lookup=supplier_lookup,
         )
         return result, doc_bridge.attach_bridge_trace(trace, btrace)
     return await _run_loop(
@@ -1443,6 +1795,7 @@ async def cascade(
         recon_db=db_candidate,
         zero_evidence=zero_on,
         two_entity=two_entity,
+        supplier_lookup=supplier_lookup,
     )
 
 
@@ -1480,6 +1833,7 @@ async def _run_loop(
     recon_db: str | Path | None = None,
     zero_evidence: bool = False,
     two_entity: Mapping[str, Sequence[str]] | None = None,
+    supplier_lookup: bool = False,
 ) -> tuple[DocResult, dict[str, Any]]:
     started = time.monotonic()
     sql_calls = 0
@@ -1491,6 +1845,8 @@ async def _run_loop(
     last_export_rows: int | None = None
     last_export_total: int | None = None
     sql_queries: list[str] = []
+    supplier_completion: dict[str, str] | None = None
+    supplier_lookup_attempted = False
     sql_dedup_on = doc_loop_sql_dedup_enabled() if sql_dedup is None else bool(sql_dedup)
     sql_queries_norm: set[str] = set()
     norm_on = doc_quote_norm_enabled()
@@ -1878,6 +2234,28 @@ async def _run_loop(
                     answer=reply.get("answer"),
                 )
             reply_status = reply.get("status")
+            if (
+                supplier_completion is not None
+                and reply_status in (None, "answer")
+                and last_sql_result == supplier_completion["result"]
+                and last_sql_file == supplier_completion["source"]
+                and supplier_completion["supplier_id"] in str(reply.get("answer") or "")
+            ):
+                completion = supplier_completion
+                reply = {
+                    **reply,
+                    "status": "answer",
+                    "answer": (
+                        f"The workbook lists {completion['supplier_name']} "
+                        f"as the supplier for {completion['product']}."
+                    ),
+                    "quotes": [
+                        {"file": completion["source"], "quote": result.splitlines()[-1]}
+                        for result in (completion["first_result"], completion["result"])
+                    ],
+                    "calc": None,
+                }
+                reply_status = "answer"
             # ticket 420 (DOC_HARD_RECAP): check the RECAP before the final answer.
             if recap_on and recap is not None:
                 # ticket 433: if the model's FIRST reply is a final answer (not a
@@ -1961,13 +2339,23 @@ async def _run_loop(
                     answer=reply.get("answer"),
                 )
             if two_entity and reply_status in (None, "answer"):
-                missing_entities = _two_entity_missing(str(reply.get("answer") or ""), two_entity)
+                answer_text = str(reply.get("answer") or "")
+                missing_entities = list(
+                    dict.fromkeys(
+                        [
+                            *_two_entity_missing(answer_text, two_entity),
+                            *_two_entity_evidence_missing(
+                                reply, answer_text, two_entity, files_text
+                            ),
+                        ]
+                    )
+                )
                 if missing_entities:
                     if answer_retries < 1 and call_no < total_calls:
                         answer_retries += 1
                         transcript += (
-                            "\n\nYour answer must give a value for each of these files, "
-                            "attributed to its entity: "
+                            "\n\nYour answer must give a value for each of these files and "
+                            "quote that value from the same file: "
                             + ", ".join(missing_entities)
                             + '. State the figure for each, or reply status "none".\n'
                         )
@@ -2420,6 +2808,35 @@ async def _run_loop(
                     f"{files_text[rk]}\n\n{result_text}" if rk in files_text else result_text
                 )
             transcript += _tool_block("sql", result_text)
+            if supplier_lookup and not supplier_lookup_attempted and recon_db is not None:
+                supplier_lookup_attempted = True
+                supplier_completion = await _supplier_name_followup(
+                    question,
+                    cleaned_sql,
+                    result_text,
+                    sheets_db=recon_db,
+                    sheet_cards=cards_list,
+                    selected_sources=step0.sources,
+                    remaining_s=budget_s - (elapsed_s + (time.monotonic() - started)),
+                )
+                if supplier_completion is not None:
+                    follow_query = supplier_completion["query"]
+                    follow_result = supplier_completion["result"]
+                    sql_calls += 1
+                    sql_queries.append(follow_query)
+                    if sql_dedup_on:
+                        sql_queries_norm.add(_normalize_sql_for_dedup(follow_query))
+                    follow_file = supplier_completion["source"]
+                    if follow_file not in sources:
+                        sources.append(follow_file)
+                    files_text[follow_file] = (
+                        f"{files_text[follow_file]}\n\n{follow_result}"
+                        if follow_file in files_text
+                        else follow_result
+                    )
+                    last_sql_result = follow_result
+                    last_sql_file = follow_file
+                    transcript += _tool_block("sql", follow_result)
             if recap_on:
                 _record_evidence("sql", result_text)
             if zero_on:

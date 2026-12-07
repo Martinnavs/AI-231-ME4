@@ -1147,7 +1147,13 @@ _GENERAL_QUESTION_PATTERNS = (
         r"\bwhich\s+(?:other\s+)?files?\s+(?:mention|mentions|are|is|contain|contains|come|came)\b",
         re.IGNORECASE,
     ),
-    re.compile(r"\bcompare\b", re.IGNORECASE),
+    # comparing the files themselves; "compare the stock of X in A and B" is a question about the
+    # documents' contents (2026-12-05: it answered "I have 7 files in 2 folders")
+    re.compile(
+        r"\bcompare\s+(?:the\s+|these\s+|those\s+|my\s+|both\s+|all\s+)?(?:(?:two|three)\s+)?"
+        r"(?:files?|documents?|folders?|sheets?|spreadsheets?|pdfs?)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bhow\s+do\s+(?:the\s+)?two\b.*\bfiles?\b.*\brelate\b", re.IGNORECASE),
 )
 

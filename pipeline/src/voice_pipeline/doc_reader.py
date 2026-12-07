@@ -2757,7 +2757,11 @@ async def attach_web_half(
 ) -> DocResult:
     """Attempt the web half inside the true remaining budget, preserving ``local_res``."""
     local_spoken = _format_local_provenance(local_res.spoken or local_res.answer or "")
-    confirmed_web = await _call_web_within_budget(web, web_q, budget_s=budget_s, started=started)
+    local_fact = (local_res.answer or "").strip()
+    contextual_query = f"{web_q}\nDocument finding: {local_fact}" if local_fact else web_q
+    confirmed_web = await _call_web_within_budget(
+        web, contextual_query, budget_s=budget_s, started=started
+    )
     if confirmed_web is not None:
         web_spoken = _format_web_provenance(confirmed_web)
         spoken = f"{local_spoken} {web_spoken}".strip() if local_spoken else web_spoken

@@ -8,7 +8,8 @@
     "gap_s": 1.5
   },
   "progress_giveup_by_tool": {
-    "delegate": 12.0
+    "delegate": 12.0,
+    "glm": 300.0
   },
   "stall": [
     "Mm, one moment.",
